@@ -1,12 +1,10 @@
 import React from 'react';
-import { Text, View } from 'react-native';
-import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { useLocalSearchParams } from 'expo-router';
+import { DictionaryScreen } from '@/features/dictionary/screens';
 
-export default function DictionaryPlaceholderScreen() {
-  const { colors } = useAppTheme();
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center' }}>
-      <Text style={{ color: colors.textPrimary }}>Diccionario — Fase 5</Text>
-    </View>
-  );
+export default function DictionaryRoute() {
+  const params = useLocalSearchParams<{ group?: string; q?: string }>();
+  const initialGroup = typeof params.group === 'string' ? params.group : undefined;
+  const initialQuery = typeof params.q === 'string' ? params.q : undefined;
+  return <DictionaryScreen initialGroup={initialGroup} initialQuery={initialQuery} />;
 }
