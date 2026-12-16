@@ -1,9 +1,9 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import { triggerSelectionHaptic } from '@/utils/haptics';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -53,7 +53,7 @@ export function SegmentedControl<T extends string>({
             accessibilityState={{ selected: isActive }}
             onPress={() => {
               if (!isActive) {
-                void Haptics.selectionAsync().catch(() => {});
+                triggerSelectionHaptic();
                 onSelect(opt.value);
               }
             }}
