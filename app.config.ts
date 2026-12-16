@@ -8,11 +8,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   scheme: 'ensenas',
   userInterfaceStyle: 'automatic',
-  icon: './assets/media/icon.png',
+  icon: './assets/media/icono_app.png',
   android: {
     package: 'com.ensenas.lsn',
     adaptiveIcon: {
-      foregroundImage: './assets/media/adaptive-icon.png',
+      foregroundImage: './assets/media/icono_app_adaptativo.png',
       backgroundColor: '#0B6E68',
     },
     permissions: ['android.permission.CAMERA'],
@@ -29,7 +29,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-splash-screen',
       {
-        image: './assets/media/splash.png',
+        image: './assets/media/icono_splash.png',
         resizeMode: 'contain',
         backgroundColor: '#F7F8F6',
       },

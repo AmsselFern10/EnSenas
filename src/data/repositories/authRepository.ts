@@ -1,5 +1,6 @@
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
+import { AUTH_LIMITS } from '@/core/constants';
 import {
   readJsonStorage,
   STORAGE_KEYS,
@@ -17,6 +18,34 @@ export interface LocalUserSession {
   alias: string;
   email: string | null;
   needsReauth?: boolean;
+}
+
+function parseOAuthCallbackUrl(callbackUrl: string): {
+  code: string | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  errorDescription: string | null;
+} {
+  const parsed = Linking.parse(callbackUrl);
+  const hashPart = callbackUrl.includes('#') ? callbackUrl.split('#')[1] ?? '' : '';
+  const hashParams = new URLSearchParams(hashPart);
+
+  const queryCode =
+    typeof parsed.queryParams?.code === 'string' ? parsed.queryParams.code : null;
+  const queryError =
+    typeof parsed.queryParams?.error_description === 'string'
+      ? parsed.queryParams.error_description
+      : typeof parsed.queryParams?.error === 'string'
+        ? parsed.queryParams.error
+        : null;
+
+  return {
+    code: queryCode ?? hashParams.get('code'),
+    accessToken: hashParams.get('access_token'),
+    refreshToken: hashParams.get('refresh_token'),
+    errorDescription:
+      queryError ?? hashParams.get('error_description') ?? hashParams.get('error'),
+  };
 }
 
 export const authRepository = {
@@ -51,7 +80,11 @@ export const authRepository = {
     if (!supabase) {
       throw new Error('La conexión en la nube no está configurada.');
     }
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const cleanEmail = email.trim().toLowerCase();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
     if (error || !data.user || !data.session) {
       throw new Error(error?.message ?? 'No fue posible iniciar sesión.');
     }
@@ -71,7 +104,7 @@ export const authRepository = {
       mode: 'auth',
       userId: data.user.id,
       alias,
-      email: data.user.email ?? email,
+      email: data.user.email ?? cleanEmail,
     };
     await writeJsonStorage(STORAGE_KEYS.USER_SESSION, session);
     return session;
@@ -85,9 +118,13 @@ export const authRepository = {
     if (!supabase) {
       throw new Error('La conexión en la nube no está configurada.');
     }
-    const cleanAlias = alias.trim().slice(0, 40);
+    const cleanAlias = alias
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, AUTH_LIMITS.aliasMaxLength);
+    const cleanEmail = email.trim().toLowerCase();
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: cleanEmail,
       password,
       options: {
         data: { alias: cleanAlias },
@@ -113,7 +150,7 @@ export const authRepository = {
       mode: 'auth',
       userId: data.user.id,
       alias: cleanAlias || 'Aprendiz EnSeñas',
-      email: data.user.email ?? email,
+      email: data.user.email ?? cleanEmail,
     };
     await writeJsonStorage(STORAGE_KEYS.USER_SESSION, session);
     return session;
@@ -124,9 +161,12 @@ export const authRepository = {
       throw new Error('La conexión en la nube no está configurada.');
     }
     const redirectTo = Linking.createURL('/(auth)/login');
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo,
-    });
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      email.trim().toLowerCase(),
+      {
+        redirectTo,
+      },
+    );
     if (error) {
       throw new Error(error.message);
     }
@@ -153,37 +193,65 @@ export const authRepository = {
       throw new Error('Inicio de sesión con Google cancelado.');
     }
 
-    const parsed = Linking.parse(res.url);
-    const code = typeof parsed.queryParams?.code === 'string' ? parsed.queryParams.code : null;
-    if (!code) {
+    const { code, accessToken, refreshToken, errorDescription } =
+      parseOAuthCallbackUrl(res.url);
+
+    if (errorDescription) {
+      throw new Error(errorDescription);
+    }
+
+    let authSession: {
+      access_token: string;
+      refresh_token: string;
+      expires_at?: number;
+    } | null = null;
+    let authUser: {
+      id: string;
+      email?: string;
+      user_metadata?: Record<string, unknown>;
+    } | null = null;
+
+    if (code) {
+      const { data: exchange, error: exchangeErr } =
+        await supabase.auth.exchangeCodeForSession(code);
+      if (exchangeErr || !exchange.session || !exchange.user) {
+        throw new Error(exchangeErr?.message ?? 'Error al validar sesión de Google.');
+      }
+      authSession = exchange.session;
+      authUser = exchange.user;
+    } else if (accessToken && refreshToken) {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      if (sessionErr || !sessionData.session || !sessionData.user) {
+        throw new Error(sessionErr?.message ?? 'Error al validar sesión de Google.');
+      }
+      authSession = sessionData.session;
+      authUser = sessionData.user;
+    } else {
       throw new Error('No se recibió código de autorización de Google.');
     }
 
-    const { data: exchange, error: exchangeErr } =
-      await supabase.auth.exchangeCodeForSession(code);
-    if (exchangeErr || !exchange.session || !exchange.user) {
-      throw new Error(exchangeErr?.message ?? 'Error al validar sesión de Google.');
-    }
-
     await saveAuthTokens({
-      access_token: exchange.session.access_token,
-      refresh_token: exchange.session.refresh_token,
-      expires_at: exchange.session.expires_at,
+      access_token: authSession.access_token,
+      refresh_token: authSession.refresh_token,
+      expires_at: authSession.expires_at,
     });
 
     const metaAlias = String(
-      exchange.user.user_metadata?.full_name ??
-        exchange.user.user_metadata?.alias ??
+      authUser.user_metadata?.full_name ??
+        authUser.user_metadata?.alias ??
         'Aprendiz EnSeñas',
-    ).slice(0, 40);
+    ).slice(0, AUTH_LIMITS.aliasMaxLength);
 
-    const alias = await this.fetchAliasOrFallback(exchange.user.id, metaAlias);
+    const alias = await this.fetchAliasOrFallback(authUser.id, metaAlias);
 
     const session: LocalUserSession = {
       mode: 'auth',
-      userId: exchange.user.id,
+      userId: authUser.id,
       alias,
-      email: exchange.user.email ?? null,
+      email: authUser.email ?? null,
     };
     await writeJsonStorage(STORAGE_KEYS.USER_SESSION, session);
     return session;
