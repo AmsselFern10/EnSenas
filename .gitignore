@@ -1,0 +1,30 @@
+# Dependencias y compilaciones Expo / Android
+node_modules/
+.expo/
+.expo-shared/
+dist/
+web-build/
+android/
+ios/
+
+# Variables de entorno locales (nunca subir secretos)
+.env
+.env.local
+.env.*.local
+
+# Llaves de firma
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Logs y sistema
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+sync_log.txt
+.DS_Store
+Thumbs.db
+desktop.ini

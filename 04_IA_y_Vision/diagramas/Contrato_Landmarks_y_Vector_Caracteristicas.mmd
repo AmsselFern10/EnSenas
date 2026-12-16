@@ -1,0 +1,32 @@
+flowchart LR
+    subgraph RAW["1. Entrada Cruda MediaPipe Hands (21 Landmarks 3D = 63 floats)"]
+        direction TB
+        L0["L0: Muneca (origen 0,0,0)"]
+        L1["L1-L4: Pulgar (CMC, MCP, IP, TIP)"]
+        L2["L5-L8: Indice (MCP*, PIP, DIP, TIP)"]
+        L3["L9-L12: Medio (MCP*, PIP, DIP, TIP)"]
+        L4["L13-L16: Anular (MCP*, PIP, DIP, TIP)"]
+        L5["L17-L20: Menique (MCP*, PIP, DIP, TIP)"]
+        N_PRE["Reglas de Preprocesamiento:\n• Escala rigida mcp_mean_3d sobre {5, 9, 13, 17}\n• Canonizacion Left -> Right (compensa espejo frontal)\n• Selector de Mano Activa (neutraliza mano en reposo)"]
+    end
+
+    subgraph EST["2. Vector Estatico (104 floats — MLP Residual)"]
+        direction TB
+        E1["[0..62] 63 Coords normalizadas (x, y, z)"]
+        E2["[63..77] 15 Cosenos articulares (MCP, PIP, DIP x 5 dedos)"]
+        E3["[78..92] 15 Distancias clave (pulgar a falanges/yemas + interdigitales)"]
+        E4["[93..98] 6 Orientacion palma (vector eje v + normal n -> G/Q, K/P, H/U)"]
+        E5["[99..103] 5 Rasgos firmados finos (cruce R/U, pulgar M/N/T/A/E, C/O)"]
+    end
+
+    subgraph DIN["3. Tensor Dinamico (30 x 93 floats — Conv1D + GRU)"]
+        direction TB
+        D1["[0..83] 84 Base por frame (63 Coords + 15 Cosenos + 6 Orientacion)"]
+        D2["[84..86] 3 Trayectoria relativa muneca T(t) respecto a t0"]
+        D3["[87..89] 3 Velocidad muneca delta T(t)"]
+        D4["[90..92] 3 Velocidad yemas clave (indice p8 / menique p20 / pulgar p4)"]
+        D5["Proyeccion Fase 2: Bimanual (30 x 160)\n+ LSTM extenso + Modo Libre + 5 categorias restantes"]
+    end
+
+    RAW -->|"Fotograma unico\n(senas estaticas)"| EST
+    RAW -->|"Ventana activa recortada E(t)\nremuestreada a T=30 frames"| DIN

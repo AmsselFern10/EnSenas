@@ -1,0 +1,30 @@
+sequenceDiagram
+    autonumber
+    participant APP as Aplicacion movil
+    participant FS as Sistema de archivos local
+    participant API as PostgREST
+    participant ST as Supabase Storage (modelos-ia)
+    participant DB as PostgreSQL
+
+    Note over APP,DB: Al abrir la aplicacion con conexion
+    APP->>API: GET versiones_modelo_ia donde es_vigente es true
+    API->>DB: SELECT (RLS: lectura publica)
+    DB-->>APP: version_codigo, modelo_path, modelo_sha256, tamano_bytes
+    alt La version vigente es mayor que la local
+        APP->>ST: GET modelo_path (modelo_estatico.tflite / modelo_dinamico.tflite) + labels_*.txt + feature_contract.json
+        ST-->>APP: Binarios .tflite y contrato
+        APP->>APP: Calcula SHA-256 y compara con modelo_sha256
+        alt Hash coincide y tamano coincide
+            APP->>FS: Reemplaza modelo_estatico.tflite / modelo_dinamico.tflite y guarda version local
+        else Hash distinto
+            APP->>FS: Descarta la descarga y conserva los modelos anteriores
+        end
+    end
+
+    Note over APP,FS: Practica con camara: todo local, no se guarda imagen ni video
+    APP->>APP: MediaPipe Hands extrae 21 landmarks y TensorFlow Lite clasifica
+    APP->>APP: Confianza mayor o igual a 85 por ciento durante 1.5 s
+    APP->>FS: Encola intento con UUID, sena_id, resultado, confianza_ia y version_modelo_id
+    APP->>API: rpc sincronizar_sesion al recuperar red
+    API->>DB: INSERT idempotente con RLS
+    DB-->>APP: OK

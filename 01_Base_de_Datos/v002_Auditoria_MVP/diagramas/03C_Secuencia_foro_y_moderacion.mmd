@@ -1,0 +1,32 @@
+sequenceDiagram
+    autonumber
+    actor A as Autor (cuenta)
+    actor R as Lectores (3 cuentas distintas)
+    participant APP as Aplicacion movil
+    participant DB as PostgreSQL con RLS y triggers
+
+    A->>APP: Nuevo hilo (titulo, cuerpo, etiqueta)
+    APP->>DB: INSERT hilos_foro (usuario_id, titulo, cuerpo, etiqueta)
+    Note right of DB: Solo esas 4 columnas tienen GRANT. votos_count y estado no son editables por el cliente.
+    DB-->>APP: Hilo ACTIVO visible para todos (incluye invitados en solo lectura)
+
+    R->>APP: Voto Me gusta o No me gusta
+    APP->>DB: INSERT o UPDATE tipo_voto en votos_foro
+    DB->>DB: Trigger sync_votos ajusta votos_count (+1, -1, +2 o -2)
+
+    R->>APP: Reportar contenido
+    APP->>DB: INSERT reportes_moderacion
+    DB->>DB: validar_reporte rechaza el reporte del propio autor
+    DB->>DB: UNIQUE impide reportar dos veces el mismo contenido
+    DB->>DB: aplicar_moderacion_preventiva cuenta reportes
+    alt Tercer reporte independiente
+        DB->>DB: estado pasa de ACTIVO a OCULTO_PREVENTIVO
+        DB-->>APP: El contenido deja de verse para terceros
+        Note over A,DB: El autor lo sigue viendo. La restauracion es manual (service_role). No hay interfaz de administracion en el MVP.
+    else Menos de 3 reportes
+        DB-->>APP: Sin cambios de estado
+    end
+
+    A->>APP: Eliminar mi hilo
+    APP->>DB: rpc eliminar_propio_hilo(id)
+    DB->>DB: estado pasa a ELIMINADO (terminal) y el hilo deja de ser visible para todos

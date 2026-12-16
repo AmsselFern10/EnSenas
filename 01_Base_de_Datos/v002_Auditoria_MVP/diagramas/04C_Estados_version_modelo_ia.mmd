@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> ENTRENADO : Entrenamiento y exportacion completados
+    ENTRENADO --> SUBIDO : Archivo subido al almacenamiento en la nube
+    SUBIDO --> PUBLICADO : Version registrada en el catalogo (aun inactiva)
+    PUBLICADO --> VIGENTE : Activada como version oficial para la app
+    VIGENTE --> RETIRADO : Se activa una version posterior
+    RETIRADO --> [*] : Se conserva el registro historico de sesiones
+
+    note right of VIGENTE
+        Solo puede haber una version activa a la vez.
+        La app verifica su integridad antes de reemplazar el modelo local.
+    end note

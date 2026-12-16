@@ -1,0 +1,58 @@
+flowchart TB
+    %% Diagrama 09 - Arquitectura Modular por Dominio, Orden de Carpetas y Reparto para 2 Desarrolladores
+
+    subgraph WORK["Workspace EnSenas (Separacion de Responsabilidades)"]
+        direction LR
+        W_DS["Dataset_LSN/\n(Dev B — CRISP-ML(Q))\n02_Corpus_Depurado -> 03_Dataset_Entrenamiento -> .tflite"]
+        W_APP["App_EnSenas/\n(Dev A + Dev B)\n01_Base_de_Datos..06_Identidad_Visual\ny futuro codigo Expo"]
+        W_MET["Metodologia/\nTesis, bibliografia e instrumentos TAM"]
+    end
+
+    subgraph CODE["Estructura Interna de App_EnSenas/ (Arquitectura Modular con Capas Ligeras)"]
+        direction TB
+
+        subgraph ROUTER["1. Capa de Rutas — app/ (Expo Router, delgada — Dev A)"]
+            R_ALL["app/_layout.tsx · app/index.tsx\napp/(auth)/ · app/(tabs)/ (5 Pestanas)\napp/dictionary/ · app/practice/ · app/community/ · app/settings.tsx"]
+        end
+
+        subgraph FEAT["2. Modulos Funcionales — src/features/ (Trabajo en Paralelo sin Conflictos)"]
+            direction LR
+            F_A["Propiedad Dev A:\n• features/auth/ (M0)\n• features/home/ (M1)\n• features/dictionary/ (M2)\n• features/community/ (M4)\n• features/profile/ (M5)"]
+            F_B["Propiedad Dev B:\n• features/practice/\n  - Hub y 6 minijuegos (M3A)\n  - Camara IA: 5 cat. + Deletreo (M3B)"]
+        end
+
+        subgraph SHARED["3. Contratos Compartidos y Design System (Edicion Coordinada)"]
+            direction LR
+            UI_SYS["src/ui/ (Dev A)\ntokens/, components/, theme/\n(WCAG 2.2, Claro/Oscuro)"]
+            STORES["src/store/ (A + B)\n5 stores Zustand MVP\n(Session, Prefs, Dict, Practice, Sync)"]
+            CONTRACTS["Contratos Congelados:\n• src/ai/contract.ts + golden_vectors.json\n• src/data/supabase/types.ts (18 tablas)"]
+        end
+
+        subgraph CORE["4. Capas Transversales Especializadas"]
+            direction LR
+            DATA_L["src/data/ (Dev A — Repository Pattern)\n• repositories/ (fachada unica)\n• local/ (AsyncStorage, SecureStore, LRU 80 MB)\n• supabase/ (client, types)\n• sync/ (cola idempotente, tombstones)"]
+            AI_L["src/ai/ (Dev B — Edge AI Puro)\n• normalizer.ts (104 / 30x93, sin RN)\n• stability.ts (EMA, StabilityRing, Ambar)\n• tfliteRunner.ts (SHA-256 + fallback)\n• frameProcessor.ts (VisionCamera + MediaPipe)"]
+        end
+
+        subgraph ASSETS_T["5. Recursos Empaquetados y Pruebas"]
+            direction LR
+            ASS["assets/\ncatalog/ (JSON 0 ms) · map/ (SVG)\nmodels/ (.tflite respaldo) · fonts/ · media/"]
+            TST["__tests__/\nai/ (paridad < 1e-5)\ndata/ (LRU, cola, tombstones)\nfeatures/ (racha UTC-6, juegos)"]
+        end
+    end
+
+    %% Reglas de dependencia permitidas (flechas = "importa / usa")
+    ROUTER -->|"solo renderiza pantallas"| FEAT
+    F_A --> UI_SYS
+    F_B --> UI_SYS
+    F_A --> STORES
+    F_B --> STORES
+    F_B -->|"solo control y estado"| AI_L
+    STORES -->|"unica via de datos"| DATA_L
+    F_A -->|"via repositorios"| DATA_L
+    DATA_L -.->|"usa semilla y cache"| ASS
+    AI_L -.->|"carga respaldo .tflite"| ASS
+    W_DS -.->|"exporta .tflite + golden_vectors"| CONTRACTS
+    CONTRACTS -.->|"valida paridad y tipos"| AI_L
+    CONTRACTS -.->|"valida esquema BD v3.1"| DATA_L
+    TST -.->|"verifica antes de PR"| CORE

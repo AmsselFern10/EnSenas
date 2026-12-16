@@ -1,0 +1,91 @@
+sequenceDiagram
+    autonumber
+    actor U as Aprendiz
+    participant UI as Modulo de Acceso
+    participant SES as Gestor de Sesion
+    participant LOC as Almacenamiento Local Seguro
+    participant NET as Detector de Conectividad
+    participant AUTH as Servicio de Autenticacion
+    participant SYNC as Motor de Sincronizacion
+
+    U->>UI: Abre EnSenas
+    UI->>LOC: Consulta estado de onboarding y sesion previa (timeout <= 2.0 s)
+
+    alt Usuario recurrente con sesion previa
+        alt Cuenta registrada autenticada
+            UI->>NET: Verifica conectividad
+            alt Con conexion
+                UI->>AUTH: Valida o renueva credenciales de sesion
+                alt Credencial valida
+                    AUTH-->>UI: Sesion activa
+                    UI->>SYNC: Inicia sincronizacion en segundo plano (progreso, catalogo y modelo)
+                else Credencial expirada o revocada
+                    UI->>LOC: Conserva datos locales y muestra aviso no bloqueante de reingreso
+                end
+            else Sin conexion (modo avion)
+                UI->>SES: Continua sin conexion sin expulsar al usuario ni borrar datos
+            end
+        else Sesion local de invitado
+            UI->>SES: Restaura identificador local de invitado de inmediato
+        end
+        UI-->>U: Abre pantalla de Inicio contextual
+
+    else Primera apertura absoluta
+        UI-->>U: Muestra Onboarding (3 laminas informativas)
+        alt Usuario recorre laminas o pulsa Saltar
+            UI->>LOC: Marca onboarding como completado
+        end
+        UI-->>U: Muestra pantalla de Acceso (Invitado / Correo + Recuperar clave / Google OAuth)
+
+        alt Camino A: Entrar como invitado (1 toque, 100 % sin conexion)
+            U->>UI: Toca Entrar como invitado
+            UI->>SES: Genera identificador unico local de invitado
+            SES->>LOC: Guarda sesion local de invitado
+            UI-->>U: Abre Inicio sin pantallas vacias con invitacion a primera sena
+
+        else Camino B: Continuar con correo (Entrar o Crear cuenta)
+            U->>UI: Ingresa correo, contrasena y alias si es registro
+            UI->>UI: Valida formato y longitud en el telefono
+            alt Error de validacion
+                UI-->>U: Muestra alerta inline accesible (color + icono + texto)
+            else Datos validos
+                UI->>NET: Verifica conectividad
+                alt Sin internet
+                    UI-->>U: Avisa que crear o entrar con correo requiere internet y ofrece modo invitado
+                else Con internet
+                    UI->>AUTH: Solicita registro o inicio de sesion
+                    alt Credenciales invalidas o correo ya existente
+                        AUTH-->>UI: Error controlado
+                        UI-->>U: Mensaje claro sin borrar el formulario
+                    else Acceso concedido
+                        AUTH-->>UI: Devuelve credenciales de sesion e identificador de cuenta
+                        UI->>LOC: Guarda credenciales cifradas en almacenamiento seguro del telefono
+                        UI->>SES: Cambia la sesion a cuenta registrada
+                        opt Existian practicas o favoritos locales de invitado
+                            UI->>SYNC: Migra e integra el historial local hacia la cuenta en la nube
+                        end
+                        UI-->>U: Abre pantalla de Inicio
+                    end
+                end
+            end
+
+        else Camino C: Continuar con Google (activo en MVP 1)
+            U->>UI: Toca Continuar con Google
+            UI->>AUTH: Inicia flujo OAuth nativo y valida cuenta en el servidor
+            Note right of AUTH: Crea perfil y preferencias iniciales si es primera vez
+            AUTH-->>UI: Devuelve credenciales de sesion e identificador de cuenta
+            UI->>LOC: Guarda credenciales cifradas y migra historial local si existe
+            UI-->>U: Abre pantalla de Inicio
+        end
+    end
+
+    opt Recuperacion de contrasena (desde pantalla Entrar, nuevo o recurrente)
+        U->>UI: Toca Olvido su contrasena e ingresa su correo
+        UI->>NET: Verifica conectividad
+        alt Sin internet
+            UI-->>U: Avisa que restablecer contrasena requiere internet
+        else Con internet
+            UI->>AUTH: Solicita enlace de restablecimiento (resetPasswordForEmail)
+            AUTH-->>U: Envia correo de recuperacion y UI muestra confirmacion clara
+        end
+    end

@@ -1,0 +1,19 @@
+stateDiagram-v2
+    [*] --> ACTIVO : El autor crea la publicacion o comentario
+    ACTIVO --> OCULTO_PREVENTIVO : Acumula tres reportes de usuarios distintos
+    ACTIVO --> ELIMINADO : El autor decide eliminarlo
+    OCULTO_PREVENTIVO --> ACTIVO : El administrador revisa y restaura el contenido
+    OCULTO_PREVENTIVO --> ELIMINADO : El autor elimina o el administrador confirma la falta
+    ELIMINADO --> [*]
+
+    note right of ACTIVO
+        Visible para toda la comunidad, incluidos invitados.
+        Admite comentarios y votos.
+    end note
+    note right of OCULTO_PREVENTIVO
+        Visible solo para el autor durante la revision.
+        No admite comentarios nuevos.
+    end note
+    note right of ELIMINADO
+        Estado final. Ya no se muestra en la aplicacion.
+    end note

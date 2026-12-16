@@ -1,0 +1,62 @@
+sequenceDiagram
+    autonumber
+    actor U as Aprendiz
+    participant UI as Pantalla de Practica o Cultura
+    participant ENG as Motor de Practica (Offline)
+    participant LOC as Almacenamiento Local
+    participant SYNC as Motor de Sincronizacion
+
+    rect rgb(235, 248, 246)
+    Note over U,SYNC: Bloque A — Minijuegos sin Camara (6 modos activos 100 % sin conexion)
+    U->>UI: Elige uno de los 6 minijuegos en el Hub de Practica
+    UI-->>U: Abre selector pre-partida (categoria/general/Favoritas, 5 o 10 preguntas, temporizador opcional)
+    U->>UI: Confirma filtro y pulsa Jugar ronda rapida
+    UI->>ENG: Solicita preguntas usando el catalogo en cache y favoritas locales
+
+    alt Favoritas insuficientes para armar la ronda
+        ENG-->>UI: Aviso no bloqueante por falta de favoritas
+        UI-->>U: Ofrece completar con todas las categorias o cambiar de filtro
+    else Mazo listo (Empareja limitado a 3 pares para fluidez de 60 FPS)
+        loop Cada pregunta de la ronda
+            UI-->>U: Presenta estimulo (video con velocidad ajustable, imagen o tarjetas)
+            alt Usuario responde
+                U->>UI: Selecciona respuesta u ordena letras
+                ENG->>ENG: Evalua respuesta y mide tiempo de respuesta
+                alt Respuesta correcta
+                    ENG->>ENG: Registra acierto de la sesion
+                    UI-->>U: Feedback verde accesible + vibracion y avance de barra
+                else Respuesta incorrecta
+                    ENG->>ENG: Registra fallo sin vidas ni castigos
+                    ENG->>LOC: Agrega la sena a la cola local de repaso
+                    UI-->>U: Feedback constructivo mostrando la respuesta correcta
+                end
+            else Usuario pulsa Salir antes de terminar
+                UI-->>U: Confirmacion suave para evitar perdida accidental
+                opt Confirma salir
+                    UI-->>U: Regresa al Hub de Practica
+                end
+            end
+        end
+
+        ENG->>LOC: Guarda sesion e intentos en cola de sincronizacion y actualiza racha local
+        opt Cuenta registrada con conexion a internet
+            ENG->>SYNC: Sincroniza sesion e intentos con la nube de forma idempotente
+        end
+        UI-->>U: Muestra resumen final (aciertos, exactitud y lista de repaso)
+        opt Usuario toca practicar con Camara en una sena fallada (si soporta_camara = true)
+            UI-->>U: Abre Camara IA con esa sena lista para practicar
+        end
+    end
+    end
+
+    rect rgb(238, 244, 252)
+    Note over U,LOC: Bloque B — Quiz Cultural en Comunidad (progreso local separado de la practica LSN)
+    U->>UI: Finaliza lectura de un articulo (Historia, Ley 675, Ley 763, Decalogo)
+    UI->>LOC: Verifica si el articulo incluye cuestionario cultural
+    opt Cuestionario disponible (3 a 5 preguntas)
+        U->>UI: Responde preguntas de opcion multiple o verdadero y falso
+        UI-->>U: Muestra explicacion educativa inmediata por cada respuesta
+        UI->>LOC: Guarda puntaje del quiz unicamente en @cultural_quiz_progress (local)
+        Note over LOC: No modifica estadisticas ni historial de senas practicadas en LSN
+    end
+    end

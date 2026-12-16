@@ -1,0 +1,36 @@
+sequenceDiagram
+    autonumber
+    actor U as Aprendiz
+    participant APP as Aplicacion movil
+    participant LOC as AsyncStorage y SecureStore
+    participant AUTH as Supabase Auth
+    participant API as PostgREST y RPC
+    participant DB as PostgreSQL con RLS
+
+    Note over U,LOC: Modo invitado, 100 por ciento sin conexion
+    U->>APP: Practica (juego o camara)
+    APP->>LOC: Guarda sesion e intentos en @offline_sync_queue con UUID del cliente
+    U->>APP: Toca Vincular cuenta (Correo o Google OAuth)
+    APP->>AUTH: signUp / OAuth(correo o Google, alias)
+    AUTH->>DB: INSERT auth.users
+    DB->>DB: Trigger handle_new_user crea perfiles y preferencias_usuario
+    AUTH-->>APP: access_token y refresh_token
+    APP->>LOC: Tokens a SecureStore (Android Keystore) y sesion tipo auth
+
+    loop Cada sesion pendiente en orden de ocurrio_en
+        APP->>API: rpc sincronizar_sesion(sesion, intentos)
+        API->>DB: INSERT sesiones_practica ON CONFLICT DO NOTHING
+        DB->>DB: Trigger valida ocurrio_en y fecha_local se genera en UTC-6
+        API->>DB: INSERT intentos_sena ON CONFLICT DO NOTHING
+        DB-->>API: OK (misma transaccion)
+        API-->>APP: 200
+        APP->>LOC: Elimina de la cola solo tras la confirmacion
+    end
+
+    APP->>API: upsert favoritos y preferencias_usuario del dispositivo
+    API->>DB: INSERT con RLS (auth.uid igual a usuario_id)
+    DB-->>APP: OK
+    APP->>API: rpc resumen_perfil()
+    API->>DB: Calcula senas dominadas, racha (America/Managua) y tiempo dedicado
+    DB-->>APP: Metricas para la pantalla 5.0
+    Note over APP,DB: Si la red cae a mitad, la cola conserva lo no confirmado. El reintento no duplica porque el UUID es la clave primaria.

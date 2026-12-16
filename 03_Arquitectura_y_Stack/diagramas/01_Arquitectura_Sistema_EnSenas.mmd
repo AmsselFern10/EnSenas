@@ -1,0 +1,60 @@
+flowchart TB
+    %% Diagrama 01 - Arquitectura Modular por Dominio con Capas Ligeras (4 Niveles)
+
+    subgraph PHONE["Telefono Android — Aplicacion Movil EnSenas (100 % Offline-First)"]
+        direction TB
+
+        subgraph L1["Nivel 1 — Pantallas y Modulos Funcionales (app/ + src/features/)"]
+            direction LR
+            NAV["Navegacion (Expo Router)\n5 Pestanas Fijas (0 ms)"]
+            MODS["Modulos Independientes\nauth · home · dictionary\npractice · community · profile"]
+            UI["Sistema Visual (src/ui/)\nColores, Tipografia y Accesibilidad"]
+            NAV --> MODS
+            MODS --> UI
+        end
+
+        subgraph L2["Nivel 2 — Estado en Memoria (src/store/ — Zustand)"]
+            ST["5 Almacenes Ligeros\nSesion · Preferencias · Diccionario\nPractica · Sincronizacion"]
+        end
+
+        subgraph L3["Nivel 3 — Capa de Datos Offline-First (src/data/ — Patron Repositorio)"]
+            direction LR
+            REPO["Repositorios Unicos\nResponden en 0 ms desde local"]
+            LOCAL["Almacenamiento en Telefono\nAsyncStorage · SecureStore (cifrado)\nCache de Videos (max. 80 MB)"]
+            SYNC["Cola de Sincronizacion\nEnvio sin duplicados en segundo plano"]
+            REPO --> LOCAL
+            REPO --> SYNC
+        end
+
+        subgraph L4["Nivel 4 — Motor de IA Local (src/ai/ — Procesamiento en Telefono)"]
+            direction LR
+            CAM["Camara 480p\n(En memoria RAM)"]
+            MP["MediaPipe Hands\n(21 puntos de mano)"]
+            NORM["Normalizador\n(Estaticas / Dinamicas)"]
+            TFL["TensorFlow Lite\n(Clasificador local)"]
+            FILT["Filtro Estabilidad\n(1.5 s >= 85 %)"]
+            CAM --> MP --> NORM --> TFL --> FILT
+        end
+
+        MODS --> ST
+        ST --> REPO
+        MODS <-->|"Control de sesion y guia visual"| L4
+        FILT -->|"Solo metricas (sin video/imagen)"| ST
+    end
+
+    subgraph CLOUD["Supabase Nube (Respaldo, Foro y Tutor LSN Online)"]
+        direction LR
+        AUTH["Supabase Auth\n(Correo, Google OAuth, Recuperar)"]
+        EDGE["Edge Function Tutor LSN\n(RAG online stateless, sin historial)"]
+        DB["PostgreSQL + Seguridad\n(18 Tablas en 5 Dominios)"]
+        STG["Supabase Storage\n(Videos, Recursos y .tflite)"]
+    end
+
+    subgraph TRAIN["Entorno de Entrenamiento IA (Python / Dataset_LSN)"]
+        PY["Entrenamiento Offline\nExporta modelo .tflite verificado"]
+    end
+
+    SYNC <-->|"Solo con cuenta e internet"| AUTH
+    SYNC <-->|"Sincronizacion diferida"| DB
+    LOCAL <-->|"Descarga de videos y modelo"| STG
+    PY -.->|"Publicacion versionada"| STG

@@ -1,0 +1,46 @@
+flowchart TB
+    %% Diagrama 02 - Orden de Carpetas de App_EnSenas y Reparto entre 2 Desarrolladores
+
+    subgraph ROOT["Raiz del Proyecto: App_EnSenas/"]
+        direction TB
+
+        subgraph DOCS["Documentacion de Diseno (Referencia)"]
+            D_LIST["01_Base_de_Datos/ · 02_Diseno_de_Pantallas/\n03_Arquitectura_y_Stack/ · 04_IA_y_Vision/\n05_Diagramas_UML/ · 06_Identidad_Visual/"]
+        end
+
+        subgraph DEV_A["Propiedad Desarrollador A (Nucleo, UI, Datos y Supabase)"]
+            direction TB
+            A1["app/ (Expo Router)\nRutas delgadas y 5 pestanas"]
+            A2["src/features/\nauth/ · home/ · dictionary/\ncommunity/ · profile/"]
+            A3["src/ui/\ntokens/ · components/ · theme/"]
+            A4["src/data/\nlocal/ · supabase/ · sync/ · repositories/"]
+        end
+
+        subgraph DEV_B["Propiedad Desarrollador B (IA, Camara y Practica)"]
+            direction TB
+            B1["Dataset_LSN/ (Carpeta hermana en Python)\nCorpus, entrenamiento y exportacion .tflite"]
+            B2["src/ai/\ncontract.ts · normalizer.ts\nstability.ts · tfliteRunner.ts · frameProcessor.ts"]
+            B3["src/features/practice/\nHub, 6 minijuegos (temp. opc.) +\nCamara IA (5 cat. + Deletreo, sin Modo Libre)"]
+        end
+
+        subgraph SHARED["Carpetas Compartidas (Edicion Coordinada por Pull Request)"]
+            direction LR
+            S1["src/store/\n5 almacenes Zustand MVP"]
+            S2["assets/\ncatalog/ · map/ · models/ · fonts/ · media/"]
+            S3["__tests__/\nai/ · data/ · features/"]
+            S4["Contratos Congelados\n• src/data/supabase/types.ts (18 tablas)\n• src/ai/contract.ts (104 / 30x93) + golden_vectors.json"]
+        end
+    end
+
+    A1 -->|"renderiza"| A2
+    A1 -->|"renderiza"| B3
+    A2 --> A3
+    B3 --> A3
+    A2 --> S1
+    B3 --> S1
+    B3 --> B2
+    S1 --> A4
+    B1 -.->|"entrega .tflite + golden_vectors"| S4
+    S4 -.->|"garantiza compatibilidad"| A4
+    S4 -.->|"garantiza paridad < 1e-5"| B2
+    S3 -.->|"valida antes de merge"| SHARED

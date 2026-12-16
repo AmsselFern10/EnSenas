@@ -1,0 +1,115 @@
+import React from 'react';
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { X } from 'phosphor-react-native';
+import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { RADII, SPACING } from '@/ui/tokens/spacing';
+import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import { IconButton } from './IconButton';
+
+interface BottomSheetModalProps {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+}
+
+export function BottomSheetModal({
+  visible,
+  onClose,
+  title,
+  children,
+}: BottomSheetModalProps) {
+  const { colors, borderWidth, reducedMotion, scaleFont } = useAppTheme();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType={reducedMotion ? 'fade' : 'slide'}
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <View style={styles.overlay}>
+        <Pressable
+          accessibilityLabel="Cerrar panel"
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
+        <View
+          accessibilityViewIsModal
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              paddingBottom: Math.max(insets.bottom, SPACING.lg) + SPACING.sm,
+            },
+          ]}
+        >
+          <View style={[styles.handle, { backgroundColor: colors.border }]} />
+          <View style={styles.header}>
+            <Text
+              style={[
+                styles.title,
+                {
+                  color: colors.textPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
+                },
+              ]}
+            >
+              {title}
+            </Text>
+            <IconButton accessibilityLabel="Cerrar" onPress={onClose}>
+              <X size={20} color={colors.textSecondary} weight="bold" />
+            </IconButton>
+          </View>
+          <View style={styles.body}>{children}</View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 17, 32, 0.55)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    maxHeight: '85%',
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: RADII.pill,
+    alignSelf: 'center',
+    marginBottom: SPACING.sm,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.sm,
+  },
+  title: {
+    fontFamily: FONT_FAMILY.bold,
+    flex: 1,
+  },
+  body: {
+    gap: SPACING.md,
+  },
+});

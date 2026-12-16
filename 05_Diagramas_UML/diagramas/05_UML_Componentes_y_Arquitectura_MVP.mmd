@@ -1,0 +1,83 @@
+flowchart TB
+    subgraph CLIENT["Dispositivo Android — Aplicacion Movil EnSenas (Expo Development Build / Hermes)"]
+        direction TB
+
+        subgraph UI["Capa de Presentacion (React Native + Expo Router + Reanimated + Phosphor/SVG + Plus Jakarta Sans)"]
+            direction LR
+            SHELL["AppShell\nBottomTabBar (5 Tabs, 0 ms)\nTopBar Contextual"]
+            M0["Modulo 0\nSplash, Onboarding,\nInvitado/Correo/Google/Recuperar"]
+            T1["M1 Inicio\nCategoria activa,\nRacha UTC-6, Sena del dia"]
+            T2["M2 Diccionario\n10 Categorias, Buscador,\nFicha Stokoe y Visor 1.3B"]
+            T3["M3 Practicar\n6 Minijuegos (temp. opc.) +\nCamara IA (5 cat. + Deletreo)"]
+            T4["M4 Comunidad\nCultura+Quiz, Foro,\nMapa SVG, Tutor LSN + Recursos"]
+            T5["M5 Perfil y Ajustes\n3 Metricas reales,\nAccesibilidad, Cache 80 MB"]
+        end
+
+        subgraph DOMAIN["Capa de Estado y Dominio (Zustand + Motores Puros)"]
+            direction LR
+            ST_SES["useSessionStore\nGuest UUID / Auth JWT"]
+            ST_PREF["usePreferencesStore\nTema, Texto, Contraste,\nAjustes Camara"]
+            ST_DIC["useDictionaryStore\n10 Categorias, Filtros,\nFavoritos, LRU"]
+            ST_PRA["usePracticeStore\nMotor 6 Minijuegos (temp. opc.),\nRepaso FIFO, Racha,\nQuiz Cultural Local"]
+            ST_SYN["useSyncStore\nNetInfo, Drenaje Cola,\nTombstones, SHA-256"]
+        end
+
+        subgraph EDGE["Capa Edge AI — Hilo Nativo C++/JSI (Cero imagenes/video a la nube)"]
+            direction LR
+            VCAM["react-native-vision-camera v4\n480p @ 20-24 FPS\n(Frame Processor Worklet)"]
+            MP["MediaPipe Hands\nExtraccion 21 Landmarks 3D"]
+            NORM["GeometricNormalizer\nMuneca (0), mcp_mean_3d,\nLateralidad -> 104 est. / (30, 93) din."]
+            TFL["react-native-fast-tflite\nMLP + Conv1D+GRU Float16\nNNAPI/GPU (< 2 / < 6 ms)"]
+            FILT["TemporalStabilityFilter\nConfianza >= 85 %\nSostenido 1.0/1.5/2.0 s"]
+            VCAM --> MP --> NORM --> TFL --> FILT
+        end
+
+        subgraph DATA["Capa de Datos (Repository Pattern) y Servicios Nativos"]
+            direction LR
+            REPO["UnifiedRepository\nLectura local 0 ms +\nSincronizacion diferida"]
+            SEC["Expo SecureStore\n(Android Keystore)\n@secure_auth_tokens"]
+            ASYNC["AsyncStorage\nCaches JSON, Colas,\n@cultural_quiz_progress"]
+            FS["Expo FileSystem\nCache LRU Videos/Recursos (80 MB)\n.tflite (PDFs base en assets/)"]
+            NAT["Modulos Nativos Expo\nexpo-video, expo-audio,\nexpo-haptics, notifications,\nLinking (Google Maps/Tel)"]
+        end
+    end
+
+    subgraph CLOUD["Backend en Nube — Supabase BaaS (Respaldo, Foro y Tutor LSN)"]
+        direction LR
+        AUTH["Supabase Auth\n(GoTrue JWT)\nCorreo, Google OAuth, Recuperar"]
+        EDGE_FN["Supabase Edge Function\nTutor LSN Online (RAG)\nStateless, sin historial en BD"]
+        PG["PostgREST + RPC\nPostgreSQL 15+\n18 Tablas 3FN + RLS\nVistas y Triggers"]
+        STG["Supabase Storage CDN\nsenas-media, modelos-ia\ny recursos"]
+    end
+
+    EXT_OS(["Apps Nativas Android\nGoogle Maps y Marcador"])
+
+    SHELL --> T1
+    SHELL --> T2
+    SHELL --> T3
+    SHELL --> T4
+    SHELL --> T5
+    M0 --> ST_SES
+    UI --> DOMAIN
+
+    T3 <-->|"Control de sesion y Overlay"| EDGE
+    FILT -->|"Evento acierto/fallo (solo metricas)"| ST_PRA
+
+    ST_SES --> REPO
+    ST_PREF --> REPO
+    ST_DIC --> REPO
+    ST_PRA --> REPO
+    ST_SYN --> REPO
+
+    REPO --> SEC
+    REPO --> ASYNC
+    REPO --> FS
+    UI --> NAT
+    FS -.->|"Carga modelo verificado"| TFL
+
+    REPO <-->|"Login / Google / Refresh JWT"| AUTH
+    REPO <-->|"Consulta online Tutor LSN (sin historial)"| EDGE_FN
+    EDGE_FN -.->|"Lectura RAG verificada"| PG
+    REPO <-->|"Delta updated_at, rpc sincronizar_sesion,\nresumen_perfil, Foro, Recursos"| PG
+    REPO <-->|"Descarga videos, recursos y\nmodelos .tflite (SHA-256)"| STG
+    NAT -->|"Coordenadas lat,lon / tel"| EXT_OS

@@ -1,0 +1,42 @@
+sequenceDiagram
+    autonumber
+    actor U as Aprendiz (Invitado o Cuenta)
+    participant APP as Aplicacion movil
+    participant LOC as AsyncStorage y FileSystem
+    participant NET as NetInfo
+    participant API as PostgREST (Supabase)
+    participant ST as Supabase Storage (senas-media)
+    participant DB as PostgreSQL (RLS publica)
+
+    Note over U,LOC: Arranque 100 por ciento offline (0 ms)
+    U->>APP: Abre Diccionario o Comunidad
+    APP->>LOC: Lee @dictionary_cache, @directory_cache, @faq_local, @recursos_cache (y PDFs empaquetados) y articulos (con quiz_jsonb)
+    alt Primera apertura sin cache previa
+        APP->>LOC: Carga copia inicial empaquetada en JSON dentro del APK
+    end
+    LOC-->>APP: Entrega catalogo filtrado por activo igual a true (0 ms)
+
+    Note over APP,DB: Sincronizacion incremental en segundo plano
+    NET-->>APP: Hay Wi-Fi o datos moviles
+    APP->>API: GET categorias, senas, multimedia_senas, tipos_actividad, articulos, directorio, faq, recursos donde updated_at mayor que ultima_sync
+    API->>DB: SELECT (politica USING true incluye filas inactivas como tombstones)
+    DB-->>API: Delta de altas, ediciones y bajas (activo igual a false)
+    APP->>LOC: Aplica cambios locales y retira de la vista los registros con activo igual a false
+    APP->>LOC: Elimina del disco videos cuya multimedia paso a activo igual a false
+    APP->>LOC: Actualiza timestamp ultima_sync
+
+    Note over U,ST: Reproduccion, recursos y politica de cache LRU (cuota 80 MB)
+    U->>APP: Abre ficha de sena (1.3), descarga paquete (5.1) o abre un recurso remoto (4.0)
+    APP->>LOC: Busca archivo en Expo FileSystem por storage_path (o bundle local si es_local_bundle)
+    alt Archivo ya en cache local o empaquetado
+        LOC-->>APP: Abre o reproduce en 0 ms y actualiza marca de uso reciente (LRU)
+    else No esta en disco y hay conexion
+        APP->>ST: Descarga storage_path desde senas-media o recursos (valida tamano_bytes)
+        ST-->>APP: Archivo MP4, WebP o PDF/Guia
+        opt Espacio ocupado mas tamano_bytes supera 80 MB
+            APP->>LOC: Desaloja archivos menos usados recientemente (LRU)
+        end
+        APP->>LOC: Guarda archivo en cache local y reproduce
+    else Sin conexion y no descargado
+        APP-->>U: Muestra ilustracion referencial empaquetada y parametros de Stokoe sin bloquear
+    end
