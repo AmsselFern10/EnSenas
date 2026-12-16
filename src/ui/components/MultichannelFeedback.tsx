@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { CheckCircle, Info, Warning, WarningCircle } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
 
 export type FeedbackTone = 'success' | 'warning' | 'error' | 'info';
 
@@ -116,6 +116,6 @@ const styles = StyleSheet.create({
   },
   message: {
     fontFamily: FONT_FAMILY.regular,
-    lineHeight: 20,
+    lineHeight: LINE_HEIGHTS.body,
   },
 });

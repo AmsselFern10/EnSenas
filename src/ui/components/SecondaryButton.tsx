@@ -9,7 +9,7 @@ import {
 import Animated from 'react-native-reanimated';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
 import { usePressScale } from './usePressScale';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -83,6 +83,6 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: FONT_FAMILY.semiBold,
-    lineHeight: 20,
+    lineHeight: LINE_HEIGHTS.body,
   },
 });

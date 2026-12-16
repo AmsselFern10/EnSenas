@@ -14,6 +14,7 @@ interface SegmentedControlProps<T extends string> {
   selected: T;
   onSelect: (value: T) => void;
   variant?: 'default' | 'onHeader';
+  disabled?: boolean;
 }
 
 export function SegmentedControl<T extends string>({
@@ -21,15 +22,16 @@ export function SegmentedControl<T extends string>({
   selected,
   onSelect,
   variant = 'default',
+  disabled = false,
 }: SegmentedControlProps<T>) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
 
   const containerBg =
-    variant === 'onHeader' ? 'rgba(255, 255, 255, 0.14)' : colors.chipNeutral;
+    variant === 'onHeader' ? colors.headerGlassBg : colors.chipNeutral;
   const activeBg = colors.surface;
   const activeTextColor = colors.textPrimary;
   const inactiveTextColor =
-    variant === 'onHeader' ? 'rgba(255, 255, 255, 0.88)' : colors.textSecondary;
+    variant === 'onHeader' ? colors.headerSubtleText : colors.textSecondary;
 
   return (
     <View
@@ -38,7 +40,7 @@ export function SegmentedControl<T extends string>({
         styles.container,
         {
           backgroundColor: containerBg,
-          borderColor: variant === 'onHeader' ? 'rgba(255,255,255,0.18)' : colors.border,
+          borderColor: variant === 'onHeader' ? colors.headerGlassBorder : colors.border,
           borderWidth: variant === 'onHeader' ? 1 : borderWidth,
         },
       ]}
@@ -49,9 +51,10 @@ export function SegmentedControl<T extends string>({
           <Pressable
             key={opt.value}
             accessibilityRole="tab"
-            accessibilityState={{ selected: isActive }}
+            accessibilityState={{ selected: isActive, disabled }}
+            disabled={disabled}
             onPress={() => {
-              if (!isActive) {
+              if (!disabled && !isActive) {
                 triggerSelectionHaptic();
                 onSelect(opt.value);
               }
@@ -61,6 +64,7 @@ export function SegmentedControl<T extends string>({
               isActive && {
                 backgroundColor: activeBg,
               },
+              disabled && { opacity: 0.7 },
             ]}
           >
             <Text

@@ -64,10 +64,22 @@ export const BASE_FONT_SIZES = {
   h1Hero: 18,
   topbar: 16,
   glosa: 16,
+  inputMin: 16,
   buttonPrimary: 14.5,
   rowTitle: 14,
   body: 14,
   label: 12,
   tabBarCompact: 10.5,
   tabBarRegular: 11,
+} as const;
+
+export const LINE_HEIGHTS = {
+  tight: 17,
+  compact: 18,
+  body: 20,
+  error: 21,
+  relaxed: 22,
+  hero: 24,
+  title: 28,
+  display: 30,
 } as const;
