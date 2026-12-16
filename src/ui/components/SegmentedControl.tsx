@@ -1,6 +1,5 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
@@ -23,7 +22,7 @@ export function SegmentedControl<T extends string>({
   onSelect,
   variant = 'default',
 }: SegmentedControlProps<T>) {
-  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
 
   const containerBg =
     variant === 'onHeader' ? 'rgba(255, 255, 255, 0.14)' : colors.chipNeutral;
@@ -53,7 +52,7 @@ export function SegmentedControl<T extends string>({
             accessibilityState={{ selected: isActive }}
             onPress={() => {
               if (!isActive) {
-                void Haptics.selectionAsync().catch(() => {});
+                triggerSelectionHaptic();
                 onSelect(opt.value);
               }
             }}

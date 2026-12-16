@@ -8,19 +8,26 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Tabs, usePathname, useRouter } from 'expo-router';
+import { Tabs, usePathname, useRouter, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
 import { BookOpen, Camera, House, User, UsersThree } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
 
+const SECONDARY_TAB_PATHS = new Set([
+  '/dictionary',
+  '/practice',
+  '/community',
+  '/profile',
+]);
+
 export default function TabsLayout() {
-  const { colors, borderWidth } = useAppTheme();
+  const { colors, borderWidth, triggerSelectionHaptic } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const pathname = usePathname();
+  const segments = useSegments();
   const router = useRouter();
   const lastBackPressRef = useRef<number>(0);
   const lastTabPressRef = useRef<number>(0);
@@ -30,7 +37,11 @@ export default function TabsLayout() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (pathname !== '/' && pathname !== '/index') {
+      // Solo interceptar si el usuario está en una raíz de (tabs), sin bloquear stacks hijos
+      if (segments[0] !== '(tabs)') {
+        return false;
+      }
+      if (SECONDARY_TAB_PATHS.has(pathname)) {
         router.navigate('/(tabs)');
         return true;
       }
@@ -45,7 +56,7 @@ export default function TabsLayout() {
       return true;
     });
     return () => sub.remove();
-  }, [pathname, router]);
+  }, [pathname, router, segments]);
 
   return (
     <Tabs
@@ -86,7 +97,7 @@ export default function TabsLayout() {
             return;
           }
           lastTabPressRef.current = now;
-          void Haptics.selectionAsync().catch(() => {});
+          triggerSelectionHaptic();
         },
       }}
     >

@@ -1,4 +1,4 @@
-import type { TextScale } from '@/data/supabase/types';
+export type UiTextScale = 'NORMAL' | 'GRANDE' | 'EXTRA_GRANDE';
 
 /**
  * Familia única oficial: Plus Jakarta Sans (4 pesos para proteger tamaño de APK).
@@ -22,7 +22,7 @@ export type TypographyRole =
   | 'label'
   | 'tabBar';
 
-const SCALE_FACTORS: Record<TextScale, number> = {
+const SCALE_FACTORS: Record<UiTextScale, number> = {
   NORMAL: 1.0,
   GRANDE: 1.12,
   EXTRA_GRANDE: 1.22,
@@ -41,7 +41,7 @@ const DAMPENING_BY_ROLE: Record<TypographyRole, number> = {
 
 export function getScaledFontSize(
   baseSize: number,
-  textScale: TextScale,
+  textScale: UiTextScale,
   role: TypographyRole,
 ): number {
   const factor = SCALE_FACTORS[textScale];

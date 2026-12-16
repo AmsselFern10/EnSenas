@@ -7,16 +7,11 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import Animated from 'react-native-reanimated';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import { usePressScale } from './usePressScale';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -41,32 +36,9 @@ export function PrimaryButton({
   accessibilityLabel,
   variant = 'default',
 }: PrimaryButtonProps) {
-  const { colors, isDark, reducedMotion, scaleFont } = useAppTheme();
-  const scale = useSharedValue(1);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  const handlePressIn = () => {
-    if (disabled || loading) return;
-    if (!reducedMotion) {
-      scale.value = withTiming(0.97, {
-        duration: 120,
-        easing: Easing.out(Easing.cubic),
-      });
-    }
-    void Haptics.selectionAsync().catch(() => {});
-  };
-
-  const handlePressOut = () => {
-    if (!reducedMotion) {
-      scale.value = withTiming(1, {
-        duration: 120,
-        easing: Easing.out(Easing.cubic),
-      });
-    }
-  };
+  const { colors, isDark, scaleFont, triggerSelectionHaptic } = useAppTheme();
+  const isDisabled = disabled || loading;
+  const { animatedStyle, onPressIn, onPressOut } = usePressScale(isDisabled);
 
   const backgroundColor =
     variant === 'inverted'
@@ -85,11 +57,14 @@ export function PrimaryButton({
     <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled: disabled || loading, busy: loading }}
-      disabled={disabled || loading}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      disabled={isDisabled}
       onPress={onPress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
+      onPressIn={() => {
+        onPressIn();
+        if (!isDisabled) triggerSelectionHaptic();
+      }}
+      onPressOut={onPressOut}
       style={[
         styles.button,
         {

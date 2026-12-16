@@ -1,5 +1,9 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import * as SecureStore from 'expo-secure-store';
+import {
+  deleteSecureItem,
+  getSecureItem,
+  saveSecureItem,
+} from '@/data/local/secureStore';
 import type { Database } from './types';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
@@ -10,34 +14,16 @@ export const isSupabaseConfigured =
   Boolean(supabaseAnonKey) &&
   !supabaseUrl.includes('tu-proyecto');
 
-const SecureStoreAdapter = {
-  getItem: async (key: string): Promise<string | null> => {
-    try {
-      return await SecureStore.getItemAsync(key);
-    } catch {
-      return null;
-    }
-  },
-  setItem: async (key: string, value: string): Promise<void> => {
-    try {
-      await SecureStore.setItemAsync(key, value);
-    } catch {
-      // Silencioso en entornos sin Keystore disponible (ej. pruebas unitarias)
-    }
-  },
-  removeItem: async (key: string): Promise<void> => {
-    try {
-      await SecureStore.deleteItemAsync(key);
-    } catch {
-      // Silencioso en entornos sin Keystore disponible
-    }
-  },
+const SecureStoreStorageAdapter = {
+  getItem: (key: string) => getSecureItem(key),
+  setItem: (key: string, value: string) => saveSecureItem(key, value),
+  removeItem: (key: string) => deleteSecureItem(key),
 };
 
 export const supabase: SupabaseClient<Database> | null = isSupabaseConfigured
   ? createClient<Database>(supabaseUrl, supabaseAnonKey, {
       auth: {
-        storage: SecureStoreAdapter,
+        storage: SecureStoreStorageAdapter,
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,

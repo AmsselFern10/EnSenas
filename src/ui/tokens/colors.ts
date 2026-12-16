@@ -3,6 +3,8 @@
  * Regla 60-30-10: neutros editoriales (60 %), Turquesa + Azul Pacífico (30 %), estados semánticos (10 %).
  */
 
+export type ThemeMode = 'SISTEMA' | 'CLARO' | 'OSCURO';
+
 export interface ThemeColors {
   primary: string;
   onPrimary: string;

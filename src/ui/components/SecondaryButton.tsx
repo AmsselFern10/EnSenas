@@ -6,15 +6,11 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import { usePressScale } from './usePressScale';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -35,12 +31,8 @@ export function SecondaryButton({
   style,
   accessibilityLabel,
 }: SecondaryButtonProps) {
-  const { colors, borderWidth, reducedMotion, scaleFont } = useAppTheme();
-  const scale = useSharedValue(1);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const { animatedStyle, onPressIn, onPressOut } = usePressScale(disabled);
 
   return (
     <AnimatedPressable
@@ -49,22 +41,8 @@ export function SecondaryButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      onPressIn={() => {
-        if (!disabled && !reducedMotion) {
-          scale.value = withTiming(0.97, {
-            duration: 120,
-            easing: Easing.out(Easing.cubic),
-          });
-        }
-      }}
-      onPressOut={() => {
-        if (!reducedMotion) {
-          scale.value = withTiming(1, {
-            duration: 120,
-            easing: Easing.out(Easing.cubic),
-          });
-        }
-      }}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       style={[
         styles.button,
         {

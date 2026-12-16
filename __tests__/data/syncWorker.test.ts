@@ -1,0 +1,131 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  createSyncWorker,
+  enqueuePracticeEvent,
+  getOfflineSyncQueue,
+  getQuarantineQueue,
+  type OfflinePracticeEvent,
+} from '@/data/sync/syncWorker';
+
+jest.mock('@react-native-async-storage/async-storage', () => {
+  let store: Record<string, string> = {};
+  return {
+    __esModule: true,
+    default: {
+      getItem: jest.fn(async (key: string) => store[key] ?? null),
+      setItem: jest.fn(async (key: string, value: string) => {
+        store[key] = value;
+      }),
+      removeItem: jest.fn(async (key: string) => {
+        delete store[key];
+      }),
+      clear: jest.fn(async () => {
+        store = {};
+      }),
+    },
+  };
+});
+
+function makeEvent(id: string, ocurrio_en: string): OfflinePracticeEvent {
+  return {
+    id,
+    tipo_actividad: 'ADIVINA_SENA',
+    categoria_id: '10000000-0000-4000-8000-000000000001',
+    ocurrio_en,
+    duracion_segundos: 30,
+    con_temporizador: true,
+    dispositivo_modelo: 'Android-Test',
+    intentos: [
+      {
+        id: `${id}-att-1`,
+        sena_id: '20000000-0000-4000-8000-000000000001',
+        resultado: 'ACIERTO',
+        tiempo_ms: 1200,
+        confianza_ia: null,
+        version_modelo_id: null,
+        ocurrio_en,
+      },
+    ],
+  };
+}
+
+describe('syncWorker — cola idempotente @offline_sync_queue', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+  });
+
+  test('enqueuePracticeEvent evita duplicados por UUID y ordena cronológicamente', async () => {
+    const e2 = makeEvent('evt-2', '2026-12-15T12:05:00Z');
+    const e1 = makeEvent('evt-1', '2026-12-15T12:00:00Z');
+
+    await enqueuePracticeEvent(e2);
+    await enqueuePracticeEvent(e1);
+    await enqueuePracticeEvent(e1); // intento duplicado
+
+    const queue = await getOfflineSyncQueue();
+    expect(queue.map((x) => x.id)).toEqual(['evt-1', 'evt-2']);
+  });
+
+  test('drena eventos solo tras confirmación OK y detiene si cae la red sin perder pendientes', async () => {
+    await enqueuePracticeEvent(makeEvent('evt-1', '2026-12-15T12:00:00Z'));
+    await enqueuePracticeEvent(makeEvent('evt-2', '2026-12-15T12:01:00Z'));
+
+    let calls = 0;
+    const worker = createSyncWorker({
+      async syncSession() {
+        calls += 1;
+        if (calls === 1) return { error: null };
+        return { error: { code: 'NETWORK_ERR', message: 'Timeout' } };
+      },
+    });
+
+    const res = await worker.drain();
+    expect(res.syncedCount).toBe(1);
+    expect(res.remainingCount).toBe(1);
+    expect(res.stoppedByNetworkOrAuth).toBe(true);
+
+    const remaining = await getOfflineSyncQueue();
+    expect(remaining.map((x) => x.id)).toEqual(['evt-2']);
+  });
+
+  test('mueve a cuarentena eventos con error permanente de PostgreSQL sin bloquear la cola', async () => {
+    await enqueuePracticeEvent(makeEvent('evt-bad', '2026-12-15T12:00:00Z'));
+    await enqueuePracticeEvent(makeEvent('evt-good', '2026-12-15T12:01:00Z'));
+
+    const worker = createSyncWorker({
+      async syncSession(ev) {
+        if (ev.id === 'evt-bad') {
+          return { error: { code: '22008', message: 'ocurrio_en futuro' } };
+        }
+        return { error: null };
+      },
+    });
+
+    const res = await worker.drain();
+    expect(res.quarantinedCount).toBe(1);
+    expect(res.syncedCount).toBe(1);
+    expect(res.remainingCount).toBe(0);
+
+    const quarantine = await getQuarantineQueue();
+    expect(quarantine).toHaveLength(1);
+    expect(quarantine[0].event.id).toBe('evt-bad');
+  });
+
+  test('llamadas concurrentes a drain() comparten ejecución y no duplican envíos', async () => {
+    await enqueuePracticeEvent(makeEvent('evt-1', '2026-12-15T12:00:00Z'));
+
+    const sentIds: string[] = [];
+    const worker = createSyncWorker({
+      async syncSession(ev) {
+        await new Promise((r) => setTimeout(r, 15));
+        sentIds.push(ev.id);
+        return { error: null };
+      },
+    });
+
+    const [r1, r2] = await Promise.all([worker.drain(), worker.drain()]);
+    expect(sentIds).toEqual(['evt-1']);
+    expect(r1.syncedCount).toBe(1);
+    expect(r2.syncedCount).toBe(1);
+  });
+});

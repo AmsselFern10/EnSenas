@@ -10,6 +10,11 @@ import {
   PlusJakartaSans_600SemiBold,
   PlusJakartaSans_700Bold,
 } from '@expo-google-fonts/plus-jakarta-sans';
+import { useDictionaryStore } from '@/store/useDictionaryStore';
+import { usePracticeStore } from '@/store/usePracticeStore';
+import { usePreferencesStore } from '@/store/usePreferencesStore';
+import { useSessionStore } from '@/store/useSessionStore';
+import { useSyncStore } from '@/store/useSyncStore';
 import { GlobalErrorBoundary } from '@/ui/components/GlobalErrorBoundary';
 import { ThemeProvider } from '@/ui/theme/ThemeProvider';
 
@@ -22,6 +27,39 @@ export default function RootLayout() {
     PlusJakartaSans_600SemiBold,
     PlusJakartaSans_700Bold,
   });
+
+  const preferences = usePreferencesStore((s) => s.preferences);
+  const hydratePreferences = usePreferencesStore((s) => s.hydratePreferences);
+  const hydrateSession = useSessionStore((s) => s.hydrateSession);
+  const hydrateCatalog = useDictionaryStore((s) => s.hydrateCatalog);
+  const hydratePractice = usePracticeStore((s) => s.hydratePractice);
+  const startNetworkListener = useSyncStore((s) => s.startNetworkListener);
+  const refreshPendingCount = useSyncStore((s) => s.refreshPendingCount);
+
+  useEffect(() => {
+    void (async () => {
+      await Promise.all([
+        hydratePreferences(),
+        hydrateSession(),
+        hydrateCatalog(),
+        refreshPendingCount(),
+      ]);
+      const currentSession = useSessionStore.getState().session;
+      await hydratePractice(currentSession?.mode === 'auth');
+    })();
+
+    const stopNetListener = startNetworkListener(
+      () => useSessionStore.getState().session?.mode === 'auth',
+    );
+    return stopNetListener;
+  }, [
+    hydrateCatalog,
+    hydratePractice,
+    hydratePreferences,
+    hydrateSession,
+    refreshPendingCount,
+    startNetworkListener,
+  ]);
 
   useEffect(() => {
     if (fontsLoaded) {
@@ -36,7 +74,12 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <ThemeProvider>
+        <ThemeProvider
+          tema={preferences.tema}
+          textScale={preferences.text_scale}
+          highContrast={preferences.high_contrast}
+          hapticsEnabled={preferences.haptics_enabled}
+        >
           <GlobalErrorBoundary>
             <Stack screenOptions={{ headerShown: false }} />
           </GlobalErrorBoundary>
