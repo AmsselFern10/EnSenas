@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { FONT_FAMILY } from '@/ui/tokens/typography';
+import { FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
 import { SPACING } from '@/ui/tokens/spacing';
 import { PrimaryButton } from './PrimaryButton';
 
@@ -96,6 +96,6 @@ const styles = StyleSheet.create({
   subtitle: {
     fontFamily: FONT_FAMILY.regular,
     textAlign: 'center',
-    lineHeight: 21,
+    lineHeight: LINE_HEIGHTS.error,
   },
 });

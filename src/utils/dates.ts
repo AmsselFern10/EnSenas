@@ -1,10 +1,9 @@
+import { MANAGUA_OFFSET_MS, MS_PER_DAY } from '@/core/constants';
+
 /**
  * Utilidades de fecha calendario en zona America/Managua (UTC-6 fijo, sin horario de verano).
  * Replica exactamente la lógica de sesiones_practica.fecha_local y resumen_perfil() en PostgreSQL.
  */
-
-const MANAGUA_OFFSET_MS = 6 * 60 * 60 * 1000;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export function toManaguaDateKey(input: Date | string | number = new Date()): string {
   const date = input instanceof Date ? input : new Date(input);

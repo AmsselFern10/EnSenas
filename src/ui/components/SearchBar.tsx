@@ -3,7 +3,7 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import { MagnifyingGlass, X } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { FONT_FAMILY } from '@/ui/tokens/typography';
+import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
 import { IconButton } from './IconButton';
 
 interface SearchBarProps {
@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 16,
+    fontSize: BASE_FONT_SIZES.inputMin,
     paddingVertical: SPACING.sm,
   },
 });

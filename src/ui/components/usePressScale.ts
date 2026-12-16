@@ -1,10 +1,10 @@
 import {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { MOTION_DURATION, MOTION_EASING, MOTION_SCALE } from '@/ui/tokens/motion';
 
 /**
  * Hook compartido para respuesta táctil física (scale 0.97 en 120 ms ease-out),
@@ -20,17 +20,17 @@ export function usePressScale(disabled = false) {
 
   const onPressIn = () => {
     if (disabled || reducedMotion) return;
-    scale.value = withTiming(0.97, {
-      duration: 120,
-      easing: Easing.out(Easing.cubic),
+    scale.value = withTiming(MOTION_SCALE.pressed, {
+      duration: MOTION_DURATION.press,
+      easing: MOTION_EASING.pressOut,
     });
   };
 
   const onPressOut = () => {
     if (reducedMotion) return;
     scale.value = withTiming(1, {
-      duration: 120,
-      easing: Easing.out(Easing.cubic),
+      duration: MOTION_DURATION.press,
+      easing: MOTION_EASING.pressOut,
     });
   };
 

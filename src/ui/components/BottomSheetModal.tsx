@@ -37,7 +37,7 @@ export function BottomSheetModal({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { backgroundColor: colors.modalBackdrop }]}>
         <Pressable
           accessibilityLabel="Cerrar panel"
           style={StyleSheet.absoluteFill}
@@ -82,7 +82,6 @@ export function BottomSheetModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(11, 17, 32, 0.55)',
     justifyContent: 'flex-end',
   },
   sheet: {
