@@ -1,0 +1,171 @@
+import React, { useCallback, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { type Href, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
+import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { SPACING } from '@/ui/tokens/spacing';
+import { DailySignShowcase } from '../components/DailySignShowcase';
+import { HomeHeroHeader } from '../components/HomeHeroHeader';
+import { HomeShortcutsCard } from '../components/HomeShortcutsCard';
+import { SignQuickDemoSheet } from '../components/SignQuickDemoSheet';
+import type { HomeShortcutItem } from '../shortcuts';
+import { useHomeDashboard } from '../useHomeDashboard';
+
+type ActiveDemoMode = 'daily' | 'starter' | null;
+
+/**
+ * Pantalla 1.0 Inicio Contextual (Módulo 1).
+ * Integra las 3 zonas oficiales sin tarjetas anidadas ni métricas en cero:
+ * 1) Cabecera curva con saludo, estado sin conexión, racha y bloque focal único.
+ * 2) Vitrina «Seña del día» + hoja inferior interactiva de acceso rápido.
+ * 3) Lista única agrupada de 4 accesos rápidos hacia Práctica y Comunidad.
+ */
+export function HomeScreen() {
+  const { colors } = useAppTheme();
+  const {
+    hydrated,
+    greetingTitle,
+    isGuest,
+    needsReauth,
+    offlineStatusLabel,
+    streakDays,
+    heroState,
+    starterSign,
+    dailySign,
+    shortcuts,
+  } = useHomeDashboard();
+
+  const [demoMode, setDemoMode] = useState<ActiveDemoMode>(null);
+
+  const handlePrimaryHeroPress = useCallback(() => {
+    if (heroState.kind === 'first_time') {
+      if (starterSign) {
+        setDemoMode('starter');
+      } else {
+        router.navigate('/(tabs)/dictionary');
+      }
+      return;
+    }
+
+    router.navigate('/(tabs)/practice');
+  }, [heroState.kind, starterSign]);
+
+  const handleStreakPress = useCallback(() => {
+    router.navigate('/(tabs)/profile');
+  }, []);
+
+  const handleOpenDailyDemo = useCallback(() => {
+    setDemoMode('daily');
+  }, []);
+
+  const handleCloseSheet = useCallback(() => {
+    setDemoMode(null);
+  }, []);
+
+  const handleSelectShortcut = useCallback((item: HomeShortcutItem) => {
+    router.navigate(item.route as Href);
+  }, []);
+
+  const activeSheetItem =
+    demoMode === 'starter'
+      ? starterSign
+      : demoMode === 'daily'
+        ? dailySign
+        : null;
+
+  const sheetTitle =
+    demoMode === 'starter' ? 'Tu primera seña' : 'Seña del día';
+
+  const handlePracticeNow = useCallback(() => {
+    const supportsCamera = activeSheetItem?.soportaCamara ?? false;
+    setDemoMode(null);
+    const target = supportsCamera
+      ? '/(tabs)/practice?mode=camera'
+      : '/(tabs)/practice?mode=games';
+    router.navigate(target as Href);
+  }, [activeSheetItem?.soportaCamara]);
+
+  const handleOpenDictionary = useCallback(() => {
+    setDemoMode(null);
+    router.navigate('/(tabs)/dictionary');
+  }, []);
+
+  return (
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      edges={['left', 'right']}
+    >
+      <StatusBar style="light" />
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        <HomeHeroHeader
+          greetingTitle={greetingTitle}
+          offlineStatusLabel={offlineStatusLabel}
+          isGuest={isGuest}
+          streakDays={streakDays}
+          heroState={heroState}
+          onPrimaryAction={handlePrimaryHeroPress}
+          onStreakPress={handleStreakPress}
+        />
+
+        <View style={styles.body}>
+          {needsReauth ? (
+            <MultichannelFeedback
+              tone="info"
+              message="Tu sesión en la nube requiere volver a entrar cuando tengas internet. Tu catálogo y progreso local siguen activos."
+            />
+          ) : null}
+
+          {dailySign ? (
+            <DailySignShowcase
+              dailySign={dailySign}
+              onOpenDemo={handleOpenDailyDemo}
+            />
+          ) : hydrated ? (
+            <MultichannelFeedback
+              tone="info"
+              message="El catálogo local está sincronizándose. Explora las secciones rápidas mientras se cargan las señas."
+            />
+          ) : null}
+
+          <HomeShortcutsCard
+            shortcuts={shortcuts}
+            onSelectShortcut={handleSelectShortcut}
+          />
+        </View>
+      </ScrollView>
+
+      <SignQuickDemoSheet
+        visible={demoMode !== null && activeSheetItem !== null}
+        signItem={activeSheetItem}
+        eyebrowLabel={sheetTitle}
+        onClose={handleCloseSheet}
+        onPracticeNow={handlePracticeNow}
+        onOpenDictionary={handleOpenDictionary}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingBottom: SPACING.xxl,
+  },
+  body: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.lg,
+    gap: SPACING.lg,
+  },
+});

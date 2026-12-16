@@ -38,14 +38,14 @@ export default function RootLayout() {
 
   useEffect(() => {
     void (async () => {
-      await Promise.all([
+      await Promise.allSettled([
         hydratePreferences(),
         hydrateSession(),
         hydrateCatalog(),
         refreshPendingCount(),
       ]);
       const currentSession = useSessionStore.getState().session;
-      await hydratePractice(currentSession?.mode === 'auth');
+      await hydratePractice(currentSession?.mode === 'auth').catch(() => {});
     })();
 
     const stopNetListener = startNetworkListener(

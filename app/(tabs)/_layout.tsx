@@ -1,62 +1,25 @@
-import React, { useEffect, useRef } from 'react';
-import {
-  BackHandler,
-  Platform,
-  StyleSheet,
-  Text,
-  ToastAndroid,
-  useWindowDimensions,
-  View,
-} from 'react-native';
-import { Tabs, usePathname, useRouter, useSegments } from 'expo-router';
+import React, { useRef } from 'react';
+import { Text, useWindowDimensions } from 'react-native';
+import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookOpen, Camera, House, User, UsersThree } from 'phosphor-react-native';
+import { NAVIGATION_TIMINGS } from '@/core/constants';
+import { useTabsBackNavigation } from '@/features/home/hooks/useTabsBackNavigation';
+import { TabIconPill } from '@/ui/components/TabIconPill';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { RADII, TOUCH_TARGET } from '@/ui/tokens/spacing';
+import { TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
-
-const SECONDARY_TAB_PATHS = new Set([
-  '/dictionary',
-  '/practice',
-  '/community',
-  '/profile',
-]);
 
 export default function TabsLayout() {
   const { colors, borderWidth, triggerSelectionHaptic } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const pathname = usePathname();
-  const segments = useSegments();
-  const router = useRouter();
-  const lastBackPressRef = useRef<number>(0);
   const lastTabPressRef = useRef<number>(0);
+
+  useTabsBackNavigation();
 
   const labelFontSize =
     width <= 375 ? BASE_FONT_SIZES.tabBarCompact : BASE_FONT_SIZES.tabBarRegular;
-
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      // Solo interceptar si el usuario está en una raíz de (tabs), sin bloquear stacks hijos
-      if (segments[0] !== '(tabs)') {
-        return false;
-      }
-      if (SECONDARY_TAB_PATHS.has(pathname)) {
-        router.navigate('/(tabs)');
-        return true;
-      }
-      const now = Date.now();
-      if (now - lastBackPressRef.current < 2000) {
-        return false;
-      }
-      lastBackPressRef.current = now;
-      if (Platform.OS === 'android') {
-        ToastAndroid.show('Presiona atrás otra vez para salir', ToastAndroid.SHORT);
-      }
-      return true;
-    });
-    return () => sub.remove();
-  }, [pathname, router, segments]);
 
   return (
     <Tabs
@@ -74,9 +37,14 @@ export default function TabsLayout() {
         },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textSecondary,
+        tabBarItemStyle: {
+          minHeight: TOUCH_TARGET.minSize,
+          minWidth: TOUCH_TARGET.minSize,
+        },
         tabBarLabel: ({ focused, color, children }) => (
           <Text
             numberOfLines={1}
+            maxFontSizeMultiplier={1.08}
             style={{
               color,
               fontSize: labelFontSize,
@@ -92,7 +60,7 @@ export default function TabsLayout() {
       screenListeners={{
         tabPress: (e) => {
           const now = Date.now();
-          if (now - lastTabPressRef.current < 250) {
+          if (now - lastTabPressRef.current < NAVIGATION_TIMINGS.tabPressDebounceMs) {
             e.preventDefault();
             return;
           }
@@ -159,25 +127,3 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
-
-function TabIconPill({
-  focused,
-  activeBg,
-  children,
-}: {
-  focused: boolean;
-  activeBg: string;
-  children: React.ReactNode;
-}) {
-  return <View style={[styles.pill, focused && { backgroundColor: activeBg }]}>{children}</View>;
-}
-
-const styles = StyleSheet.create({
-  pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 3,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
