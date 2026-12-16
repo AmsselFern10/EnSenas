@@ -1,26 +1,24 @@
 import * as Haptics from 'expo-haptics';
-import { usePreferencesStore } from '@/store/usePreferencesStore';
 
-function isHapticsEnabled(): boolean {
-  return usePreferencesStore.getState().preferences.haptics_enabled;
-}
-
-export function triggerSelectionHaptic(): void {
-  if (!isHapticsEnabled()) return;
+/**
+ * Utilidades puras de retroalimentación háptica controlada por preferencia del usuario.
+ */
+export function triggerSelectionHaptic(enabled = true): void {
+  if (!enabled) return;
   void Haptics.selectionAsync().catch(() => {});
 }
 
-export function triggerLightImpactHaptic(): void {
-  if (!isHapticsEnabled()) return;
+export function triggerLightImpactHaptic(enabled = true): void {
+  if (!enabled) return;
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 }
 
-export function triggerSuccessHaptic(): void {
-  if (!isHapticsEnabled()) return;
+export function triggerSuccessHaptic(enabled = true): void {
+  if (!enabled) return;
   void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 }
 
-export function triggerErrorHaptic(): void {
-  if (!isHapticsEnabled()) return;
+export function triggerErrorHaptic(enabled = true): void {
+  if (!enabled) return;
   void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
 }

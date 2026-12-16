@@ -5,7 +5,7 @@ import {
 } from '@/data/repositories/authRepository';
 import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
 import { profileRepository } from '@/data/repositories/profileRepository';
-import { defaultSyncWorker } from '@/data/sync/syncWorker';
+import { syncRepository } from '@/data/repositories/syncRepository';
 import { usePreferencesStore } from './usePreferencesStore';
 import { useDictionaryStore } from './useDictionaryStore';
 import { usePracticeStore } from './usePracticeStore';
@@ -30,7 +30,7 @@ interface SessionState {
 
 async function migrateGuestProgressToAccount(userId: string): Promise<void> {
   try {
-    await defaultSyncWorker.drain();
+    await syncRepository.drainPracticeQueue();
     await useSyncStore.getState().refreshPendingCount();
 
     const [syncedFavs, syncedPrefs] = await Promise.all([

@@ -1,10 +1,6 @@
 import NetInfo, { type NetInfoSubscription } from '@react-native-community/netinfo';
 import { create } from 'zustand';
-import { syncCatalogWithTombstones } from '@/data/sync/catalogSync';
-import {
-  defaultSyncWorker,
-  getOfflineSyncQueue,
-} from '@/data/sync/syncWorker';
+import { syncRepository } from '@/data/repositories/syncRepository';
 import { useDictionaryStore } from './useDictionaryStore';
 
 interface SyncState {
@@ -28,8 +24,8 @@ export const useSyncStore = create<SyncState>((set, get) => ({
   lastError: null,
 
   refreshPendingCount: async () => {
-    const queue = await getOfflineSyncQueue();
-    set({ pendingQueueCount: queue.length });
+    const count = await syncRepository.getPendingQueueCount();
+    set({ pendingQueueCount: count });
   },
 
   syncNow: async (isAuth) => {
@@ -37,13 +33,13 @@ export const useSyncStore = create<SyncState>((set, get) => ({
     set({ isSyncing: true, lastError: null });
 
     try {
-      const catResult = await syncCatalogWithTombstones().catch(() => null);
+      const catResult = await syncRepository.syncCatalog();
       if (catResult?.updated) {
         await useDictionaryStore.getState().hydrateCatalog();
       }
 
       if (isAuth) {
-        const res = await defaultSyncWorker.drain();
+        const res = await syncRepository.drainPracticeQueue();
         set({ pendingQueueCount: res.remainingCount });
       } else {
         await get().refreshPendingCount();

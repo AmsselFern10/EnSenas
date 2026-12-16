@@ -3,7 +3,11 @@ import {
   STORAGE_KEYS,
   writeJsonStorage,
 } from '@/data/local/asyncStorageKeys';
-import { lruVideoCache } from '@/data/local/lruVideoCache';
+import {
+  lruVideoCache,
+  type LruCacheStats,
+  MAX_LRU_CACHE_BYTES,
+} from '@/data/local/lruVideoCache';
 import { ensureSeedHydrated } from '@/data/local/seedLoader';
 import { supabase } from '@/data/supabase/client';
 import type {
@@ -12,6 +16,8 @@ import type {
   Sena,
   TipoActividad,
 } from '@/data/supabase/types';
+
+export { MAX_LRU_CACHE_BYTES, type LruCacheStats };
 
 export interface DictionaryDataSnapshot {
   categorias: Categoria[];
@@ -116,5 +122,13 @@ export const dictionaryRepository = {
       remoteUrl: data.publicUrl,
       expectedSizeBytes: media.tamano_bytes,
     });
+  },
+
+  async getCacheStats(): Promise<LruCacheStats> {
+    return lruVideoCache.getCacheStats();
+  },
+
+  async clearVideoCache(): Promise<void> {
+    await lruVideoCache.clearMediaCache();
   },
 };

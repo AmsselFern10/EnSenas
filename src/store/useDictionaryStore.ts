@@ -1,6 +1,9 @@
 import { create } from 'zustand';
-import { lruVideoCache, type LruCacheStats, MAX_LRU_CACHE_BYTES } from '@/data/local/lruVideoCache';
-import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
+import {
+  dictionaryRepository,
+  type LruCacheStats,
+  MAX_LRU_CACHE_BYTES,
+} from '@/data/repositories/dictionaryRepository';
 import type {
   Categoria,
   CategoriaGrupo,
@@ -47,7 +50,7 @@ export const useDictionaryStore = create<DictionaryState>((set, get) => ({
     const [catalog, favorites, cacheStats] = await Promise.all([
       dictionaryRepository.loadLocalCatalog(),
       dictionaryRepository.getFavorites(),
-      lruVideoCache.getCacheStats(),
+      dictionaryRepository.getCacheStats(),
     ]);
     set({
       categorias: catalog.categorias,
@@ -112,13 +115,13 @@ export const useDictionaryStore = create<DictionaryState>((set, get) => ({
   },
 
   refreshCacheStats: async () => {
-    const cacheStats = await lruVideoCache.getCacheStats();
+    const cacheStats = await dictionaryRepository.getCacheStats();
     set({ cacheStats });
   },
 
   clearVideoCache: async () => {
-    await lruVideoCache.clearMediaCache();
-    const cacheStats = await lruVideoCache.getCacheStats();
+    await dictionaryRepository.clearVideoCache();
+    const cacheStats = await dictionaryRepository.getCacheStats();
     set({ cacheStats });
   },
 }));

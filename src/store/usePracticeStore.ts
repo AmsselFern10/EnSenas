@@ -2,10 +2,10 @@ import { create } from 'zustand';
 import {
   type CulturalQuizProgress,
   type LocalPracticeStats,
+  type OfflinePracticeEvent,
   practiceRepository,
 } from '@/data/repositories/practiceRepository';
 import type { ResumenPerfil } from '@/data/supabase/types';
-import type { OfflinePracticeEvent } from '@/data/sync/syncWorker';
 import { useSyncStore } from './useSyncStore';
 
 interface PracticeState {

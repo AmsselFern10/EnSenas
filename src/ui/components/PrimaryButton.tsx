@@ -11,7 +11,6 @@ import Animated from 'react-native-reanimated';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
-import { triggerSelectionHaptic } from '@/utils/haptics';
 import { usePressScale } from './usePressScale';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -37,7 +36,7 @@ export function PrimaryButton({
   accessibilityLabel,
   variant = 'default',
 }: PrimaryButtonProps) {
-  const { colors, isDark, scaleFont } = useAppTheme();
+  const { colors, isDark, scaleFont, triggerSelectionHaptic } = useAppTheme();
   const isDisabled = disabled || loading;
   const { animatedStyle, onPressIn, onPressOut } = usePressScale(isDisabled);
 

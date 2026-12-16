@@ -78,6 +78,7 @@ export default function RootLayout() {
           tema={preferences.tema}
           textScale={preferences.text_scale}
           highContrast={preferences.high_contrast}
+          hapticsEnabled={preferences.haptics_enabled}
         >
           <GlobalErrorBoundary>
             <Stack screenOptions={{ headerShown: false }} />

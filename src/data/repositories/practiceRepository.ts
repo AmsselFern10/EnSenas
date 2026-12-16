@@ -11,6 +11,8 @@ import {
 import type { ResumenPerfil } from '@/data/supabase/types';
 import { computeStreakFromDates, toManaguaDateKey } from '@/utils/dates';
 
+export type { OfflinePracticeEvent };
+
 export interface LocalSignStat {
   aciertos: number;
   fallos: number;

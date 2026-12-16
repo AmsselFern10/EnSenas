@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
-import { triggerSelectionHaptic } from '@/utils/haptics';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -23,7 +22,7 @@ export function SegmentedControl<T extends string>({
   onSelect,
   variant = 'default',
 }: SegmentedControlProps<T>) {
-  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
 
   const containerBg =
     variant === 'onHeader' ? 'rgba(255, 255, 255, 0.14)' : colors.chipNeutral;
