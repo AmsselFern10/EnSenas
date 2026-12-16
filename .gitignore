@@ -20,6 +20,17 @@ ios/
 *.mobileprovision
 *.orig.*
 
+# Documentación y diseño local (no subir a GitHub)
+01_Base_de_Datos/
+02_Diseno_de_Pantallas/
+03_Arquitectura_y_Stack/
+04_IA_y_Vision/
+05_Diagramas_UML/
+06_Identidad_Visual/
+
+# Bitácora local de cambios de la IA (no subir a GitHub)
+dev_log.txt
+
 # Logs y sistema
 npm-debug.*
 yarn-debug.*
