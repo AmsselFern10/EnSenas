@@ -45,8 +45,9 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
   }, []);
 
   const handlePressCamera = useCallback((sena: Sena) => {
-    const target = `/(tabs)/practice?mode=camera&senaId=${encodeURIComponent(sena.id)}`;
-    router.navigate(target as Href);
+    if (!sena.soporta_camara) return;
+    const target = `/practice/camera?mode=sign&senaId=${encodeURIComponent(sena.id)}&categoryId=${encodeURIComponent(sena.categoria_id)}&glosa=${encodeURIComponent(sena.glosa.trim().toUpperCase())}`;
+    router.push(target as Href);
   }, []);
 
   const countLabel = `${filteredSigns.length} ${

@@ -79,18 +79,25 @@ export function HomeScreen() {
     demoMode === 'starter' ? 'Tu primera seña' : 'Seña del día';
 
   const handlePracticeNow = useCallback(() => {
-    const supportsCamera = activeSheetItem?.soportaCamara ?? false;
+    const item = activeSheetItem;
     setDemoMode(null);
-    const target = supportsCamera
-      ? '/(tabs)/practice?mode=camera'
-      : '/(tabs)/practice?mode=games';
-    router.navigate(target as Href);
-  }, [activeSheetItem?.soportaCamara]);
+    if (item?.soportaCamara && item.sena.id) {
+      const target = `/practice/camera?mode=sign&senaId=${encodeURIComponent(item.sena.id)}&categoryId=${encodeURIComponent(item.categoryId)}&glosa=${encodeURIComponent(item.glosa)}`;
+      router.push(target as Href);
+      return;
+    }
+    router.navigate('/(tabs)/practice?mode=games' as Href);
+  }, [activeSheetItem]);
 
   const handleOpenDictionary = useCallback(() => {
+    const targetSignId = activeSheetItem?.sena?.id;
     setDemoMode(null);
+    if (targetSignId) {
+      router.push(`/dictionary/sign/${encodeURIComponent(targetSignId)}` as Href);
+      return;
+    }
     router.navigate('/(tabs)/dictionary');
-  }, []);
+  }, [activeSheetItem?.sena?.id]);
 
   return (
     <SafeAreaView

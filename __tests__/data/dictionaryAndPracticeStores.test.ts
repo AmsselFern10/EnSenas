@@ -39,7 +39,7 @@ describe('Stores Zustand — Diccionario y Práctica offline', () => {
     await useDictionaryStore.getState().hydrateCatalog();
     const state = useDictionaryStore.getState();
 
-    expect(state.categorias).toHaveLength(10);
+    expect(state.categorias).toHaveLength(11);
 
     // Búsqueda sin tildes por "cortesia" debe encontrar "Saludos y normas de cortesía"
     state.setSearchQuery('cortesia');

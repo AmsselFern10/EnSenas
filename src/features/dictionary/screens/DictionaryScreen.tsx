@@ -21,8 +21,8 @@ export interface DictionaryScreenProps {
 
 /**
  * Pantalla 1.1 Índice de Categorías, Búsqueda y Favoritas (Módulo 2).
- * - Sin consulta de texto: cuadrícula simétrica de 2 columnas con las 10 categorías canónicas.
- * - Con consulta activa: listado directo de señas coincidentes insensible a tildes (< 100 ms).
+ * - Sin consulta de texto: cuadrícula simétrica de 2 columnas con las 11 categorías oficiales (7 base + 4 complementarias).
+ * - Con búsqueda, Favoritas o Con cámara: listado directo de señas coincidentes insensible a tildes (< 100 ms).
  */
 export function DictionaryScreen({
   initialGroup,
@@ -55,13 +55,23 @@ export function DictionaryScreen({
   }, []);
 
   const handlePressCamera = useCallback((sena: Sena) => {
-    const target = `/(tabs)/practice?mode=camera&senaId=${encodeURIComponent(sena.id)}`;
-    router.navigate(target as Href);
+    if (!sena.soporta_camara) return;
+    const target = `/practice/camera?mode=sign&senaId=${encodeURIComponent(sena.id)}&categoryId=${encodeURIComponent(sena.categoria_id)}&glosa=${encodeURIComponent(sena.glosa.trim().toUpperCase())}`;
+    router.push(target as Href);
   }, []);
+
+  const showSignList =
+    isSearching ||
+    selectedGroup === 'FAVORITAS' ||
+    selectedGroup === 'CON_CAMARA';
 
   const headerSubtitle = isSearching
     ? `${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña encontrada' : 'señas encontradas'}`
-    : `${filteredCategories.length} ${filteredCategories.length === 1 ? 'categoría' : 'categorías'} · ${senas.length} señas`;
+    : selectedGroup === 'FAVORITAS'
+      ? `${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña favorita' : 'señas favoritas'}`
+      : selectedGroup === 'CON_CAMARA'
+        ? `${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña con cámara' : 'señas con cámara'}`
+        : `${filteredCategories.length} ${filteredCategories.length === 1 ? 'categoría' : 'categorías'} · ${senas.length} señas`;
 
   const renderCategoryItem = useCallback(
     ({ item }: { item: Categoria }) => {
@@ -122,7 +132,7 @@ export function DictionaryScreen({
         />
       </View>
 
-      {isSearching ? (
+      {showSignList ? (
         <FlatList
           key="sign-results-list"
           data={filteredSigns}
@@ -135,7 +145,7 @@ export function DictionaryScreen({
           ItemSeparatorComponent={() => <View style={styles.listGap} />}
           ListEmptyComponent={
             <EmptySearchState
-              mode={selectedGroup === 'FAVORITAS' && favoritesCount === 0 ? 'favorites' : 'search'}
+              mode={emptyMode}
               query={searchQuery}
               onClearFilters={clearFilters}
             />

@@ -83,7 +83,7 @@ export function SignQuickDemoSheet({
             icon={<ArrowRight size={18} color={colors.onPrimary} weight="bold" />}
           />
           <SecondaryButton
-            label="Ver en Diccionario"
+            label="Ver ficha de seña"
             onPress={onOpenDictionary}
             icon={<BookOpen size={18} color={colors.textPrimary} weight="regular" />}
           />

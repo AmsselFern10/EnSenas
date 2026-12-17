@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { Star } from 'phosphor-react-native';
+import { Camera, Star } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
@@ -17,7 +17,7 @@ interface CategoryFilterBarProps {
 
 /**
  * Tira horizontal deslizable de píldoras de filtro (>= 48 dp de área táctil):
- * Todas, Favoritas (N), Básicas, Interacción y Entorno.
+ * Todas, Favoritas (N), Base, Complementarias y Con cámara.
  */
 export const CategoryFilterBar = memo(function CategoryFilterBar({
   selected,
@@ -36,6 +36,7 @@ export const CategoryFilterBar = memo(function CategoryFilterBar({
       {DICTIONARY_FILTER_OPTIONS.map((option) => {
         const isActive = option.value === selected;
         const isFavorites = option.value === 'FAVORITAS';
+        const isCamera = option.value === 'CON_CAMARA';
         const label = isFavorites ? `Favoritas (${favoritesCount})` : option.label;
 
         const bg = isActive
@@ -81,6 +82,12 @@ export const CategoryFilterBar = memo(function CategoryFilterBar({
                 size={15}
                 color={isActive ? colors.warningText : colors.warning}
                 weight={isActive || favoritesCount > 0 ? 'fill' : 'regular'}
+              />
+            ) : isCamera ? (
+              <Camera
+                size={15}
+                color={textColor}
+                weight={isActive ? 'fill' : 'regular'}
               />
             ) : null}
             <Text

@@ -1,7 +1,14 @@
 import type { Categoria, CategoriaGrupo, Sena } from '@/data/supabase/types';
 import { normalizeSearchText } from '@/utils/text';
 
-export type DictionaryFilterGroup = 'TODAS' | 'FAVORITAS' | CategoriaGrupo;
+export type CategoryClassification = 'BASE' | 'COMPLEMENTARIAS';
+
+export type DictionaryFilterGroup =
+  | 'TODAS'
+  | 'FAVORITAS'
+  | CategoryClassification
+  | 'CON_CAMARA'
+  | CategoriaGrupo;
 
 export interface DictionaryFilterOption {
   value: DictionaryFilterGroup;
@@ -11,15 +18,47 @@ export interface DictionaryFilterOption {
 export const DICTIONARY_FILTER_OPTIONS: readonly DictionaryFilterOption[] = [
   { value: 'TODAS', label: 'Todas' },
   { value: 'FAVORITAS', label: 'Favoritas' },
-  { value: 'BASICAS', label: 'Básicas' },
-  { value: 'INTERACCION', label: 'Interacción' },
-  { value: 'ENTORNO', label: 'Entorno' },
+  { value: 'BASE', label: 'Base' },
+  { value: 'COMPLEMENTARIAS', label: 'Complementarias' },
+  { value: 'CON_CAMARA', label: 'Con cámara' },
 ];
+
+const COMPLEMENTARY_CATEGORY_IDS = new Set([
+  '10000000-0000-4000-8000-000000000005', // Colores
+  '10000000-0000-4000-8000-000000000008', // Lugares
+  '10000000-0000-4000-8000-000000000009', // Transporte
+  '10000000-0000-4000-8000-000000000010', // Aula
+]);
+
+const COMPLEMENTARY_CATEGORY_NAMES = new Set([
+  'lugares',
+  'lugares y orientacion',
+  'colores',
+  'transporte',
+  'aula',
+  'aula y clases',
+]);
+
+export function getCategoryClassification(category: Categoria): CategoryClassification {
+  if (
+    COMPLEMENTARY_CATEGORY_IDS.has(category.id) ||
+    COMPLEMENTARY_CATEGORY_NAMES.has(normalizeSearchText(category.nombre)) ||
+    category.grupo === 'ENTORNO'
+  ) {
+    return 'COMPLEMENTARIAS';
+  }
+  return 'BASE';
+}
 
 export { normalizeSearchText };
 
 export function isValidDictionaryGroup(value: string): value is DictionaryFilterGroup {
-  return DICTIONARY_FILTER_OPTIONS.some((option) => option.value === value);
+  return (
+    DICTIONARY_FILTER_OPTIONS.some((option) => option.value === value) ||
+    value === 'BASICAS' ||
+    value === 'INTERACCION' ||
+    value === 'ENTORNO'
+  );
 }
 
 export function buildCategoryMap(categorias: readonly Categoria[]): Map<string, Categoria> {
@@ -98,6 +137,10 @@ export function filterSigns({
 
       if (group === 'FAVORITAS') {
         if (!favoritesSet.has(sena.id)) return false;
+      } else if (group === 'CON_CAMARA') {
+        if (!sena.soporta_camara) return false;
+      } else if (group === 'BASE' || group === 'COMPLEMENTARIAS') {
+        if (!cat || getCategoryClassification(cat) !== group) return false;
       } else if (group !== 'TODAS') {
         if (!cat || cat.grupo !== group) return false;
       }
@@ -159,6 +202,10 @@ export function filterCategories({
           (s) => s.activo && s.categoria_id === cat.id && favoritesSet.has(s.id),
         );
         if (!hasFavorite) return false;
+      } else if (group === 'CON_CAMARA') {
+        if (!categorySupportsCamera(cat.id, senas)) return false;
+      } else if (group === 'BASE' || group === 'COMPLEMENTARIAS') {
+        if (getCategoryClassification(cat) !== group) return false;
       } else if (group !== 'TODAS' && cat.grupo !== group) {
         return false;
       }

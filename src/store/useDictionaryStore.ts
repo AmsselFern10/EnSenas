@@ -6,14 +6,17 @@ import {
 } from '@/data/repositories/dictionaryRepository';
 import type {
   Categoria,
-  CategoriaGrupo,
   MultimediaSena,
   Sena,
   TipoActividad,
 } from '@/data/supabase/types';
-import { normalizeSearchText } from '@/utils/text';
+import {
+  filterCategories,
+  filterSigns,
+  type DictionaryFilterGroup,
+} from '@/features/dictionary/utils/searchSigns';
 
-export type DictionaryFilterGroup = 'TODAS' | 'FAVORITAS' | CategoriaGrupo;
+export type { DictionaryFilterGroup };
 
 interface DictionaryState {
   categorias: Categoria[];
@@ -69,43 +72,24 @@ export const useDictionaryStore = create<DictionaryState>((set, get) => ({
 
   getFilteredCategories: () => {
     const { categorias, senas, favorites, selectedGroup, searchQuery } = get();
-    const normQuery = normalizeSearchText(searchQuery);
-
-    return categorias.filter((cat) => {
-      if (selectedGroup === 'FAVORITAS') {
-        const hasFavInCat = senas.some(
-          (s) => s.categoria_id === cat.id && favorites.includes(s.id),
-        );
-        if (!hasFavInCat) return false;
-      } else if (selectedGroup !== 'TODAS' && cat.grupo !== selectedGroup) {
-        return false;
-      }
-
-      if (!normQuery) return true;
-      if (normalizeSearchText(cat.nombre).includes(normQuery)) return true;
-
-      return senas.some(
-        (s) =>
-          s.categoria_id === cat.id &&
-          (normalizeSearchText(s.glosa).includes(normQuery) ||
-            normalizeSearchText(s.nombre_comun).includes(normQuery)),
-      );
+    return filterCategories({
+      categorias,
+      senas,
+      favorites,
+      group: selectedGroup,
+      query: searchQuery,
     });
   },
 
   getFilteredSenas: (categoryId) => {
-    const { senas, favorites, selectedGroup, searchQuery } = get();
-    const normQuery = normalizeSearchText(searchQuery);
-
-    return senas.filter((s) => {
-      if (categoryId && s.categoria_id !== categoryId) return false;
-      if (selectedGroup === 'FAVORITAS' && !favorites.includes(s.id)) return false;
-      if (!normQuery) return true;
-
-      return (
-        normalizeSearchText(s.glosa).includes(normQuery) ||
-        normalizeSearchText(s.nombre_comun).includes(normQuery)
-      );
+    const { senas, categorias, favorites, selectedGroup, searchQuery } = get();
+    return filterSigns({
+      senas,
+      categorias,
+      favorites,
+      categoryId,
+      group: categoryId ? 'TODAS' : selectedGroup,
+      query: searchQuery,
     });
   },
 

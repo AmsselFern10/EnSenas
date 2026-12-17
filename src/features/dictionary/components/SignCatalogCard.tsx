@@ -42,7 +42,8 @@ export const SignCatalogCard = memo(function SignCatalogCard({
   const { animatedStyle, onPressIn, onPressOut } = usePressScale(false);
 
   const glosaText = sena.glosa.trim().toUpperCase();
-  const showSubtitle = shouldShowRedundantSubtitle(glosaText, sena.nombre_comun);
+  const commonName = sena.nombre_comun.trim();
+  const showDistinctCommonName = shouldShowRedundantSubtitle(glosaText, commonName);
 
   return (
     <AnimatedPressable
@@ -67,33 +68,47 @@ export const SignCatalogCard = memo(function SignCatalogCard({
       <HandSignIcon size={48} tone="secondary" />
 
       <View style={styles.textColumn}>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.glosa,
-            {
-              color: colors.textPrimary,
-              fontSize: scaleFont(BASE_FONT_SIZES.glosa, 'rowTitle'),
-            },
-          ]}
-        >
-          {glosaText}
-        </Text>
-
-        {showSubtitle ? (
+        {showDistinctCommonName ? (
+          <>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.commonNameTitle,
+                {
+                  color: colors.textPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+                },
+              ]}
+            >
+              {commonName}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.glosaSubtitle,
+                {
+                  color: colors.textSecondary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              {`GLOSA: ${glosaText}`}
+            </Text>
+          </>
+        ) : (
           <Text
             numberOfLines={1}
             style={[
-              styles.commonName,
+              styles.glosaTitle,
               {
-                color: colors.textSecondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                color: colors.textPrimary,
+                fontSize: scaleFont(BASE_FONT_SIZES.glosa, 'rowTitle'),
               },
             ]}
           >
-            {sena.nombre_comun.trim()}
+            {`GLOSA: ${glosaText}`}
           </Text>
-        ) : null}
+        )}
 
         {showCategoryBadge && categoryName ? (
           <View style={styles.chipRow}>
@@ -150,13 +165,19 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
-  glosa: {
+  commonNameTitle: {
+    fontFamily: FONT_FAMILY.bold,
+    lineHeight: LINE_HEIGHTS.body,
+  },
+  glosaSubtitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    letterSpacing: 0.45,
+    lineHeight: LINE_HEIGHTS.tight,
+  },
+  glosaTitle: {
     fontFamily: FONT_FAMILY.bold,
     letterSpacing: 0.45,
-  },
-  commonName: {
-    fontFamily: FONT_FAMILY.regular,
-    lineHeight: LINE_HEIGHTS.compact,
+    lineHeight: LINE_HEIGHTS.body,
   },
   chipRow: {
     flexDirection: 'row',

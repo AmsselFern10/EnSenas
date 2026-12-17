@@ -46,9 +46,23 @@ function isValidDictionaryCache(data: unknown): data is DictionaryCachePayload {
   );
 }
 
+function mergeSeedRowsById<T extends { id: string }>(
+  existing: readonly T[],
+  bundled: readonly T[],
+): T[] {
+  const map = new Map<string, T>();
+  for (const row of existing) {
+    map.set(row.id, row);
+  }
+  for (const row of bundled) {
+    map.set(row.id, row);
+  }
+  return Array.from(map.values());
+}
+
 /**
- * Hidrata en 0 ms desde assets/catalog/seed.json si los caches locales están vacíos
- * o presentan datos corruptos en AsyncStorage.
+ * Hidrata en 0 ms desde assets/catalog/seed.json si los caches locales están vacíos,
+ * desactualizados respecto a la versión empaquetada o presentan datos corruptos.
  */
 export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
   const [dict, dir, faq, rec] = await Promise.all([
@@ -60,19 +74,41 @@ export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
 
   const tasks: Promise<void>[] = [];
 
-  const dictionaryPayload: DictionaryCachePayload = isValidDictionaryCache(dict)
-    ? dict
-    : {
-        version: seedBundle.version,
-        categorias: seedBundle.categorias,
-        senas: seedBundle.senas,
-        multimedia_senas: seedBundle.multimedia_senas,
-        tipos_actividad: seedBundle.tipos_actividad,
-        articulos_culturales: seedBundle.articulos_culturales,
-      };
+  const hasValidDict = isValidDictionaryCache(dict);
+  const needsSeedVersionUpgrade =
+    hasValidDict && dict.version !== seedBundle.version;
 
-  if (!isValidDictionaryCache(dict)) {
+  let dictionaryPayload: DictionaryCachePayload;
+  if (!hasValidDict) {
+    dictionaryPayload = {
+      version: seedBundle.version,
+      categorias: seedBundle.categorias,
+      senas: seedBundle.senas,
+      multimedia_senas: seedBundle.multimedia_senas,
+      tipos_actividad: seedBundle.tipos_actividad,
+      articulos_culturales: seedBundle.articulos_culturales,
+    };
     tasks.push(writeJsonStorage(STORAGE_KEYS.DICTIONARY_CACHE, dictionaryPayload));
+  } else if (needsSeedVersionUpgrade) {
+    const existingIds = new Set(dict.multimedia_senas.map((m) => m.id));
+    const existingOrderKeys = new Set(
+      dict.multimedia_senas.map((m) => `${m.sena_id}:${m.orden}`),
+    );
+    const missingSeedMedia = seedBundle.multimedia_senas.filter(
+      (item) =>
+        !existingIds.has(item.id) &&
+        !existingOrderKeys.has(`${item.sena_id}:${item.orden}`),
+    );
+    dictionaryPayload = {
+      ...dict,
+      version: seedBundle.version,
+      categorias: mergeSeedRowsById(dict.categorias, seedBundle.categorias),
+      senas: mergeSeedRowsById(dict.senas, seedBundle.senas),
+      multimedia_senas: [...dict.multimedia_senas, ...missingSeedMedia],
+    };
+    tasks.push(writeJsonStorage(STORAGE_KEYS.DICTIONARY_CACHE, dictionaryPayload));
+  } else {
+    dictionaryPayload = dict;
   }
 
   const directoryPayload = Array.isArray(dir) ? (dir as DirectorioApoyo[]) : seedBundle.directorio_apoyo;

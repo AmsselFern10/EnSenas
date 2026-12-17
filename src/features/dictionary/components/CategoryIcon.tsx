@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bus,
   ChalkboardTeacher,
+  Clock,
   HandPalm,
   Handshake,
   Hash,
@@ -44,13 +45,15 @@ function renderPhosphorIcon(iconName: string, color: string, iconSize: number) {
       return <Bus size={iconSize} color={color} weight="duotone" />;
     case 'ChalkboardTeacher':
       return <ChalkboardTeacher size={iconSize} color={color} weight="duotone" />;
+    case 'Clock':
+      return <Clock size={iconSize} color={color} weight="duotone" />;
     default:
       return <BookOpen size={iconSize} color={color} weight="duotone" />;
   }
 }
 
 /**
- * Icono duotono 40 × 40 dp para las 10 categorías canónicas del Diccionario LSN.
+ * Icono duotono 40 × 40 dp para las 11 categorías oficiales del Diccionario LSN.
  */
 export function CategoryIcon({
   iconName,
