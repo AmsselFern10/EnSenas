@@ -15,18 +15,60 @@ export {
   type TimerSeconds,
 } from './constants/practiceModes';
 export {
+  ConstructiveFeedbackFooter,
+} from './components/ConstructiveFeedbackFooter';
+export {
+  GameBoardDispatcher,
+  type GameBoardSlotProps,
+} from './components/GameBoardDispatcher';
+export { GameHeaderBar } from './components/GameHeaderBar';
+export {
+  SignMediaPresenter,
+  type SignPresenterMediaMode,
+} from './components/SignMediaPresenter';
+export {
+  buildGuessSignDeck,
+  evaluateGuessSignAnswer,
+  type GuessSignHintData,
+  type GuessSignOption,
+  type GuessSignQuestion,
+  resolveReadableSignLabel,
+} from './engines/guessSignEngine';
+export {
+  type ActiveGameState,
+  type ActiveGameStatus,
+  type AttemptOutcome,
+  type EngineBuildConfig,
+  type EngineBuildResult,
+  type RoundAttemptRecord,
+} from './engines/types';
+export {
+  createSeededRng,
+  pickDistractorsSameOrAny,
+  type PickDistractorsResult,
+  selectSignPool,
+  type SelectSignPoolResult,
+  shuffleItems,
+  type SeededRng,
+} from './engines/utils';
+export {
   type PracticeHubSegment,
   usePracticeHub,
 } from './hooks/usePracticeHub';
+export {
+  useGameTimer,
+  type UseGameTimerOptions,
+  type UseGameTimerResult,
+} from './hooks/useGameTimer';
+export {
+  ActiveGameScreen,
+  type ActiveGameScreenProps,
+} from './screens/ActiveGameScreen';
 export {
   CameraPracticePlaceholderScreen,
   type CameraPracticeMode,
   type CameraPracticePlaceholderScreenProps,
 } from './screens/CameraPracticePlaceholderScreen';
-export {
-  GamePlaceholderScreen,
-  type GamePlaceholderScreenProps,
-} from './screens/GamePlaceholderScreen';
 export {
   PracticeHubScreen,
   type PracticeHubScreenProps,

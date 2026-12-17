@@ -1,6 +1,6 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { GamePlaceholderScreen } from '@/features/practice';
+import { ActiveGameScreen } from '@/features/practice';
 
 export default function PracticeGameRoute() {
   const params = useLocalSearchParams<{
@@ -14,7 +14,7 @@ export default function PracticeGameRoute() {
   }>();
 
   return (
-    <GamePlaceholderScreen
+    <ActiveGameScreen
       rawParams={{
         gameMode: typeof params.gameMode === 'string' ? params.gameMode : undefined,
         filterScope:
