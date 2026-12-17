@@ -86,9 +86,11 @@ export function CameraPracticePlaceholderScreen({
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/(tabs)/dictionary');
+      router.replace(
+        resolvedMode === 'sign' ? '/(tabs)/dictionary' : '/(tabs)/practice',
+      );
     }
-  }, []);
+  }, [resolvedMode]);
 
   return (
     <SafeAreaView

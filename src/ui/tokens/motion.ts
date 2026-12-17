@@ -14,6 +14,7 @@ export const MOTION_DURATION = {
   press: 120,
   dot: 200,
   haloIn: 220,
+  sheetEnter: 260,
   exitFade: 260,
   entranceFade: 420,
   entranceSlide: 440,

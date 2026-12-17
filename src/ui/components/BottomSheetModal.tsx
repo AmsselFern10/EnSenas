@@ -18,6 +18,7 @@ interface BottomSheetModalProps {
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  footer?: React.ReactNode;
 }
 
 export function BottomSheetModal({
@@ -25,6 +26,7 @@ export function BottomSheetModal({
   onClose,
   title,
   children,
+  footer,
 }: BottomSheetModalProps) {
   const { colors, borderWidth, reducedMotion, scaleFont } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -73,6 +75,7 @@ export function BottomSheetModal({
             </IconButton>
           </View>
           <View style={styles.body}>{children}</View>
+          {footer ? <View style={styles.footer}>{footer}</View> : null}
         </View>
       </View>
     </Modal>
@@ -109,6 +112,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   body: {
+    flexShrink: 1,
     gap: SPACING.md,
+  },
+  footer: {
+    paddingTop: SPACING.md,
   },
 });

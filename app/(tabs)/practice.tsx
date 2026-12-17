@@ -1,12 +1,9 @@
 import React from 'react';
-import { Text, View } from 'react-native';
-import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { useLocalSearchParams } from 'expo-router';
+import { PracticeHubScreen } from '@/features/practice';
 
-export default function PracticePlaceholderScreen() {
-  const { colors } = useAppTheme();
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center' }}>
-      <Text style={{ color: colors.textPrimary }}>Practicar — Fase 6</Text>
-    </View>
-  );
+export default function PracticeTabRoute() {
+  const params = useLocalSearchParams<{ mode?: string }>();
+  const initialMode = typeof params.mode === 'string' ? params.mode : undefined;
+  return <PracticeHubScreen initialMode={initialMode} />;
 }

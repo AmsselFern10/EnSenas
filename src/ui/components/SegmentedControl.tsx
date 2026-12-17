@@ -41,7 +41,7 @@ export function SegmentedControl<T extends string>({
         {
           backgroundColor: containerBg,
           borderColor: variant === 'onHeader' ? colors.headerGlassBorder : colors.border,
-          borderWidth: variant === 'onHeader' ? 1 : borderWidth,
+          borderWidth,
         },
       ]}
     >
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
   },
   option: {
     flex: 1,
-    minHeight: TOUCH_TARGET.segmentedHeight - 4,
+    minHeight: TOUCH_TARGET.minSize,
     borderRadius: RADII.chip,
     alignItems: 'center',
     justifyContent: 'center',
