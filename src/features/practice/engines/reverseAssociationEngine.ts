@@ -7,6 +7,7 @@ import {
   getGlosaDisplayPair,
   type GlosaDisplayPair,
   pickDistractorsSameOrAny,
+  resolveEngineRoundCount,
   resolveReadableSignLabel,
   sanitizeUniqueSigns,
   selectSignPool,
@@ -91,7 +92,10 @@ export function buildReverseAssociationDeck(
     };
   }
 
-  const targetCount = Math.max(1, config.questionCount);
+  const targetCount = resolveEngineRoundCount(
+    sanitizedConfig.questionCount,
+    sanitizedConfig.filterScope,
+  );
   const optionCount = config.difficulty === 'FACIL' ? 3 : 4;
   const distractorCountNeeded = optionCount - 1;
 
@@ -108,7 +112,8 @@ export function buildReverseAssociationDeck(
   const distractorPool = needsGlobalForOptions ? fullUniverse : primaryPool;
 
   let anyDifficultyFallback = false;
-  let anyPoolFallback = poolSelection.usedPoolFallback;
+  let anyPoolFallback =
+    poolSelection.usedPoolFallback || primaryPool.length < targetCount;
 
   const questions: ReverseAssociationQuestion[] = targets.map((target, index) => {
     const targetHandshape = normalizeSearchText(target.configuracion_mano);

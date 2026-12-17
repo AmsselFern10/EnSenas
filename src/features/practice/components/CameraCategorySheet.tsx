@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CaretRight } from 'phosphor-react-native';
 import { BottomSheetModal } from '@/ui/components/BottomSheetModal';
@@ -27,6 +27,7 @@ export const CameraCategorySheet = memo(function CameraCategorySheet({
   onSelectCategory,
 }: CameraCategorySheetProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
+  const [focusedId, setFocusedId] = useState<string | null>(null);
 
   return (
     <BottomSheetModal
@@ -59,12 +60,17 @@ export const CameraCategorySheet = memo(function CameraCategorySheet({
           {categories.map(({ category, signCount }) => {
             const tone = category.grupo === 'INTERACCION' ? 'secondary' : 'primary';
             const countText = `${signCount} ${signCount === 1 ? 'seña con cámara' : 'señas con cámara'}`;
+            const focused = focusedId === category.id;
 
             return (
               <Pressable
                 key={category.id}
                 accessibilityRole="button"
                 accessibilityLabel={`${category.nombre}, ${countText}`}
+                onFocus={() => setFocusedId(category.id)}
+                onBlur={() =>
+                  setFocusedId((prev) => (prev === category.id ? null : prev))
+                }
                 onPress={() => {
                   triggerSelectionHaptic();
                   onSelectCategory(category.id);
@@ -73,8 +79,8 @@ export const CameraCategorySheet = memo(function CameraCategorySheet({
                   styles.rowCard,
                   {
                     backgroundColor: colors.background,
-                    borderColor: colors.border,
-                    borderWidth,
+                    borderColor: focused ? colors.primary : colors.border,
+                    borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
                     opacity: pressed ? 0.78 : 1,
                   },
                 ]}

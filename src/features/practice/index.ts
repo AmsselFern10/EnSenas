@@ -3,6 +3,7 @@ export {
   DEFAULT_QUESTION_COUNT,
   DIFFICULTY_OPTIONS,
   type DifficultyOption,
+  FILTERED_QUESTION_COUNT_OPTIONS,
   type GameDifficulty,
   LESSON_ROADMAP_PREVIEW,
   type LessonRoadmapNode,
@@ -15,8 +16,17 @@ export {
   type TimerSeconds,
 } from './constants/practiceModes';
 export {
+  CameraCategorySheet,
+} from './components/CameraCategorySheet';
+export {
   ConstructiveFeedbackFooter,
 } from './components/ConstructiveFeedbackFooter';
+export {
+  buildResultsReviewItems,
+  ResultsSummaryView,
+  type ResultsReviewSignItem,
+  type ResultsSummaryViewProps,
+} from './components/ResultsSummaryView';
 export {
   GameBoardDispatcher,
   type GameBoardSlotProps,
@@ -26,6 +36,20 @@ export {
   SignMediaPresenter,
   type SignPresenterMediaMode,
 } from './components/SignMediaPresenter';
+export {
+  StreakDetailModal,
+  type StreakDetailModalProps,
+} from './components/StreakDetailModal';
+export {
+  buildFingerspellingDeck,
+  evaluateFingerspellingAnswer,
+  type FingerspellingHintData,
+  type FingerspellingQuestion,
+  type LetterPlacementValidation,
+  normalizeFingerspellingWord,
+  type SpellingTile,
+  validateLetterPlacement,
+} from './engines/fingerspellingEngine';
 export {
   buildGuessSignDeck,
   evaluateGuessSignAnswer,
@@ -42,11 +66,21 @@ export {
   type MatchCard,
   type MatchCardVariant,
   type MatchPairEntry,
+  type MatchPairsBuildOptions,
   type MatchPairsRound,
+  type MatchRoundType,
   type PairLabelTexts,
   type PairSelectionEvaluation,
   summarizeBoardAttempts,
 } from './engines/matchPairsEngine';
+export {
+  buildOddOneOutDeck,
+  evaluateOddOneOutAnswer,
+  type OddOneOutCriterionKind,
+  type OddOneOutHintData,
+  type OddOneOutOption,
+  type OddOneOutQuestion,
+} from './engines/oddOneOutEngine';
 export {
   buildReverseAssociationDeck,
   evaluateReverseAssociationAnswer,
@@ -77,6 +111,7 @@ export {
   createSeededRng,
   pickDistractorsSameOrAny,
   type PickDistractorsResult,
+  resolveEngineRoundCount,
   selectSignPool,
   type SelectSignPoolResult,
   shuffleItems,
@@ -86,6 +121,24 @@ export {
   type PracticeHubSegment,
   usePracticeHub,
 } from './hooks/usePracticeHub';
+export {
+  buildCompletedPracticeEvent,
+  computeStreakUpdate,
+  createGamePersistenceGuard,
+  type BuildCompletedPracticeEventInput,
+  type GamePersistenceGuard,
+  type GamePersistenceResult,
+  type GamePersistenceSnapshot,
+  persistCompletedPracticeSession,
+  type PersistCompletedPracticeSessionInput,
+  resolveManaguaDateKey,
+  runCompletionPersistenceOnce,
+  type StreakState,
+  type StreakUpdateReason,
+  type StreakUpdateResult,
+  useGamePersistence,
+  type UseGamePersistenceParams,
+} from './hooks/useGamePersistence';
 export {
   useGameTimer,
   type UseGameTimerOptions,
@@ -114,6 +167,7 @@ export {
   evaluatePreGamePool,
   type EvaluatePreGamePoolInput,
   type GameRouteConfig,
+  getAllowedQuestionCounts,
   getCameraEligibleCategories,
   getDifficultyOption,
   getMinigameDefinition,
@@ -128,3 +182,10 @@ export {
   type PreGameFilterScope,
   type PreGamePoolEvaluation,
 } from './utils/preGameConfig';
+export {
+  type ResolveStreakStatusInput,
+  resolveStreakStatus,
+  type StreakImageFileName,
+  type StreakStatusInfo,
+  type StreakStatusKey,
+} from './utils/streakStatus';

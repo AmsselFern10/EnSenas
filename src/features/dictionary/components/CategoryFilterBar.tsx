@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { Camera, Star } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
@@ -25,6 +25,9 @@ export const CategoryFilterBar = memo(function CategoryFilterBar({
   onSelect,
 }: CategoryFilterBarProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
+  const [focusedGroup, setFocusedGroup] = useState<DictionaryFilterGroup | null>(
+    null,
+  );
 
   return (
     <ScrollView
@@ -39,16 +42,19 @@ export const CategoryFilterBar = memo(function CategoryFilterBar({
         const isCamera = option.value === 'CON_CAMARA';
         const label = isFavorites ? `Favoritas (${favoritesCount})` : option.label;
 
+        const isFocused = focusedGroup === option.value;
         const bg = isActive
           ? isFavorites
             ? colors.warningSoft
             : colors.primarySoft
           : colors.surface;
-        const border = isActive
-          ? isFavorites
-            ? colors.warning
-            : colors.primary
-          : colors.border;
+        const border = isFocused
+          ? colors.primary
+          : isActive
+            ? isFavorites
+              ? colors.warning
+              : colors.primary
+            : colors.border;
         const textColor = isActive
           ? isFavorites
             ? colors.warningText
@@ -61,6 +67,10 @@ export const CategoryFilterBar = memo(function CategoryFilterBar({
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive }}
             accessibilityLabel={label}
+            onFocus={() => setFocusedGroup(option.value)}
+            onBlur={() =>
+              setFocusedGroup((prev) => (prev === option.value ? null : prev))
+            }
             onPress={() => {
               if (!isActive) {
                 triggerSelectionHaptic();
@@ -72,7 +82,7 @@ export const CategoryFilterBar = memo(function CategoryFilterBar({
               {
                 backgroundColor: bg,
                 borderColor: border,
-                borderWidth,
+                borderWidth: isFocused ? Math.max(borderWidth, 2) : borderWidth,
                 opacity: pressed ? 0.78 : 1,
               },
             ]}

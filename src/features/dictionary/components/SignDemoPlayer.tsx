@@ -1,5 +1,6 @@
-import React, { memo, useEffect } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import {
+  AppState,
   Image,
   Pressable,
   StyleSheet,
@@ -63,6 +64,19 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
   onOpenFullscreen,
 }: SignDemoPlayerProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
+  const [isAppForeground, setIsAppForeground] = useState(
+    AppState.currentState === 'active',
+  );
+  const [focusedSpeed, setFocusedSpeed] = useState<VideoPlaybackSpeed | null>(
+    null,
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setIsAppForeground(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
 
   const isVideoTab = activeTab?.kind === 'video' || activeTab?.kind === 'avatar';
   const isImageTab = activeTab?.kind === 'image';
@@ -74,12 +88,12 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
     player.loop = true;
     player.muted = true;
     player.playbackRate = playbackSpeed;
-    if (isPlaying) {
+    if (isPlaying && isAppForeground) {
       player.play();
     } else {
       player.pause();
     }
-  }, [hasReadyVideo, isPlaying, playbackSpeed, player]);
+  }, [hasReadyVideo, isAppForeground, isPlaying, playbackSpeed, player]);
 
   return (
     <View
@@ -160,6 +174,7 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
         >
           {SPEED_OPTIONS.map((opt) => {
             const active = playbackSpeed === opt.value;
+            const focused = focusedSpeed === opt.value;
             return (
               <Pressable
                 key={opt.label}
@@ -167,6 +182,10 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
                 accessibilityRole="radio"
                 accessibilityState={{ checked: active, disabled: !hasReadyVideo }}
                 accessibilityLabel={opt.a11y}
+                onFocus={() => setFocusedSpeed(opt.value)}
+                onBlur={() =>
+                  setFocusedSpeed((prev) => (prev === opt.value ? null : prev))
+                }
                 onPress={() => {
                   if (!hasReadyVideo || active) return;
                   triggerSelectionHaptic();
@@ -176,8 +195,12 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
                   styles.speedPill,
                   {
                     backgroundColor: active ? colors.secondarySoft : colors.chipNeutral,
-                    borderColor: active ? colors.secondary : colors.border,
-                    borderWidth,
+                    borderColor: focused
+                      ? colors.primary
+                      : active
+                        ? colors.secondary
+                        : colors.border,
+                    borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
                     opacity: !hasReadyVideo ? 0.42 : pressed ? 0.78 : 1,
                   },
                 ]}

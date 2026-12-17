@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Pressable,
   StyleSheet,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { TOUCH_TARGET } from '@/ui/tokens/spacing';
+import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { RADII, TOUCH_TARGET } from '@/ui/tokens/spacing';
 
 interface IconButtonProps {
   children: React.ReactNode;
@@ -22,12 +23,17 @@ export function IconButton({
   disabled = false,
   style,
 }: IconButtonProps) {
+  const { colors } = useAppTheme();
+  const [focused, setFocused] = useState(false);
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
       disabled={disabled}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onPress={onPress}
       hitSlop={4}
       style={({ pressed }) => [
@@ -36,6 +42,13 @@ export function IconButton({
           opacity: disabled ? 0.42 : pressed ? 0.72 : 1,
         },
         style,
+        focused
+          ? {
+              borderColor: colors.primary,
+              borderWidth: 2,
+              borderRadius: RADII.pill,
+            }
+          : null,
       ]}
     >
       {children}

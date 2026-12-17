@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -25,7 +25,15 @@ import type {
   ReverseAssociationQuestion,
 } from '../../engines/reverseAssociationEngine';
 import type { AttemptOutcome } from '../../engines/types';
+import {
+  type CardSizeTier,
+  getCardSizeTier,
+  useBoardViewport,
+} from '../../hooks/useBoardViewport';
 import { SignMediaPresenter } from '../SignMediaPresenter';
+
+const MIN_CARD_HEIGHT = 56;
+const VIRTUAL_COMPACT_MEDIA_SIZE = 116;
 
 interface ReverseAssociationBoardProps {
   question: ReverseAssociationQuestion;
@@ -41,6 +49,8 @@ interface VisualOptionCardProps {
   totalOptions: number;
   questionIndex: number;
   cardWidth: number;
+  cardHeight: number;
+  cardTier: CardSizeTier;
   isFeedbackPhase: boolean;
   isSelected: boolean;
   isInspected: boolean;
@@ -54,6 +64,8 @@ const VisualOptionCard = memo(function VisualOptionCard({
   totalOptions,
   questionIndex,
   cardWidth,
+  cardHeight,
+  cardTier,
   isFeedbackPhase,
   isSelected,
   isInspected,
@@ -273,12 +285,26 @@ const VisualOptionCard = memo(function VisualOptionCard({
       : borderWidth;
 
   // Anti-spoiler estricto en TalkBack antes de responder
+  const tilePadding =
+    cardTier === 'compact' ? SPACING.xs : cardTier === 'normal' ? SPACING.sm : SPACING.md;
+  const footerReserved = isFeedbackPhase ? (cardTier === 'compact' ? 32 : 40) : 26;
+  const availableMediaWidth = Math.max(48, cardWidth - tilePadding * 2);
+  const availableMediaHeight = Math.max(
+    28,
+    cardHeight - tilePadding * 2 - footerReserved - SPACING.xs,
+  );
+  const mediaFitScale = Math.min(
+    1,
+    availableMediaWidth / VIRTUAL_COMPACT_MEDIA_SIZE,
+    availableMediaHeight / VIRTUAL_COMPACT_MEDIA_SIZE,
+  );
+
   const accessibilityLabel = isFeedbackPhase
     ? `${option.revealLabel}${statusBadge ? `, ${statusBadge}` : ''}. Toca para comparar esta seña.`
     : `Opción visual ${optionIndex + 1} de ${totalOptions}`;
 
   return (
-    <Animated.View style={[{ width: cardWidth }, cardAnimatedStyle]}>
+    <Animated.View style={[{ width: cardWidth, height: cardHeight }, cardAnimatedStyle]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
@@ -301,6 +327,10 @@ const VisualOptionCard = memo(function VisualOptionCard({
         style={({ pressed }) => [
           styles.visualCard,
           {
+            width: cardWidth,
+            height: cardHeight,
+            minHeight: MIN_CARD_HEIGHT,
+            padding: tilePadding,
             backgroundColor: bg,
             borderColor: border,
             borderWidth: resolvedBorderWidth,
@@ -308,13 +338,33 @@ const VisualOptionCard = memo(function VisualOptionCard({
           },
         ]}
       >
-        <View pointerEvents="none">
-          <SignMediaPresenter
-            sena={option.sign}
-            mediaMode="image"
-            hideTextLabels
-            compact
-          />
+        <View
+          pointerEvents="none"
+          style={[
+            styles.mediaViewport,
+            {
+              width: availableMediaWidth,
+              height: availableMediaHeight,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.mediaVirtualBox,
+              {
+                width: VIRTUAL_COMPACT_MEDIA_SIZE,
+                height: VIRTUAL_COMPACT_MEDIA_SIZE,
+                transform: [{ scale: mediaFitScale }],
+              },
+            ]}
+          >
+            <SignMediaPresenter
+              sena={option.sign}
+              mediaMode="image"
+              hideTextLabels
+              compact
+            />
+          </View>
         </View>
 
         {isFeedbackPhase ? (
@@ -322,6 +372,8 @@ const VisualOptionCard = memo(function VisualOptionCard({
             <View style={styles.revealTextCol}>
               <Text
                 numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
                 style={[
                   styles.revealTitle,
                   {
@@ -335,6 +387,8 @@ const VisualOptionCard = memo(function VisualOptionCard({
               {statusBadge ? (
                 <Text
                   numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
                   style={[
                     styles.statusText,
                     {
@@ -363,6 +417,9 @@ const VisualOptionCard = memo(function VisualOptionCard({
         ) : (
           <View style={styles.neutralFooter}>
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
               style={[
                 styles.neutralIndexText,
                 {
@@ -393,7 +450,7 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
   selectedSignId,
   onSelectOption,
 }: ReverseAssociationBoardProps) {
-  const { width: viewportWidth } = useWindowDimensions();
+  const viewport = useBoardViewport(isFeedbackPhase);
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
   const categorias = useDictionaryStore((s) => s.categorias);
@@ -483,16 +540,37 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
     opacity: inspectionOpacity.value,
   }));
 
-  const contentWidth = Math.min(viewportWidth, 460) - SPACING.lg * 2;
-  const cardWidth = Math.max(120, Math.floor((contentWidth - SPACING.md) / 2));
+  const cols =
+    viewport.windowWidth >= 600
+      ? question.options.length === 3
+        ? 3
+        : 4
+      : 2;
+  const rows = Math.max(1, Math.ceil(question.options.length / cols));
+  const cardWidth = Math.max(
+    112,
+    Math.floor((viewport.measuredGridWidth - viewport.gap * (cols - 1)) / cols),
+  );
+  const rawCardHeight = Math.floor(
+    (viewport.availableGridHeight - viewport.gap * (rows - 1)) / rows,
+  );
+  const maxProportionalHeight = Math.max(
+    MIN_CARD_HEIGHT,
+    Math.round(cardWidth * 1.16),
+  );
+  const cardHeight = Math.max(
+    MIN_CARD_HEIGHT,
+    Math.min(rawCardHeight, maxProportionalHeight),
+  );
+  const cardTier = getCardSizeTier(cardHeight);
 
   const optionRows = useMemo(() => {
-    const rows: ReverseAssociationOption[][] = [];
-    for (let i = 0; i < question.options.length; i += 2) {
-      rows.push(question.options.slice(i, i + 2));
+    const result: ReverseAssociationOption[][] = [];
+    for (let i = 0; i < question.options.length; i += cols) {
+      result.push(question.options.slice(i, i + cols));
     }
-    return rows;
-  }, [question.options]);
+    return result;
+  }, [cols, question.options]);
 
   const inspectedOption = useMemo(
     () =>
@@ -511,11 +589,18 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
   }, [categorias, inspectedOption]);
 
   return (
-    <View style={styles.container}>
+    <View
+      onLayout={viewport.onContainerLayout}
+      style={[
+        styles.container,
+        { gap: viewport.gap, maxWidth: viewport.maxBoardWidth },
+      ]}
+    >
       <Animated.View
         style={[
           styles.stimulusCard,
           {
+            padding: viewport.isCompactHeight ? SPACING.md : SPACING.lg,
             backgroundColor: colors.surface,
             borderColor: colors.border,
             borderWidth,
@@ -604,6 +689,9 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
 
         <Text
           accessibilityRole="header"
+          numberOfLines={2}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
           style={[
             styles.stimulusGlosa,
             {
@@ -617,6 +705,9 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
 
         {question.stimulus.secondaryName ? (
           <Text
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
             style={[
               styles.stimulusSecondary,
               {
@@ -667,17 +758,21 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
         ) : null}
       </Animated.View>
 
-      <View style={styles.gridRows}>
+      <View
+        onLayout={viewport.onGridLayout}
+        style={[styles.gridRows, { gap: viewport.gap }]}
+      >
         {optionRows.map((row, rowIdx) => (
           <View
             key={`row-${question.index}-${rowIdx}`}
             style={[
               styles.gridRow,
+              { gap: viewport.gap },
               row.length === 1 && styles.gridRowCentered,
             ]}
           >
             {row.map((opt, colIdx) => {
-              const optionIndex = rowIdx * 2 + colIdx;
+              const optionIndex = rowIdx * cols + colIdx;
               return (
                 <VisualOptionCard
                   key={`${question.index}:${opt.id}`}
@@ -686,6 +781,8 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
                   totalOptions={question.options.length}
                   questionIndex={question.index}
                   cardWidth={cardWidth}
+                  cardHeight={cardHeight}
+                  cardTier={cardTier}
                   isFeedbackPhase={isFeedbackPhase}
                   isSelected={opt.id === selectedSignId}
                   isInspected={opt.id === inspectedSignId}
@@ -748,12 +845,15 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
 
 const styles = StyleSheet.create({
   container: {
+    width: '100%',
+    alignSelf: 'center',
     gap: SPACING.md,
   },
   stimulusCard: {
     borderRadius: RADII.cardLarge,
     padding: SPACING.lg,
     gap: SPACING.xs + 2,
+    overflow: 'hidden',
   },
   stimulusTopRow: {
     flexDirection: 'row',
@@ -801,24 +901,35 @@ const styles = StyleSheet.create({
     lineHeight: LINE_HEIGHTS.body,
   },
   gridRows: {
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   gridRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: SPACING.md,
+    justifyContent: 'center',
+    gap: SPACING.sm,
   },
   gridRowCentered: {
     justifyContent: 'center',
   },
   visualCard: {
-    minHeight: 56,
+    minHeight: MIN_CARD_HEIGHT,
     borderRadius: RADII.cardLarge,
-    padding: SPACING.sm,
-    gap: SPACING.xs + 2,
+    overflow: 'hidden',
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
+  },
+  mediaViewport: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    alignSelf: 'center',
+  },
+  mediaVirtualBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   neutralFooter: {
-    minHeight: 28,
+    minHeight: 22,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.xs,

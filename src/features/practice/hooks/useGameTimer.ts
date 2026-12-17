@@ -93,11 +93,20 @@ export function useGameTimer({
       });
     }, 1000);
 
-    return () => clearInterval(intervalId);
+    return () => {
+      const now = Date.now();
+      activeMsRef.current += Math.max(0, now - lastTickAtRef.current);
+      lastTickAtRef.current = now;
+      clearInterval(intervalId);
+    };
   }, [enabled, paused, isForeground]);
 
+  const liveDeltaMs =
+    enabled && !paused && isForeground
+      ? Math.max(0, Date.now() - lastTickAtRef.current)
+      : 0;
   const elapsedMs = enabled
-    ? Math.min(safeTotal * 1000, Math.max(0, activeMsRef.current))
+    ? Math.min(safeTotal * 1000, Math.max(0, activeMsRef.current + liveDeltaMs))
     : Math.max(0, Date.now() - lastTickAtRef.current);
 
   const progressRatio = enabled

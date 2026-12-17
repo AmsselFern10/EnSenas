@@ -16,13 +16,13 @@ import {
   DIFFICULTY_OPTIONS,
   type GameDifficulty,
   type PracticeActivityMode,
-  QUESTION_COUNT_OPTIONS,
   type QuestionCount,
 } from '../constants/practiceModes';
 import {
   buildGameRouteConfig,
   evaluatePreGamePool,
   type GameRouteConfig,
+  getAllowedQuestionCounts,
   getDifficultyOption,
   getMinigameDefinition,
   getTimerSecondsForDifficulty,
@@ -48,7 +48,7 @@ const DIFFICULTY_SEGMENTS: readonly SegmentedOption<GameDifficulty>[] =
 /**
  * Hoja inferior 2.1 — Selector Pre-Partida con desplazamiento interno, pie fijo 52 dp,
  * filtros horizontales (Todas / Favoritas / 11 categorías), nivel de dificultad local
- * (Fácil | Medio | Difícil, default Medio), duración 5/10 y temporizador opcional en los 6 modos.
+ * (Fácil | Medio | Difícil, default Medio), duración 3/6 (y 10 en Todas) y temporizador opcional en los 6 modos.
  */
 export const PreGameSheet = memo(function PreGameSheet({
   visible,
@@ -71,8 +71,10 @@ export const PreGameSheet = memo(function PreGameSheet({
   const [questionCount, setQuestionCount] = useState<QuestionCount>(
     DEFAULT_QUESTION_COUNT,
   );
+  const [roundCountNotice, setRoundCountNotice] = useState<string | null>(null);
   const [withTimer, setWithTimer] = useState(false);
   const [fillWithAll, setFillWithAll] = useState(false);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (visible) {
@@ -80,6 +82,7 @@ export const PreGameSheet = memo(function PreGameSheet({
       setSelectedCategoryId(undefined);
       setDifficulty(DEFAULT_GAME_DIFFICULTY);
       setQuestionCount(DEFAULT_QUESTION_COUNT);
+      setRoundCountNotice(null);
       setWithTimer(false);
       setFillWithAll(false);
     }
@@ -87,6 +90,10 @@ export const PreGameSheet = memo(function PreGameSheet({
 
   const activeMode: PracticeActivityMode = mode ?? 'ADIVINA_SENA';
   const definition = useMemo(() => getMinigameDefinition(activeMode), [activeMode]);
+  const allowedCounts = useMemo(
+    () => getAllowedQuestionCounts(filterScope),
+    [filterScope],
+  );
 
   const evaluation = useMemo(
     () =>
@@ -114,6 +121,15 @@ export const PreGameSheet = memo(function PreGameSheet({
     setFilterScope(nextScope);
     setSelectedCategoryId(nextScope === 'CATEGORY' ? nextCategoryId : undefined);
     setFillWithAll(false);
+
+    if (nextScope !== 'ALL' && questionCount === 10) {
+      setQuestionCount(DEFAULT_QUESTION_COUNT);
+      setRoundCountNotice(
+        '10 rondas disponible en Todas las señas. Se ajustó a 3 rondas.',
+      );
+    } else if (nextScope === 'ALL') {
+      setRoundCountNotice(null);
+    }
   };
 
   const handleLaunch = () => {
@@ -181,6 +197,10 @@ export const PreGameSheet = memo(function PreGameSheet({
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: filterScope === 'ALL' }}
+              onFocus={() => setFocusedKey('scope:ALL')}
+              onBlur={() =>
+                setFocusedKey((prev) => (prev === 'scope:ALL' ? null : prev))
+              }
               onPress={() => handleSelectScope('ALL')}
               style={({ pressed }) => [
                 styles.chip,
@@ -188,8 +208,15 @@ export const PreGameSheet = memo(function PreGameSheet({
                   backgroundColor:
                     filterScope === 'ALL' ? colors.primarySoft : colors.background,
                   borderColor:
-                    filterScope === 'ALL' ? colors.primary : colors.border,
-                  borderWidth,
+                    focusedKey === 'scope:ALL'
+                      ? colors.primary
+                      : filterScope === 'ALL'
+                        ? colors.primary
+                        : colors.border,
+                  borderWidth:
+                    focusedKey === 'scope:ALL'
+                      ? Math.max(borderWidth, 2)
+                      : borderWidth,
                   opacity: pressed ? 0.78 : 1,
                 },
               ]}
@@ -214,6 +241,10 @@ export const PreGameSheet = memo(function PreGameSheet({
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: filterScope === 'FAVORITES' }}
+              onFocus={() => setFocusedKey('scope:FAV')}
+              onBlur={() =>
+                setFocusedKey((prev) => (prev === 'scope:FAV' ? null : prev))
+              }
               onPress={() => handleSelectScope('FAVORITES')}
               style={({ pressed }) => [
                 styles.chip,
@@ -223,8 +254,15 @@ export const PreGameSheet = memo(function PreGameSheet({
                       ? colors.warningSoft
                       : colors.background,
                   borderColor:
-                    filterScope === 'FAVORITES' ? colors.warning : colors.border,
-                  borderWidth,
+                    focusedKey === 'scope:FAV'
+                      ? colors.primary
+                      : filterScope === 'FAVORITES'
+                        ? colors.warning
+                        : colors.border,
+                  borderWidth:
+                    focusedKey === 'scope:FAV'
+                      ? Math.max(borderWidth, 2)
+                      : borderWidth,
                   opacity: pressed ? 0.78 : 1,
                 },
               ]}
@@ -266,11 +304,17 @@ export const PreGameSheet = memo(function PreGameSheet({
             {categorias.map((cat) => {
               const active =
                 filterScope === 'CATEGORY' && selectedCategoryId === cat.id;
+              const catFocusKey = `cat:${cat.id}`;
+              const isCatFocused = focusedKey === catFocusKey;
               return (
                 <Pressable
                   key={cat.id}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
+                  onFocus={() => setFocusedKey(catFocusKey)}
+                  onBlur={() =>
+                    setFocusedKey((prev) => (prev === catFocusKey ? null : prev))
+                  }
                   onPress={() => handleSelectScope('CATEGORY', cat.id)}
                   style={({ pressed }) => [
                     styles.chip,
@@ -278,8 +322,14 @@ export const PreGameSheet = memo(function PreGameSheet({
                       backgroundColor: active
                         ? colors.secondarySoft
                         : colors.background,
-                      borderColor: active ? colors.secondary : colors.border,
-                      borderWidth,
+                      borderColor: isCatFocused
+                        ? colors.primary
+                        : active
+                          ? colors.secondary
+                          : colors.border,
+                      borderWidth: isCatFocused
+                        ? Math.max(borderWidth, 2)
+                        : borderWidth,
                       opacity: pressed ? 0.78 : 1,
                     },
                   ]}
@@ -380,21 +430,28 @@ export const PreGameSheet = memo(function PreGameSheet({
               },
             ]}
           >
-            Preguntas por ronda
+            Duración de la ronda
           </Text>
 
           <View style={styles.countRow}>
-            {QUESTION_COUNT_OPTIONS.map((count) => {
+            {allowedCounts.map((count) => {
               const active = questionCount === count;
+              const countFocusKey = `count:${count}`;
+              const isCountFocused = focusedKey === countFocusKey;
               return (
                 <Pressable
                   key={count}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: active }}
+                  onFocus={() => setFocusedKey(countFocusKey)}
+                  onBlur={() =>
+                    setFocusedKey((prev) => (prev === countFocusKey ? null : prev))
+                  }
                   onPress={() => {
                     if (!active) {
                       triggerSelectionHaptic();
                       setQuestionCount(count);
+                      setRoundCountNotice(null);
                     }
                   }}
                   style={({ pressed }) => [
@@ -403,13 +460,22 @@ export const PreGameSheet = memo(function PreGameSheet({
                       backgroundColor: active
                         ? colors.primarySoft
                         : colors.background,
-                      borderColor: active ? colors.primary : colors.border,
-                      borderWidth,
+                      borderColor: isCountFocused
+                        ? colors.primary
+                        : active
+                          ? colors.primary
+                          : colors.border,
+                      borderWidth: isCountFocused
+                        ? Math.max(borderWidth, 2)
+                        : borderWidth,
                       opacity: pressed ? 0.78 : 1,
                     },
                   ]}
                 >
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
                     style={[
                       styles.countText,
                       {
@@ -421,18 +487,41 @@ export const PreGameSheet = memo(function PreGameSheet({
                       },
                     ]}
                   >
-                    {`${count} preguntas`}
+                    {`${count} rondas`}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
+
+          {roundCountNotice ? (
+            <View accessibilityLiveRegion="polite">
+              <MultichannelFeedback tone="info" message={roundCountNotice} />
+            </View>
+          ) : filterScope !== 'ALL' ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[
+                styles.helperLine,
+                {
+                  color: colors.textSecondary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              10 rondas disponible en Todas las señas.
+            </Text>
+          ) : null}
         </View>
 
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: withTimer }}
           accessibilityLabel={`Temporizador opcional por pregunta (${timerSeconds} segundos)`}
+          onFocus={() => setFocusedKey('timer')}
+          onBlur={() =>
+            setFocusedKey((prev) => (prev === 'timer' ? null : prev))
+          }
           onPress={() => {
             triggerSelectionHaptic();
             setWithTimer((prev) => !prev);
@@ -441,8 +530,16 @@ export const PreGameSheet = memo(function PreGameSheet({
             styles.timerRow,
             {
               backgroundColor: withTimer ? colors.secondarySoft : colors.background,
-              borderColor: withTimer ? colors.secondary : colors.border,
-              borderWidth,
+              borderColor:
+                focusedKey === 'timer'
+                  ? colors.primary
+                  : withTimer
+                    ? colors.secondary
+                    : colors.border,
+              borderWidth:
+                focusedKey === 'timer'
+                  ? Math.max(borderWidth, 2)
+                  : borderWidth,
               opacity: pressed ? 0.8 : 1,
             },
           ]}

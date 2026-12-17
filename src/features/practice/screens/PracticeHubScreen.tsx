@@ -1,5 +1,5 @@
-import React, { useCallback } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { LessonPreviewPath } from '../components/LessonPreviewPath';
 import { MinigamesListCard } from '../components/MinigamesListCard';
 import { PracticeHeader } from '../components/PracticeHeader';
 import { PreGameSheet } from '../components/PreGameSheet';
+import { StreakDetailModal } from '../components/StreakDetailModal';
 import { usePracticeHub } from '../hooks/usePracticeHub';
 import {
   buildCameraHref,
@@ -29,6 +30,8 @@ export interface PracticeHubScreenProps {
  */
 export function PracticeHubScreen({ initialMode }: PracticeHubScreenProps) {
   const { colors } = useAppTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const maxContentWidth = windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
   const {
     activeSegment,
     setActiveSegment,
@@ -37,6 +40,10 @@ export function PracticeHubScreen({ initialMode }: PracticeHubScreenProps) {
     favorites,
     cameraCategories,
     streakDays,
+    streakActual,
+    streakMaxima,
+    streakUltimaFechaLocal,
+    streakPracticeDates,
     isOnline,
     cameraSheetVisible,
     openCameraCategories,
@@ -70,6 +77,21 @@ export function PracticeHubScreen({ initialMode }: PracticeHubScreenProps) {
     setActiveSegment('ACTIVITIES');
   }, [setActiveSegment]);
 
+  const [streakModalVisible, setStreakModalVisible] = useState(false);
+
+  const handleOpenStreakModal = useCallback(() => {
+    setStreakModalVisible(true);
+  }, []);
+
+  const handleCloseStreakModal = useCallback(() => {
+    setStreakModalVisible(false);
+  }, []);
+
+  const handleGoToPracticeFromStreak = useCallback(() => {
+    setStreakModalVisible(false);
+    setActiveSegment('ACTIVITIES');
+  }, [setActiveSegment]);
+
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.background }]}
@@ -82,13 +104,14 @@ export function PracticeHubScreen({ initialMode }: PracticeHubScreenProps) {
         onSelectSegment={setActiveSegment}
         streakDays={streakDays}
         isOnline={isOnline}
+        onStreakPress={handleOpenStreakModal}
       />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        <View style={styles.body}>
+        <View style={[styles.body, { maxWidth: maxContentWidth }]}>
           {activeSegment === 'ACTIVITIES' ? (
             <>
               <CameraAccessGrid
@@ -120,6 +143,16 @@ export function PracticeHubScreen({ initialMode }: PracticeHubScreenProps) {
         favorites={favorites}
         onClose={closePreGame}
         onStartGame={handleStartGame}
+      />
+
+      <StreakDetailModal
+        visible={streakModalVisible}
+        rachaActual={streakActual}
+        rachaMaxima={streakMaxima}
+        ultimaFechaLocal={streakUltimaFechaLocal}
+        practiceDates={streakPracticeDates}
+        onClose={handleCloseStreakModal}
+        onGoToPractice={handleGoToPracticeFromStreak}
       />
     </SafeAreaView>
   );

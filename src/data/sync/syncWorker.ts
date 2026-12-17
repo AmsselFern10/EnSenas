@@ -21,6 +21,7 @@ export interface OfflinePracticeEvent {
   tipo_actividad: CodigoActividad;
   categoria_id: string | null;
   ocurrio_en: string;
+  fecha_local?: string;
   duracion_segundos: number;
   con_temporizador: boolean;
   dispositivo_modelo: string | null;

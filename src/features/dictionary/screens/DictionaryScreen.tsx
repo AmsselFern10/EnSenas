@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,6 +29,10 @@ export function DictionaryScreen({
   initialQuery,
 }: DictionaryScreenProps) {
   const { colors } = useAppTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isWideLayout = windowWidth >= 600 || windowWidth > windowHeight;
+  const maxContentWidth = isWideLayout ? 720 : 460;
+  const gridColumns = isWideLayout && windowWidth >= 600 ? 3 : 2;
   const {
     senas,
     favoritesSet,
@@ -71,7 +75,7 @@ export function DictionaryScreen({
       ? `${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña favorita' : 'señas favoritas'}`
       : selectedGroup === 'CON_CAMARA'
         ? `${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña con cámara' : 'señas con cámara'}`
-        : `${filteredCategories.length} ${filteredCategories.length === 1 ? 'categoría' : 'categorías'} · ${senas.length} señas`;
+        : `${filteredCategories.length} ${filteredCategories.length === 1 ? 'categoría' : 'categorías'} · ${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña' : 'señas'}`;
 
   const renderCategoryItem = useCallback(
     ({ item }: { item: Categoria }) => {
@@ -141,7 +145,7 @@ export function DictionaryScreen({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
           ItemSeparatorComponent={() => <View style={styles.listGap} />}
           ListEmptyComponent={
             <EmptySearchState
@@ -153,16 +157,16 @@ export function DictionaryScreen({
         />
       ) : (
         <FlatList
-          key="category-grid"
+          key={`category-grid-${gridColumns}`}
           data={filteredCategories}
-          numColumns={2}
+          numColumns={gridColumns}
           keyExtractor={(item) => item.id}
           renderItem={renderCategoryItem}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
           columnWrapperStyle={styles.gridRow}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
           ItemSeparatorComponent={() => <View style={styles.gridGap} />}
           ListEmptyComponent={
             <EmptySearchState

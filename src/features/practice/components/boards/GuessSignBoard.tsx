@@ -23,6 +23,7 @@ import type {
   GuessSignQuestion,
 } from '../../engines/guessSignEngine';
 import type { AttemptOutcome } from '../../engines/types';
+import { useBoardViewport } from '../../hooks/useBoardViewport';
 import { SignMediaPresenter } from '../SignMediaPresenter';
 
 interface GuessSignBoardProps {
@@ -303,6 +304,9 @@ const GuessSignOptionButton = memo(function GuessSignOptionButton({
       >
         <View style={styles.optionTextWrap}>
           <Text
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
             style={[
               styles.optionLabel,
               {
@@ -315,6 +319,9 @@ const GuessSignOptionButton = memo(function GuessSignOptionButton({
           </Text>
           {statusBadge ? (
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
               style={[
                 styles.statusBadgeText,
                 {
@@ -355,6 +362,7 @@ export const GuessSignBoard = memo(function GuessSignBoard({
   selectedSignId,
   onSelectOption,
 }: GuessSignBoardProps) {
+  const viewport = useBoardViewport(isFeedbackPhase);
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
 
@@ -421,150 +429,179 @@ export const GuessSignBoard = memo(function GuessSignBoard({
   }));
 
   return (
-    <View style={styles.container}>
-      <Animated.View style={stageAnimatedStyle}>
-        <SignMediaPresenter
-          sena={question.targetSign}
-          mediaMode="video"
-          hideTextLabels
-          showSpeedToggle
-          showReplayButton
-          defaultPlaybackRate={question.defaultPlaybackRate}
-        />
-      </Animated.View>
-
-      <View style={styles.promptRow}>
-        <Text
-          accessibilityRole="header"
+    <View
+      onLayout={viewport.onContainerLayout}
+      style={[
+        styles.container,
+        { gap: viewport.gap, maxWidth: viewport.maxBoardWidth },
+      ]}
+    >
+      <View
+        style={
+          viewport.isWideLayout
+            ? [styles.wideSplitRow, { gap: viewport.gap }]
+            : [styles.verticalStack, { gap: viewport.gap }]
+        }
+      >
+        <Animated.View
           style={[
-            styles.promptTitle,
-            {
-              color: colors.textPrimary,
-              fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
-            },
+            stageAnimatedStyle,
+            viewport.isWideLayout ? styles.wideMediaCol : undefined,
           ]}
         >
-          ¿Qué seña se muestra?
-        </Text>
+          <SignMediaPresenter
+            sena={question.targetSign}
+            mediaMode="video"
+            hideTextLabels
+            showSpeedToggle
+            showReplayButton
+            defaultPlaybackRate={question.defaultPlaybackRate}
+          />
+        </Animated.View>
 
-        {!isFeedbackPhase ? (
-          <Animated.View style={hintButtonAnimatedStyle}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Ver pista sobre el tipo de movimiento"
-              accessibilityState={{ expanded: hintVisible }}
-              onFocus={() => setHintFocused(true)}
-              onBlur={() => setHintFocused(false)}
-              onPressIn={() => {
-                if (reducedMotion) return;
-                hintBtnScale.value = withTiming(MOTION_SCALE.pressed, {
-                  duration: MOTION_DURATION.press,
-                  easing: MOTION_EASING.easeOut,
-                });
-              }}
-              onPressOut={() => {
-                if (reducedMotion) {
-                  hintBtnScale.value = 1;
-                  return;
-                }
-                hintBtnScale.value = withTiming(1, {
-                  duration: MOTION_DURATION.press,
-                  easing: MOTION_EASING.pressOut,
-                });
-              }}
-              onPress={() => {
-                triggerSelectionHaptic();
-                setHintVisible((prev) => !prev);
-              }}
-              style={({ pressed }) => [
-                styles.hintPill,
+        <View
+          style={[
+            viewport.isWideLayout ? styles.wideOptionsCol : styles.verticalStack,
+            { gap: viewport.gap },
+          ]}
+        >
+          <View style={styles.promptRow}>
+            <Text
+              accessibilityRole="header"
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[
+                styles.promptTitle,
                 {
-                  backgroundColor: hintVisible
-                    ? colors.secondarySoft
-                    : colors.surface,
-                  borderColor: hintFocused
-                    ? colors.primary
-                    : hintVisible
-                      ? colors.secondary
-                      : colors.border,
-                  borderWidth: hintFocused ? Math.max(borderWidth, 2) : borderWidth,
-                  opacity: pressed && reducedMotion ? 0.78 : 1,
+                  color: colors.textPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
                 },
               ]}
             >
-              <Lightbulb
-                size={16}
-                color={hintVisible ? colors.secondary : colors.textSecondary}
-                weight={hintVisible ? 'fill' : 'regular'}
-              />
+              ¿Qué seña se muestra?
+            </Text>
+
+            {!isFeedbackPhase ? (
+              <Animated.View style={hintButtonAnimatedStyle}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver pista sobre el tipo de movimiento"
+                  accessibilityState={{ expanded: hintVisible }}
+                  onFocus={() => setHintFocused(true)}
+                  onBlur={() => setHintFocused(false)}
+                  onPressIn={() => {
+                    if (reducedMotion) return;
+                    hintBtnScale.value = withTiming(MOTION_SCALE.pressed, {
+                      duration: MOTION_DURATION.press,
+                      easing: MOTION_EASING.easeOut,
+                    });
+                  }}
+                  onPressOut={() => {
+                    if (reducedMotion) {
+                      hintBtnScale.value = 1;
+                      return;
+                    }
+                    hintBtnScale.value = withTiming(1, {
+                      duration: MOTION_DURATION.press,
+                      easing: MOTION_EASING.pressOut,
+                    });
+                  }}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setHintVisible((prev) => !prev);
+                  }}
+                  style={({ pressed }) => [
+                    styles.hintPill,
+                    {
+                      backgroundColor: hintVisible
+                        ? colors.secondarySoft
+                        : colors.surface,
+                      borderColor: hintFocused
+                        ? colors.primary
+                        : hintVisible
+                          ? colors.secondary
+                          : colors.border,
+                      borderWidth: hintFocused ? Math.max(borderWidth, 2) : borderWidth,
+                      opacity: pressed && reducedMotion ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <Lightbulb
+                    size={16}
+                    color={hintVisible ? colors.secondary : colors.textSecondary}
+                    weight={hintVisible ? 'fill' : 'regular'}
+                  />
+                  <Text
+                    style={[
+                      styles.hintPillText,
+                      {
+                        color: hintVisible ? colors.secondary : colors.textSecondary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                      },
+                    ]}
+                  >
+                    {hintVisible ? 'Ocultar pista' : 'Ver pista'}
+                  </Text>
+                </Pressable>
+              </Animated.View>
+            ) : null}
+          </View>
+
+          {hintVisible && !isFeedbackPhase ? (
+            <View
+              accessibilityLiveRegion="polite"
+              style={[
+                styles.hintBox,
+                {
+                  backgroundColor: colors.secondarySoft,
+                  borderColor: colors.secondaryBorder,
+                  borderWidth,
+                },
+              ]}
+            >
               <Text
                 style={[
-                  styles.hintPillText,
+                  styles.hintTypeText,
                   {
-                    color: hintVisible ? colors.secondary : colors.textSecondary,
+                    color: colors.secondary,
                     fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
                   },
                 ]}
               >
-                {hintVisible ? 'Ocultar pista' : 'Ver pista'}
+                {question.hintData.tipoLabel}
               </Text>
-            </Pressable>
-          </Animated.View>
-        ) : null}
-      </View>
+              <Text
+                style={[
+                  styles.hintSuggestion,
+                  {
+                    color: colors.textPrimary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                  },
+                ]}
+              >
+                {question.hintData.suggestion}
+              </Text>
+            </View>
+          ) : null}
 
-      {hintVisible && !isFeedbackPhase ? (
-        <View
-          accessibilityLiveRegion="polite"
-          style={[
-            styles.hintBox,
-            {
-              backgroundColor: colors.secondarySoft,
-              borderColor: colors.secondaryBorder,
-              borderWidth,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.hintTypeText,
-              {
-                color: colors.secondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-              },
-            ]}
-          >
-            {question.hintData.tipoLabel}
-          </Text>
-          <Text
-            style={[
-              styles.hintSuggestion,
-              {
-                color: colors.textPrimary,
-                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-              },
-            ]}
-          >
-            {question.hintData.suggestion}
-          </Text>
+          <View style={[styles.optionsList, { gap: viewport.gap }]}>
+            {question.options.map((option, optionIndex) => (
+              <GuessSignOptionButton
+                key={`${question.index}:${option.id}`}
+                option={option}
+                optionIndex={optionIndex}
+                questionIndex={question.index}
+                isCorrect={option.id === question.correctSignId}
+                isSelected={option.id === selectedSignId}
+                isFeedbackPhase={isFeedbackPhase}
+                outcome={outcome}
+                disabled={isFeedbackPhase}
+                onPressOption={handleOptionPress}
+              />
+            ))}
+          </View>
         </View>
-      ) : null}
-
-      <View style={styles.optionsList}>
-        {question.options.map((option, optionIndex) => (
-          <GuessSignOptionButton
-            key={`${question.index}:${option.id}`}
-            option={option}
-            optionIndex={optionIndex}
-            questionIndex={question.index}
-            isCorrect={option.id === question.correctSignId}
-            isSelected={option.id === selectedSignId}
-            isFeedbackPhase={isFeedbackPhase}
-            outcome={outcome}
-            disabled={isFeedbackPhase}
-            onPressOption={handleOptionPress}
-          />
-        ))}
       </View>
     </View>
   );
@@ -572,7 +609,22 @@ export const GuessSignBoard = memo(function GuessSignBoard({
 
 const styles = StyleSheet.create({
   container: {
+    width: '100%',
+    alignSelf: 'center',
     gap: SPACING.md,
+  },
+  verticalStack: {
+    width: '100%',
+  },
+  wideSplitRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  wideMediaCol: {
+    flex: 1,
+  },
+  wideOptionsCol: {
+    flex: 1.05,
   },
   promptRow: {
     flexDirection: 'row',
@@ -617,11 +669,12 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET.primaryButtonHeight,
     borderRadius: RADII.card,
     paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
+    paddingVertical: SPACING.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.md,
+    overflow: 'hidden',
   },
   optionTextWrap: {
     flex: 1,

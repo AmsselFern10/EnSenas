@@ -1,11 +1,5 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -29,6 +23,7 @@ import {
   type TrueFalseQuestion,
 } from '../../engines/trueFalseEngine';
 import type { AttemptOutcome } from '../../engines/types';
+import { useBoardViewport } from '../../hooks/useBoardViewport';
 import { SignMediaPresenter } from '../SignMediaPresenter';
 
 interface TrueFalseBoardProps {
@@ -327,6 +322,9 @@ const TrueFalseChoiceButton = memo(function TrueFalseChoiceButton({
 
         <View style={styles.choiceTextCol}>
           <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
             style={[
               styles.choiceLabel,
               {
@@ -339,6 +337,9 @@ const TrueFalseChoiceButton = memo(function TrueFalseChoiceButton({
           </Text>
           {statusBadge ? (
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
               style={[
                 styles.choiceStatusText,
                 {
@@ -380,6 +381,7 @@ export const TrueFalseBoard = memo(function TrueFalseBoard({
   selectedChoice,
   onSelectChoice,
 }: TrueFalseBoardProps) {
+  const viewport = useBoardViewport(isFeedbackPhase);
   const {
     colors,
     borderWidth,
@@ -388,7 +390,6 @@ export const TrueFalseBoard = memo(function TrueFalseBoard({
     scaleFont,
     triggerSelectionHaptic,
   } = useAppTheme();
-  const { width } = useWindowDimensions();
 
   const [hintVisible, setHintVisible] = useState(false);
   const [hintFocused, setHintFocused] = useState(false);
@@ -506,210 +507,250 @@ export const TrueFalseBoard = memo(function TrueFalseBoard({
     setHintVisible((prev) => !prev);
   }, [triggerSelectionHaptic]);
 
-  const shouldStackButtons = width < 360 || textScale !== 'NORMAL';
+  const rightColumnWidth = viewport.isWideLayout
+    ? Math.floor((viewport.measuredWidth - viewport.gap) * 0.52)
+    : viewport.measuredWidth;
+  const shouldStackButtons = rightColumnWidth < 330 || textScale !== 'NORMAL';
   const showComparisonBanner =
     isFeedbackPhase && (!question.isMatch || outcome === 'TIMEOUT');
   const realSignSummary = formatClaimSummary(question.actualClaim);
 
   return (
-    <View style={styles.container}>
-      <Animated.View style={stageStyle}>
-        <SignMediaPresenter
-          sena={question.shownSign}
-          mediaMode="video"
-          hideTextLabels
-          showSpeedToggle
-          showReplayButton
-          defaultPlaybackRate={question.defaultPlaybackRate}
-        />
-      </Animated.View>
-
-      <Animated.View
-        style={[
-          styles.claimCard,
-          claimStyle,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            borderWidth,
-          },
-        ]}
+    <View
+      onLayout={viewport.onContainerLayout}
+      style={[
+        styles.container,
+        { gap: viewport.gap, maxWidth: viewport.maxBoardWidth },
+      ]}
+    >
+      <View
+        style={
+          viewport.isWideLayout
+            ? [styles.wideSplitRow, { gap: viewport.gap }]
+            : [styles.verticalStack, { gap: viewport.gap }]
+        }
       >
-        <Text
+        <Animated.View
           style={[
-            styles.claimEyebrow,
-            {
-              color: colors.textSecondary,
-              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-            },
+            stageStyle,
+            viewport.isWideLayout ? styles.wideMediaCol : undefined,
           ]}
         >
-          ¿Esta seña significa:
-        </Text>
+          <SignMediaPresenter
+            sena={question.shownSign}
+            mediaMode="video"
+            hideTextLabels
+            showSpeedToggle
+            showReplayButton
+            defaultPlaybackRate={question.defaultPlaybackRate}
+          />
+        </Animated.View>
 
-        <Text
-          accessibilityRole="header"
+        <View
           style={[
-            styles.claimGlosa,
-            {
-              color: colors.textPrimary,
-              fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding, 'h1'),
-            },
+            viewport.isWideLayout ? styles.wideActionCol : styles.verticalStack,
+            { gap: viewport.gap },
           ]}
         >
-          {question.claim.glosaUpper}
-        </Text>
-
-        {question.claim.secondaryName ? (
-          <Text
+          <Animated.View
             style={[
-              styles.claimSecondaryName,
+              styles.claimCard,
+              claimStyle,
               {
-                color: colors.textSecondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
-              },
-            ]}
-          >
-            {question.claim.secondaryName}
-          </Text>
-        ) : null}
-
-        {!isFeedbackPhase ? (
-          <View style={styles.hintRow}>
-            <Animated.View style={hintBtnStyle}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  hintVisible ? 'Ocultar pista' : 'Ver pista sin penalización'
-                }
-                accessibilityState={{ expanded: hintVisible }}
-                onFocus={() => setHintFocused(true)}
-                onBlur={() => setHintFocused(false)}
-                onPressIn={() => {
-                  if (reducedMotion) return;
-                  hintBtnScale.value = withTiming(MOTION_SCALE.pressed, {
-                    duration: MOTION_DURATION.press,
-                    easing: MOTION_EASING.easeOut,
-                  });
-                }}
-                onPressOut={() => {
-                  if (reducedMotion) {
-                    hintBtnScale.value = 1;
-                    return;
-                  }
-                  hintBtnScale.value = withTiming(1, {
-                    duration: MOTION_DURATION.press,
-                    easing: MOTION_EASING.pressOut,
-                  });
-                }}
-                onPress={handleToggleHint}
-                style={({ pressed }) => [
-                  styles.hintButton,
-                  {
-                    backgroundColor: hintVisible
-                      ? colors.secondarySoft
-                      : colors.chipNeutral,
-                    borderColor: hintFocused
-                      ? colors.primary
-                      : hintVisible
-                        ? colors.secondary
-                        : colors.border,
-                    borderWidth: hintFocused ? Math.max(borderWidth, 2) : borderWidth,
-                    opacity: pressed && reducedMotion ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <Lightbulb
-                  size={16}
-                  color={hintVisible ? colors.secondary : colors.textSecondary}
-                  weight="fill"
-                />
-                <Text
-                  style={[
-                    styles.hintButtonText,
-                    {
-                      color: hintVisible ? colors.secondary : colors.textSecondary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                    },
-                  ]}
-                >
-                  {hintVisible ? 'Ocultar pista' : 'Ver pista'}
-                </Text>
-              </Pressable>
-            </Animated.View>
-          </View>
-        ) : null}
-
-        {hintVisible && !isFeedbackPhase ? (
-          <View
-            accessibilityLiveRegion="polite"
-            style={[
-              styles.hintBox,
-              {
-                backgroundColor: colors.secondarySoft,
-                borderColor: colors.secondaryBorder,
+                paddingVertical: viewport.isCompactHeight ? SPACING.md : SPACING.lg,
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
                 borderWidth,
               },
             ]}
           >
             <Text
               style={[
-                styles.hintTitle,
+                styles.claimEyebrow,
                 {
-                  color: colors.secondary,
+                  color: colors.textSecondary,
                   fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
                 },
               ]}
             >
-              {question.hintData.tipoLabel}
+              ¿Esta seña significa:
             </Text>
+
             <Text
+              accessibilityRole="header"
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
               style={[
-                styles.hintText,
+                styles.claimGlosa,
                 {
                   color: colors.textPrimary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                  fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding, 'h1'),
                 },
               ]}
             >
-              {question.hintData.suggestion}
+              {question.claim.glosaUpper}
             </Text>
+
+            {question.claim.secondaryName ? (
+              <Text
+                numberOfLines={2}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                style={[
+                  styles.claimSecondaryName,
+                  {
+                    color: colors.textSecondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                  },
+                ]}
+              >
+                {question.claim.secondaryName}
+              </Text>
+            ) : null}
+
+            {!isFeedbackPhase ? (
+              <View style={styles.hintRow}>
+                <Animated.View style={hintBtnStyle}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      hintVisible ? 'Ocultar pista' : 'Ver pista sin penalización'
+                    }
+                    accessibilityState={{ expanded: hintVisible }}
+                    onFocus={() => setHintFocused(true)}
+                    onBlur={() => setHintFocused(false)}
+                    onPressIn={() => {
+                      if (reducedMotion) return;
+                      hintBtnScale.value = withTiming(MOTION_SCALE.pressed, {
+                        duration: MOTION_DURATION.press,
+                        easing: MOTION_EASING.easeOut,
+                      });
+                    }}
+                    onPressOut={() => {
+                      if (reducedMotion) {
+                        hintBtnScale.value = 1;
+                        return;
+                      }
+                      hintBtnScale.value = withTiming(1, {
+                        duration: MOTION_DURATION.press,
+                        easing: MOTION_EASING.pressOut,
+                      });
+                    }}
+                    onPress={handleToggleHint}
+                    style={({ pressed }) => [
+                      styles.hintButton,
+                      {
+                        backgroundColor: hintVisible
+                          ? colors.secondarySoft
+                          : colors.chipNeutral,
+                        borderColor: hintFocused
+                          ? colors.primary
+                          : hintVisible
+                            ? colors.secondary
+                            : colors.border,
+                        borderWidth: hintFocused ? Math.max(borderWidth, 2) : borderWidth,
+                        opacity: pressed && reducedMotion ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    <Lightbulb
+                      size={16}
+                      color={hintVisible ? colors.secondary : colors.textSecondary}
+                      weight="fill"
+                    />
+                    <Text
+                      style={[
+                        styles.hintButtonText,
+                        {
+                          color: hintVisible ? colors.secondary : colors.textSecondary,
+                          fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                        },
+                      ]}
+                    >
+                      {hintVisible ? 'Ocultar pista' : 'Ver pista'}
+                    </Text>
+                  </Pressable>
+                </Animated.View>
+              </View>
+            ) : null}
+
+            {hintVisible && !isFeedbackPhase ? (
+              <View
+                accessibilityLiveRegion="polite"
+                style={[
+                  styles.hintBox,
+                  {
+                    backgroundColor: colors.secondarySoft,
+                    borderColor: colors.secondaryBorder,
+                    borderWidth,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.hintTitle,
+                    {
+                      color: colors.secondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    },
+                  ]}
+                >
+                  {question.hintData.tipoLabel}
+                </Text>
+                <Text
+                  style={[
+                    styles.hintText,
+                    {
+                      color: colors.textPrimary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                    },
+                  ]}
+                >
+                  {question.hintData.suggestion}
+                </Text>
+              </View>
+            ) : null}
+          </Animated.View>
+
+          <View
+            style={
+              shouldStackButtons
+                ? [styles.choicesColumn, { gap: viewport.gap }]
+                : [styles.choicesRow, { gap: viewport.gap }]
+            }
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Elige Verdadero o Falso"
+          >
+            <TrueFalseChoiceButton
+              choiceValue={true}
+              label="Verdadero"
+              buttonIndex={0}
+              questionIndex={question.index}
+              stacked={shouldStackButtons}
+              isCorrectButton={question.isMatch === true}
+              isSelected={selectedChoice === true}
+              isFeedbackPhase={isFeedbackPhase}
+              outcome={outcome}
+              disabled={isFeedbackPhase}
+              onPressChoice={handleLockedSelect}
+            />
+
+            <TrueFalseChoiceButton
+              choiceValue={false}
+              label="Falso"
+              buttonIndex={1}
+              questionIndex={question.index}
+              stacked={shouldStackButtons}
+              isCorrectButton={question.isMatch === false}
+              isSelected={selectedChoice === false}
+              isFeedbackPhase={isFeedbackPhase}
+              outcome={outcome}
+              disabled={isFeedbackPhase}
+              onPressChoice={handleLockedSelect}
+            />
           </View>
-        ) : null}
-      </Animated.View>
-
-      <View
-        style={shouldStackButtons ? styles.choicesColumn : styles.choicesRow}
-        accessibilityRole="radiogroup"
-        accessibilityLabel="Elige Verdadero o Falso"
-      >
-        <TrueFalseChoiceButton
-          choiceValue={true}
-          label="Verdadero"
-          buttonIndex={0}
-          questionIndex={question.index}
-          stacked={shouldStackButtons}
-          isCorrectButton={question.isMatch === true}
-          isSelected={selectedChoice === true}
-          isFeedbackPhase={isFeedbackPhase}
-          outcome={outcome}
-          disabled={isFeedbackPhase}
-          onPressChoice={handleLockedSelect}
-        />
-
-        <TrueFalseChoiceButton
-          choiceValue={false}
-          label="Falso"
-          buttonIndex={1}
-          questionIndex={question.index}
-          stacked={shouldStackButtons}
-          isCorrectButton={question.isMatch === false}
-          isSelected={selectedChoice === false}
-          isFeedbackPhase={isFeedbackPhase}
-          outcome={outcome}
-          disabled={isFeedbackPhase}
-          onPressChoice={handleLockedSelect}
-        />
+        </View>
       </View>
 
       {showComparisonBanner ? (
@@ -767,7 +808,22 @@ export const TrueFalseBoard = memo(function TrueFalseBoard({
 
 const styles = StyleSheet.create({
   container: {
+    width: '100%',
+    alignSelf: 'center',
     gap: SPACING.md,
+  },
+  verticalStack: {
+    width: '100%',
+  },
+  wideSplitRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  wideMediaCol: {
+    flex: 1,
+  },
+  wideActionCol: {
+    flex: 1.08,
   },
   claimCard: {
     borderRadius: RADII.cardLarge,
@@ -775,6 +831,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     alignItems: 'center',
     gap: SPACING.xs,
+    overflow: 'hidden',
   },
   claimEyebrow: {
     fontFamily: FONT_FAMILY.medium,
@@ -841,6 +898,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
+    overflow: 'hidden',
   },
   choiceIconCircle: {
     width: 36,

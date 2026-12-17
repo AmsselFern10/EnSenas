@@ -3,6 +3,11 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  buildCameraHref,
+  CameraCategorySheet,
+  StreakDetailModal,
+} from '@/features/practice';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { SPACING } from '@/ui/tokens/spacing';
@@ -10,7 +15,10 @@ import { DailySignShowcase } from '../components/DailySignShowcase';
 import { HomeHeroHeader } from '../components/HomeHeroHeader';
 import { HomeShortcutsCard } from '../components/HomeShortcutsCard';
 import { SignQuickDemoSheet } from '../components/SignQuickDemoSheet';
-import type { HomeShortcutItem } from '../shortcuts';
+import {
+  type HomeShortcutItem,
+  resolveHomeShortcutAction,
+} from '../shortcuts';
 import { useHomeDashboard } from '../useHomeDashboard';
 
 type ActiveDemoMode = 'daily' | 'starter' | null;
@@ -31,13 +39,20 @@ export function HomeScreen() {
     needsReauth,
     offlineStatusLabel,
     streakDays,
+    streakActual,
+    streakMaxima,
+    streakUltimaFechaLocal,
+    streakPracticeDates,
     heroState,
     starterSign,
     dailySign,
+    cameraCategories,
     shortcuts,
   } = useHomeDashboard();
 
   const [demoMode, setDemoMode] = useState<ActiveDemoMode>(null);
+  const [cameraSheetVisible, setCameraSheetVisible] = useState(false);
+  const [streakModalVisible, setStreakModalVisible] = useState(false);
 
   const handlePrimaryHeroPress = useCallback(() => {
     if (heroState.kind === 'first_time') {
@@ -53,7 +68,16 @@ export function HomeScreen() {
   }, [heroState.kind, starterSign]);
 
   const handleStreakPress = useCallback(() => {
-    router.navigate('/(tabs)/profile');
+    setStreakModalVisible(true);
+  }, []);
+
+  const handleCloseStreakModal = useCallback(() => {
+    setStreakModalVisible(false);
+  }, []);
+
+  const handleGoToPracticeFromStreak = useCallback(() => {
+    setStreakModalVisible(false);
+    router.navigate('/(tabs)/practice?mode=games' as Href);
   }, []);
 
   const handleOpenDailyDemo = useCallback(() => {
@@ -65,7 +89,21 @@ export function HomeScreen() {
   }, []);
 
   const handleSelectShortcut = useCallback((item: HomeShortcutItem) => {
-    router.navigate(item.route as Href);
+    const action = resolveHomeShortcutAction(item);
+    if (action.kind === 'open_camera_categories') {
+      setCameraSheetVisible(true);
+      return;
+    }
+    router.navigate(action.route as Href);
+  }, []);
+
+  const handleCloseCameraSheet = useCallback(() => {
+    setCameraSheetVisible(false);
+  }, []);
+
+  const handleSelectCameraCategory = useCallback((categoryId: string) => {
+    setCameraSheetVisible(false);
+    router.push(buildCameraHref({ mode: 'category', categoryId }) as Href);
   }, []);
 
   const activeSheetItem =
@@ -154,6 +192,23 @@ export function HomeScreen() {
         onClose={handleCloseSheet}
         onPracticeNow={handlePracticeNow}
         onOpenDictionary={handleOpenDictionary}
+      />
+
+      <CameraCategorySheet
+        visible={cameraSheetVisible}
+        categories={cameraCategories}
+        onClose={handleCloseCameraSheet}
+        onSelectCategory={handleSelectCameraCategory}
+      />
+
+      <StreakDetailModal
+        visible={streakModalVisible}
+        rachaActual={streakActual}
+        rachaMaxima={streakMaxima}
+        ultimaFechaLocal={streakUltimaFechaLocal}
+        practiceDates={streakPracticeDates}
+        onClose={handleCloseStreakModal}
+        onGoToPractice={handleGoToPracticeFromStreak}
       />
     </SafeAreaView>
   );

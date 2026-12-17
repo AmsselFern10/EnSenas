@@ -9,7 +9,7 @@ export type PracticeActivityMode =
   | 'DACTILOLOGIA_ORDEN';
 
 export type GameDifficulty = 'FACIL' | 'MEDIO' | 'DIFICIL';
-export type QuestionCount = 5 | 10;
+export type QuestionCount = 3 | 6 | 10;
 export type TimerSeconds = 20 | 15 | 10;
 
 export interface MinigameDefinition {
@@ -35,8 +35,9 @@ export interface DifficultyOption {
 }
 
 export const DEFAULT_GAME_DIFFICULTY: GameDifficulty = 'MEDIO';
-export const DEFAULT_QUESTION_COUNT: QuestionCount = 5;
-export const QUESTION_COUNT_OPTIONS: readonly QuestionCount[] = [5, 10];
+export const DEFAULT_QUESTION_COUNT: QuestionCount = 3;
+export const QUESTION_COUNT_OPTIONS: readonly QuestionCount[] = [3, 6, 10];
+export const FILTERED_QUESTION_COUNT_OPTIONS: readonly QuestionCount[] = [3, 6];
 
 export const PRACTICE_HUB_CONSTANTS = {
   timezone: TIMEZONE_IANA,

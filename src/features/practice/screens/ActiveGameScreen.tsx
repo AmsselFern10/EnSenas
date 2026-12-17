@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CheckCircle } from 'phosphor-react-native';
 import { useDictionaryStore } from '@/store/useDictionaryStore';
-import { CurvedHeader } from '@/ui/components/CurvedHeader';
+import { useSessionStore } from '@/store/useSessionStore';
+import { useSyncStore } from '@/store/useSyncStore';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
-import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { RADII, SPACING } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import { SPACING } from '@/ui/tokens/spacing';
+import { generateUuidV4 } from '@/utils/uuid';
+import {
+  buildFingerspellingDeck,
+  evaluateFingerspellingAnswer,
+} from '../engines/fingerspellingEngine';
 import {
   buildGuessSignDeck,
   evaluateGuessSignAnswer,
@@ -20,6 +23,10 @@ import {
   buildMatchPairsDeck,
   summarizeBoardAttempts,
 } from '../engines/matchPairsEngine';
+import {
+  buildOddOneOutDeck,
+  evaluateOddOneOutAnswer,
+} from '../engines/oddOneOutEngine';
 import {
   buildReverseAssociationDeck,
   evaluateReverseAssociationAnswer,
@@ -35,8 +42,10 @@ import type {
   RoundAttemptRecord,
 } from '../engines/types';
 import { selectSignPool } from '../engines/utils';
+import { useGamePersistence } from '../hooks/useGamePersistence';
 import { useGameTimer } from '../hooks/useGameTimer';
 import {
+  getDifficultyOption,
   getMinigameDefinition,
   parseGameRouteParams,
 } from '../utils/preGameConfig';
@@ -44,6 +53,7 @@ import type { MatchBoardProgressSnapshot } from '../components/boards/MatchPairs
 import { ConstructiveFeedbackFooter } from '../components/ConstructiveFeedbackFooter';
 import { GameBoardDispatcher } from '../components/GameBoardDispatcher';
 import { GameHeaderBar } from '../components/GameHeaderBar';
+import { ResultsSummaryView } from '../components/ResultsSummaryView';
 
 export interface ActiveGameScreenProps {
   rawParams: {
@@ -64,17 +74,19 @@ export interface ActiveGameScreenProps {
  *   confirmación inline de salida (incluido BackHandler físico) y cierre temporal hacia 2.3.
  */
 export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
-  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isWideLayout = windowWidth >= 600 || windowWidth > windowHeight;
+  const isCompactHeight =
+    windowHeight < 680 || (windowWidth > windowHeight && windowHeight < 480);
   const senas = useDictionaryStore((s) => s.senas);
   const categorias = useDictionaryStore((s) => s.categorias);
   const favorites = useDictionaryStore((s) => s.favorites);
   const hydrated = useDictionaryStore((s) => s.hydrated);
   const hydrateCatalog = useDictionaryStore((s) => s.hydrateCatalog);
-
-  const categoryNameById = useMemo(
-    () => new Map(categorias.map((c) => [c.id, c.nombre])),
-    [categorias],
-  );
+  const session = useSessionStore((s) => s.session);
+  const isOnline = useSyncStore((s) => s.isOnline);
+  const isAuthSession = session?.mode === 'auth' && !session.needsReauth;
 
   useEffect(() => {
     if (!hydrated) {
@@ -247,7 +259,77 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     senas,
   ]);
 
-  const activeDeck = guessDeck ?? reverseDeck ?? trueFalseDeck ?? matchDeck;
+  const oddOneOutDeck = useMemo(() => {
+    if (config.gameMode !== 'SELECCIONA_DIFERENTE') {
+      return null;
+    }
+    return buildOddOneOutDeck({
+      mode: config.gameMode,
+      signs: senas,
+      allSigns: senas,
+      favoriteIds: favorites,
+      filterScope: config.filterScope,
+      categoryId: config.categoryId,
+      questionCount: config.questionCount,
+      difficulty: config.difficulty,
+      fillWithAll: config.fillWithAll,
+      withTimer: config.withTimer,
+      timerSeconds: config.timerSeconds,
+      seed: deckSeedNonce > 0 ? deckSeedNonce : undefined,
+    });
+  }, [
+    config.categoryId,
+    config.difficulty,
+    config.fillWithAll,
+    config.filterScope,
+    config.gameMode,
+    config.questionCount,
+    config.timerSeconds,
+    config.withTimer,
+    deckSeedNonce,
+    favorites,
+    senas,
+  ]);
+
+  const fingerspellingDeck = useMemo(() => {
+    if (config.gameMode !== 'DACTILOLOGIA_ORDEN') {
+      return null;
+    }
+    return buildFingerspellingDeck({
+      mode: config.gameMode,
+      signs: senas,
+      allSigns: senas,
+      favoriteIds: favorites,
+      filterScope: config.filterScope,
+      categoryId: config.categoryId,
+      questionCount: config.questionCount,
+      difficulty: config.difficulty,
+      fillWithAll: config.fillWithAll,
+      withTimer: config.withTimer,
+      timerSeconds: config.timerSeconds,
+      seed: deckSeedNonce > 0 ? deckSeedNonce : undefined,
+    });
+  }, [
+    config.categoryId,
+    config.difficulty,
+    config.fillWithAll,
+    config.filterScope,
+    config.gameMode,
+    config.questionCount,
+    config.timerSeconds,
+    config.withTimer,
+    deckSeedNonce,
+    favorites,
+    senas,
+  ]);
+
+  const activeDeck =
+    guessDeck ??
+    reverseDeck ??
+    trueFalseDeck ??
+    matchDeck ??
+    oddOneOutDeck ??
+    fingerspellingDeck;
   const activeTotalRounds =
     activeDeck !== null ? activeDeck.questions.length : config.questionCount;
 
@@ -268,10 +350,12 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
   const [lastBoardPairCount, setLastBoardPairCount] = useState(0);
   const [lastBoardCleanCount, setLastBoardCleanCount] = useState(0);
   const [exitConfirmVisible, setExitConfirmVisible] = useState(false);
+  const [sessionId, setSessionId] = useState<string>(() => generateUuidV4());
 
   // Candado síncrono anti-carrera entre toque del usuario y TIMEOUT en segundo 0
   const roundResolvedRef = useRef(false);
   const roundStartedAtRef = useRef<number>(Date.now());
+  const sessionStartedAtRef = useRef<number>(Date.now());
   const matchProgressRef = useRef<MatchBoardProgressSnapshot>({
     matchedPairKeys: [],
     mismatchedPairKeys: [],
@@ -340,14 +424,10 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     trueFalseDeck?.questions[gameState.currentIndex] ?? null;
   const currentMatchRound =
     matchDeck?.questions[gameState.currentIndex] ?? null;
-
-  const currentSign =
-    currentGuessQuestion?.targetSign ??
-    currentReverseQuestion?.targetSign ??
-    currentTrueFalseQuestion?.shownSign ??
-    currentMatchRound?.pairs[0]?.sign ??
-    poolResult.pool[gameState.currentIndex % Math.max(1, poolResult.pool.length)] ??
-    null;
+  const currentOddOneOutQuestion =
+    oddOneOutDeck?.questions[gameState.currentIndex] ?? null;
+  const currentFingerspellingQuestion =
+    fingerspellingDeck?.questions[gameState.currentIndex] ?? null;
 
   const commitAttemptRecord = useCallback(
     (selectedId: string | null, record: RoundAttemptRecord) => {
@@ -427,6 +507,50 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     [commitAttemptRecord, currentTrueFalseQuestion],
   );
 
+  const handleOddOneOutAnswer = useCallback(
+    (selectedId: string | null, elapsedMsOverride?: number) => {
+      if (!currentOddOneOutQuestion || roundResolvedRef.current) {
+        return;
+      }
+      roundResolvedRef.current = true;
+      const elapsedMs =
+        typeof elapsedMsOverride === 'number'
+          ? elapsedMsOverride
+          : Math.max(0, Date.now() - roundStartedAtRef.current);
+      commitAttemptRecord(
+        selectedId,
+        evaluateOddOneOutAnswer(
+          currentOddOneOutQuestion,
+          selectedId,
+          elapsedMs,
+        ),
+      );
+    },
+    [commitAttemptRecord, currentOddOneOutQuestion],
+  );
+
+  const handleFingerspellingAnswer = useCallback(
+    (assembledLetters: string[] | null, elapsedMsOverride?: number) => {
+      if (!currentFingerspellingQuestion || roundResolvedRef.current) {
+        return;
+      }
+      roundResolvedRef.current = true;
+      const elapsedMs =
+        typeof elapsedMsOverride === 'number'
+          ? elapsedMsOverride
+          : Math.max(0, Date.now() - roundStartedAtRef.current);
+      commitAttemptRecord(
+        assembledLetters ? assembledLetters.join('') : null,
+        evaluateFingerspellingAnswer(
+          currentFingerspellingQuestion,
+          assembledLetters,
+          elapsedMs,
+        ),
+      );
+    },
+    [commitAttemptRecord, currentFingerspellingQuestion],
+  );
+
   const handleMatchProgressChange = useCallback(
     (snapshot: MatchBoardProgressSnapshot) => {
       matchProgressRef.current = snapshot;
@@ -496,6 +620,10 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
       handleTrueFalseAnswer(null, config.timerSeconds * 1000);
       return;
     }
+    if (config.gameMode === 'SELECCIONA_DIFERENTE' && currentOddOneOutQuestion) {
+      handleOddOneOutAnswer(null, config.timerSeconds * 1000);
+      return;
+    }
     if (config.gameMode === 'EMPAREJA_SENA' && currentMatchRound) {
       finalizeMatchBoard(
         matchProgressRef.current,
@@ -504,36 +632,26 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
       );
       return;
     }
-    if (!currentSign) return;
-    roundResolvedRef.current = true;
-    setGameState((prev) => {
-      if (prev.status !== 'playing') return prev;
-      return {
-        ...prev,
-        status: 'feedback',
-        attempts: [
-          ...prev.attempts,
-          {
-            senaId: currentSign.id,
-            glosa: currentSign.glosa.trim().toUpperCase(),
-            resultado: 'TIMEOUT',
-            tiempoMs: config.timerSeconds * 1000,
-            correctAnswerLabel: currentSign.nombre_comun.trim(),
-            isReviewCandidate: true,
-          },
-        ],
-      };
-    });
+    if (
+      config.gameMode === 'DACTILOLOGIA_ORDEN' &&
+      currentFingerspellingQuestion
+    ) {
+      handleFingerspellingAnswer(null, config.timerSeconds * 1000);
+      return;
+    }
   }, [
     config.gameMode,
     config.timerSeconds,
+    currentFingerspellingQuestion,
     currentGuessQuestion,
     currentMatchRound,
+    currentOddOneOutQuestion,
     currentReverseQuestion,
-    currentSign,
     currentTrueFalseQuestion,
     finalizeMatchBoard,
+    handleFingerspellingAnswer,
     handleGuessAnswer,
+    handleOddOneOutAnswer,
     handleReverseAnswer,
     handleTrueFalseAnswer,
   ]);
@@ -544,6 +662,19 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     paused: gameState.status !== 'playing' || exitConfirmVisible,
     roundKey: `${config.gameMode}:${gameState.currentIndex}:${deckSeedNonce}`,
     onTimeout: handleTimeout,
+  });
+
+  useGamePersistence({
+    completed: gameState.status === 'completed',
+    sessionId,
+    gameMode: config.gameMode,
+    categoryId:
+      config.filterScope === 'CATEGORY' ? (config.categoryId ?? null) : null,
+    withTimer: config.withTimer,
+    attempts: gameState.attempts,
+    startedAtMs: sessionStartedAtRef.current,
+    isAuth: isAuthSession,
+    isOnline,
   });
 
   const handleSelectGuessOption = useCallback(
@@ -565,6 +696,26 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
       handleTrueFalseAnswer(choice, config.withTimer ? timer.elapsedMs : undefined);
     },
     [config.withTimer, handleTrueFalseAnswer, timer.elapsedMs],
+  );
+
+  const handleSelectOddOneOutOption = useCallback(
+    (signId: string) => {
+      handleOddOneOutAnswer(
+        signId,
+        config.withTimer ? timer.elapsedMs : undefined,
+      );
+    },
+    [config.withTimer, handleOddOneOutAnswer, timer.elapsedMs],
+  );
+
+  const handleSubmitFingerspellingAnswer = useCallback(
+    (assembledLetters: string[]) => {
+      handleFingerspellingAnswer(
+        assembledLetters,
+        config.withTimer ? timer.elapsedMs : undefined,
+      );
+    },
+    [config.withTimer, handleFingerspellingAnswer, timer.elapsedMs],
   );
 
   const handleMatchBoardCompleted = useCallback(
@@ -603,14 +754,6 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     });
   }, []);
 
-  const handleSimulateRoundComplete = useCallback(() => {
-    roundResolvedRef.current = true;
-    setGameState((prev) => ({
-      ...prev,
-      status: 'completed',
-    }));
-  }, []);
-
   const handleRestartRound = useCallback(() => {
     setExitConfirmVisible(false);
     setSelectedOptionId(null);
@@ -621,6 +764,8 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     matchProgressRef.current = { matchedPairKeys: [], mismatchedPairKeys: [] };
     roundResolvedRef.current = false;
     roundStartedAtRef.current = Date.now();
+    sessionStartedAtRef.current = Date.now();
+    setSessionId(generateUuidV4());
     setDeckSeedNonce((prev) => prev + 1);
     setGameState({
       status: activeTotalRounds > 0 ? 'playing' : 'empty',
@@ -639,7 +784,7 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
         style={[styles.container, { backgroundColor: colors.background }]}
         edges={['top', 'bottom', 'left', 'right']}
       >
-        <StatusBar style="dark" />
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         <View style={styles.emptyWrap}>
           <MultichannelFeedback
             tone="warning"
@@ -653,95 +798,29 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
   }
 
   if (gameState.status === 'completed') {
-    const accuracyDenominator =
+    const totalCount =
       config.gameMode === 'EMPAREJA_SENA'
-        ? Math.max(1, gameState.attempts.length)
-        : Math.max(1, gameState.totalRounds);
-    const accuracy =
-      gameState.totalRounds > 0
-        ? Math.round((gameState.correctCount / accuracyDenominator) * 100)
-        : 0;
+        ? gameState.attempts.length
+        : gameState.totalRounds;
+    const usedLocalFallback = Boolean(
+      activeDeck?.usedDifficultyFallback ||
+        activeDeck?.usedPoolFallback ||
+        poolResult.usedPoolFallback,
+    );
 
     return (
-      <SafeAreaView
-        style={[styles.container, { backgroundColor: colors.background }]}
-        edges={['bottom', 'left', 'right']}
-      >
-        <StatusBar style="light" />
-        <CurvedHeader radius="inner">
-          <Text
-            accessibilityRole="header"
-            style={[
-              styles.completedHeaderTitle,
-              {
-                color: colors.onHeader,
-                fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding, 'h1'),
-              },
-            ]}
-          >
-            Ronda completada
-          </Text>
-          <Text
-            style={[
-              styles.completedHeaderSub,
-              {
-                color: colors.headerSubtleText,
-                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-              },
-            ]}
-          >
-            {`${definition.title} · Nivel ${config.difficulty}`}
-          </Text>
-        </CurvedHeader>
-
-        <View style={styles.completedBody}>
-          <View
-            style={[
-              styles.completedCard,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderWidth,
-              },
-            ]}
-          >
-            <View style={[styles.doneIcon, { backgroundColor: colors.successSoft }]}>
-              <CheckCircle size={30} color={colors.success} weight="fill" />
-            </View>
-            <Text
-              style={[
-                styles.doneTitle,
-                {
-                  color: colors.textPrimary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
-                },
-              ]}
-            >
-              {config.gameMode === 'EMPAREJA_SENA'
-                ? `${gameState.correctCount} de ${accuracyDenominator} pares sin error (${accuracy} %)`
-                : config.gameMode === 'ADIVINA_SENA' ||
-                    config.gameMode === 'ASOCIACION_INVERSA' ||
-                    config.gameMode === 'VERDADERO_FALSO'
-                  ? `${gameState.correctCount} de ${gameState.totalRounds} aciertos (${accuracy} %)`
-                  : 'Cierre de prueba completado'}
-            </Text>
-            <Text
-              style={[
-                styles.doneDesc,
-                {
-                  color: colors.textSecondary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
-                },
-              ]}
-            >
-              Aquí verás tu resumen detallado y las señas recomendadas para repasar al terminar cada partida.
-            </Text>
-          </View>
-
-          <PrimaryButton label="Jugar otra vez" onPress={handleRestartRound} />
-          <SecondaryButton label="Volver a Practicar" onPress={handleReturnToHub} />
-        </View>
-      </SafeAreaView>
+      <ResultsSummaryView
+        gameTitle={definition.title}
+        difficultyLabel={getDifficultyOption(config.difficulty).label}
+        correctCount={gameState.correctCount}
+        totalCount={totalCount}
+        attempts={gameState.attempts}
+        senas={senas}
+        categorias={categorias}
+        usedLocalFallback={usedLocalFallback}
+        onPlayAgain={handleRestartRound}
+        onReturnToPractice={handleReturnToHub}
+      />
     );
   }
 
@@ -789,14 +868,22 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
                     lastBoardPairCount === 1 ? 'par' : 'pares'
                   } sin errores.`
                 : `Uniste todos los pares (${lastBoardCleanCount} de ${lastBoardPairCount} al primer intento). Repasaremos los demás.`
-            : undefined;
+            : config.gameMode === 'SELECCIONA_DIFERENTE' && lastAttempt
+              ? lastAttempt.correctAnswerLabel
+              : config.gameMode === 'DACTILOLOGIA_ORDEN' && lastAttempt
+                ? lastAttempt.resultado === 'ACIERTO'
+                  ? `Formaste correctamente «${lastAttempt.correctAnswerLabel}».`
+                  : lastAttempt.resultado === 'TIMEOUT'
+                    ? `Se acabó el tiempo. La palabra correcta es «${lastAttempt.correctAnswerLabel}».`
+                    : `La secuencia correcta es «${lastAttempt.correctAnswerLabel}». Repásala antes de continuar.`
+                : undefined;
 
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['bottom', 'left', 'right']}
     >
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       <GameHeaderBar
         title={definition.title}
@@ -816,20 +903,28 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
       >
-        <View style={styles.body}>
+        <View
+          style={[
+            styles.body,
+            {
+              maxWidth: isWideLayout ? 720 : 460,
+              paddingTop: isCompactHeight ? SPACING.sm : SPACING.md,
+              gap: isCompactHeight ? SPACING.sm : SPACING.md,
+            },
+          ]}
+        >
           {usedPoolNotice ? (
             <MultichannelFeedback tone="info" message={usedPoolNotice} />
           ) : null}
 
           <GameBoardDispatcher
             mode={config.gameMode}
-            difficulty={config.difficulty}
-            currentSign={currentSign}
-            categoryNameById={categoryNameById}
             guessQuestion={currentGuessQuestion}
             reverseQuestion={currentReverseQuestion}
             trueFalseQuestion={currentTrueFalseQuestion}
             matchRound={currentMatchRound}
+            oddOneOutQuestion={currentOddOneOutQuestion}
+            fingerspellingQuestion={currentFingerspellingQuestion}
             isFeedbackPhase={gameState.status === 'feedback'}
             outcome={gameState.status === 'feedback' ? resolvedFooterOutcome : null}
             selectedOptionId={selectedOptionId}
@@ -839,7 +934,8 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
             onSelectTrueFalseChoice={handleSelectTrueFalseChoice}
             onMatchProgressChange={handleMatchProgressChange}
             onMatchBoardCompleted={handleMatchBoardCompleted}
-            onSimulateRoundComplete={handleSimulateRoundComplete}
+            onSelectOddOneOutOption={handleSelectOddOneOutOption}
+            onSubmitFingerspellingAnswer={handleSubmitFingerspellingAnswer}
           />
         </View>
       </ScrollView>
@@ -880,45 +976,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     justifyContent: 'center',
     gap: SPACING.lg,
-  },
-  completedHeaderTitle: {
-    fontFamily: FONT_FAMILY.bold,
-    lineHeight: LINE_HEIGHTS.hero,
-  },
-  completedHeaderSub: {
-    fontFamily: FONT_FAMILY.medium,
-  },
-  completedBody: {
-    flex: 1,
-    width: '100%',
-    maxWidth: 460,
-    alignSelf: 'center',
-    paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.xl,
-    gap: SPACING.md,
-  },
-  completedCard: {
-    borderRadius: RADII.cardLarge,
-    padding: SPACING.xl,
-    alignItems: 'center',
-    gap: SPACING.sm,
-    marginBottom: SPACING.xs,
-  },
-  doneIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  doneTitle: {
-    fontFamily: FONT_FAMILY.bold,
-    textAlign: 'center',
-    fontVariant: ['tabular-nums'],
-  },
-  doneDesc: {
-    fontFamily: FONT_FAMILY.regular,
-    textAlign: 'center',
-    lineHeight: LINE_HEIGHTS.body,
   },
 });

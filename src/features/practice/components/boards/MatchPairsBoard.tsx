@@ -11,7 +11,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import Animated, {
@@ -50,12 +49,22 @@ import {
   type MatchCard,
   type MatchPairEntry,
   type MatchPairsRound,
+  type MatchRoundType,
 } from '../../engines/matchPairsEngine';
+import {
+  type CardSizeTier,
+  getCardSizeTier,
+  useBoardViewport,
+} from '../../hooks/useBoardViewport';
 import { SignMediaPresenter } from '../SignMediaPresenter';
 
 const MISMATCH_HOLD_MS = 750;
 const HINT_HIGHLIGHT_MS = 1500;
 const LIVE_NOTICE_MS = 2200;
+
+const MIN_CARD_HEIGHT = 56;
+const LIVE_BANNER_HEIGHT = 54;
+const VIRTUAL_COMPACT_MEDIA_SIZE = 116;
 
 export interface MatchBoardProgressSnapshot {
   matchedPairKeys: string[];
@@ -64,7 +73,6 @@ export interface MatchBoardProgressSnapshot {
 
 interface MatchPairsBoardProps {
   round: MatchPairsRound;
-  categoryNameById: ReadonlyMap<string, string>;
   isFeedbackPhase: boolean;
   timedOut: boolean;
   onProgressChange: (snapshot: MatchBoardProgressSnapshot) => void;
@@ -78,12 +86,66 @@ type CardVisualState =
   | 'matched'
   | 'timeout_revealed';
 
+interface GridLayoutGeometry {
+  cols: number;
+  rows: number;
+  gap: number;
+  maxBoardWidth: number;
+  cardWidth: number;
+  cardHeight: number;
+  cardTier: CardSizeTier;
+}
+
+function resolveGridColumns(
+  totalCards: number,
+  windowWidth: number,
+  isWideLayout: boolean,
+): { cols: number; rows: number } {
+  const safeTotal = Math.max(2, totalCards);
+
+  if (!isWideLayout) {
+    const cols = 2;
+    return {
+      cols,
+      rows: Math.ceil(safeTotal / cols),
+    };
+  }
+
+  let cols: number;
+  if (safeTotal <= 4) {
+    cols = windowWidth >= 720 ? 4 : 2;
+  } else if (safeTotal <= 6) {
+    cols = 3;
+  } else if (safeTotal <= 8) {
+    cols = windowWidth >= 540 ? 4 : 3;
+  } else {
+    cols = windowWidth >= 680 ? 5 : 4;
+  }
+
+  return {
+    cols,
+    rows: Math.ceil(safeTotal / cols),
+  };
+}
+
+function getRoundInstruction(roundType: MatchRoundType): string {
+  return roundType === 'media-media'
+    ? 'Encuentra las dos señas iguales.'
+    : 'Toca una seña y luego su palabra.';
+}
+
+function buildMatchFoundMessage(pair: MatchPairEntry): string {
+  return `Par encontrado: ${formatPairSummary(pair.labelTexts)}`;
+}
+
 interface MatchCardTileProps {
   card: MatchCard;
+  roundType: MatchRoundType;
   cardIndex: number;
   roundKey: string;
   cardWidth: number;
-  cardMinHeight: number;
+  cardHeight: number;
+  cardTier: CardSizeTier;
   visualState: CardVisualState;
   isHinted: boolean;
   justMatchedPairKey: string | null;
@@ -91,24 +153,14 @@ interface MatchCardTileProps {
   onPressCard: (card: MatchCard) => void;
 }
 
-function buildMatchFoundMessage(
-  pair: MatchPairEntry,
-  categoryName: string | undefined,
-  isNarrowScreen: boolean,
-): string {
-  const base = `Par encontrado: ${formatPairSummary(pair.labelTexts)}`;
-  if (!isNarrowScreen && categoryName) {
-    return `${base} · ${categoryName}`;
-  }
-  return base;
-}
-
 const MatchCardTile = memo(function MatchCardTile({
   card,
+  roundType,
   cardIndex,
   roundKey,
   cardWidth,
-  cardMinHeight,
+  cardHeight,
+  cardTier,
   visualState,
   isHinted,
   justMatchedPairKey,
@@ -381,6 +433,60 @@ const MatchCardTile = memo(function MatchCardTile({
   const isVisualMediaRevealed =
     visualState === 'matched' || visualState === 'timeout_revealed';
 
+  // Escala interna proporcional a cardHeight ('compact' < 92, 'normal' 92-125, 'wide' > 125)
+  const tilePadding =
+    cardTier === 'compact'
+      ? SPACING.xs
+      : cardTier === 'normal'
+        ? SPACING.sm
+        : SPACING.md;
+
+  const hiddenBadgeSize =
+    cardTier === 'compact' ? 30 : cardTier === 'normal' ? 40 : 48;
+  const hiddenIconSize =
+    cardTier === 'compact' ? 16 : cardTier === 'normal' ? 20 : 24;
+  const hiddenTextSize =
+    cardTier === 'compact'
+      ? scaleFont(BASE_FONT_SIZES.label - 1, 'label')
+      : scaleFont(BASE_FONT_SIZES.label, 'label');
+
+  const glosaFontSize =
+    cardTier === 'compact'
+      ? scaleFont(BASE_FONT_SIZES.body, 'body')
+      : cardTier === 'normal'
+        ? scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle')
+        : scaleFont(BASE_FONT_SIZES.rowTitle + 1, 'rowTitle');
+  const secondaryFontSize =
+    cardTier === 'compact'
+      ? scaleFont(BASE_FONT_SIZES.label - 1, 'label')
+      : scaleFont(BASE_FONT_SIZES.label, 'label');
+
+  const footerReservedHeight =
+    card.variant === 'media'
+      ? roundType === 'media-media' && isVisualMediaRevealed
+        ? cardTier === 'compact'
+          ? 20
+          : 24
+        : isVisualMediaRevealed && card.labelTexts.secondaryName
+          ? cardTier === 'compact'
+            ? 28
+            : 34
+          : cardTier === 'compact'
+            ? 18
+            : 22
+      : 0;
+
+  const availableMediaWidth = Math.max(44, cardWidth - tilePadding * 2);
+  const availableMediaHeight = Math.max(
+    26,
+    cardHeight - tilePadding * 2 - footerReservedHeight - SPACING.xs,
+  );
+  const mediaFitScale = Math.min(
+    1,
+    availableMediaWidth / VIRTUAL_COMPACT_MEDIA_SIZE,
+    availableMediaHeight / VIRTUAL_COMPACT_MEDIA_SIZE,
+  );
+
   // TalkBack sin spoilers mientras la carta está boca abajo o siendo evaluada como seña visual
   let accessibilityLabel: string;
   if (visualState === 'hidden') {
@@ -399,7 +505,9 @@ const MatchCardTile = memo(function MatchCardTile({
   }
 
   return (
-    <Animated.View style={[{ width: cardWidth }, containerAnimatedStyle]}>
+    <Animated.View
+      style={[{ width: cardWidth, height: cardHeight }, containerAnimatedStyle]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
@@ -427,7 +535,10 @@ const MatchCardTile = memo(function MatchCardTile({
         style={({ pressed }) => [
           styles.cardTile,
           {
-            minHeight: cardMinHeight,
+            width: cardWidth,
+            height: cardHeight,
+            minHeight: MIN_CARD_HEIGHT,
+            padding: tilePadding,
             backgroundColor: bg,
             borderColor: border,
             borderWidth: resolvedBorderWidth,
@@ -437,11 +548,18 @@ const MatchCardTile = memo(function MatchCardTile({
       >
         <Animated.View style={[styles.cardInner, faceFadeStyle]}>
           {visualState === 'hidden' ? (
-            <View style={styles.hiddenFace}>
+            <View
+              style={[
+                styles.hiddenFace,
+                { gap: cardTier === 'compact' ? 2 : SPACING.xs },
+              ]}
+            >
               <View
                 style={[
                   styles.hiddenBadgeCircle,
                   {
+                    width: hiddenBadgeSize,
+                    height: hiddenBadgeSize,
                     backgroundColor:
                       card.variant === 'media'
                         ? colors.secondarySoft
@@ -450,71 +568,148 @@ const MatchCardTile = memo(function MatchCardTile({
                 ]}
               >
                 {card.variant === 'media' ? (
-                  <HandPalm size={24} color={colors.secondary} weight="fill" />
+                  <HandPalm
+                    size={hiddenIconSize}
+                    color={colors.secondary}
+                    weight="fill"
+                  />
                 ) : (
-                  <TextT size={24} color={colors.primary} weight="bold" />
+                  <TextT
+                    size={hiddenIconSize}
+                    color={colors.primary}
+                    weight="bold"
+                  />
                 )}
               </View>
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.hiddenKindText,
-                  {
-                    color: colors.textSecondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                  },
-                ]}
-              >
-                {card.variant === 'media' ? 'Seña' : 'Palabra'}
-              </Text>
-              {isHinted ? (
+              <View style={styles.hiddenLabelRow}>
                 <Text
                   numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
                   style={[
-                    styles.hintBadgeText,
+                    styles.hiddenKindText,
                     {
-                      color: colors.secondary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      color: colors.textSecondary,
+                      fontSize: hiddenTextSize,
                     },
                   ]}
                 >
-                  Pista
+                  {card.variant === 'media' ? 'Seña' : 'Palabra'}
                 </Text>
-              ) : null}
+                {isHinted ? (
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[
+                      styles.hintBadgeText,
+                      {
+                        color: colors.secondary,
+                        fontSize: hiddenTextSize,
+                      },
+                    ]}
+                  >
+                    {cardTier === 'compact' ? '· Pista' : 'Pista'}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           ) : card.variant === 'media' ? (
             <View style={styles.mediaFace}>
-              <View pointerEvents="none" style={styles.mediaPresenterWrap}>
-                <SignMediaPresenter
-                  sena={card.sign}
-                  mediaMode="image"
-                  hideTextLabels={!isVisualMediaRevealed}
-                  compact
-                />
-              </View>
-              <View style={styles.cardFooterRow}>
-                <Text
-                  numberOfLines={1}
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.mediaViewport,
+                  {
+                    width: availableMediaWidth,
+                    height: availableMediaHeight,
+                  },
+                ]}
+              >
+                <View
                   style={[
-                    styles.cardStatusLabel,
+                    styles.mediaVirtualBox,
                     {
-                      color: statusColor,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      width: VIRTUAL_COMPACT_MEDIA_SIZE,
+                      height: VIRTUAL_COMPACT_MEDIA_SIZE,
+                      transform: [{ scale: mediaFitScale }],
                     },
                   ]}
                 >
-                  {isVisualMediaRevealed
-                    ? card.labelTexts.glosaUpper
-                    : statusText ?? 'Seña'}
-                </Text>
+                  <SignMediaPresenter
+                    sena={card.sign}
+                    mediaMode="image"
+                    hideTextLabels
+                    compact
+                  />
+                </View>
+              </View>
+
+              <View style={styles.cardFooterRow}>
+                <View style={styles.mediaRevealedTextCol}>
+                  {roundType === 'media-media' && isVisualMediaRevealed ? (
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.78}
+                      style={[
+                        styles.cardStatusLabel,
+                        {
+                          color: colors.textPrimary,
+                          fontSize: secondaryFontSize,
+                        },
+                      ]}
+                    >
+                      {formatPairSummary(card.labelTexts)}
+                    </Text>
+                  ) : (
+                    <>
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                        style={[
+                          styles.cardStatusLabel,
+                          {
+                            color: isVisualMediaRevealed
+                              ? colors.textPrimary
+                              : statusColor,
+                            fontSize: secondaryFontSize,
+                          },
+                        ]}
+                      >
+                        {isVisualMediaRevealed
+                          ? card.labelTexts.glosaUpper
+                          : statusText ?? 'Seña'}
+                      </Text>
+                      {isVisualMediaRevealed && card.labelTexts.secondaryName ? (
+                        <Text
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.78}
+                          style={[
+                            styles.mediaSecondaryRevealed,
+                            {
+                              color: colors.textSecondary,
+                              fontSize: secondaryFontSize,
+                            },
+                          ]}
+                        >
+                          {card.labelTexts.secondaryName}
+                        </Text>
+                      ) : null}
+                    </>
+                  )}
+                </View>
+
                 {visualState === 'matched' ? (
                   <Animated.View style={checkAnimatedStyle}>
-                    <Check size={16} color={colors.success} weight="bold" />
+                    <Check size={15} color={colors.success} weight="bold" />
                   </Animated.View>
                 ) : visualState === 'mismatch' ? (
-                  <XCircle size={16} color={colors.warningText} weight="fill" />
+                  <XCircle size={15} color={colors.warningText} weight="fill" />
                 ) : visualState === 'timeout_revealed' ? (
-                  <Info size={16} color={colors.secondary} weight="fill" />
+                  <Info size={15} color={colors.secondary} weight="fill" />
                 ) : null}
               </View>
             </View>
@@ -523,11 +718,13 @@ const MatchCardTile = memo(function MatchCardTile({
               <View style={styles.labelCenterWrap}>
                 <Text
                   numberOfLines={2}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
                   style={[
                     styles.labelGlosa,
                     {
                       color: colors.textPrimary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+                      fontSize: glosaFontSize,
                     },
                   ]}
                 >
@@ -535,12 +732,14 @@ const MatchCardTile = memo(function MatchCardTile({
                 </Text>
                 {card.labelTexts.secondaryName ? (
                   <Text
-                    numberOfLines={2}
+                    numberOfLines={cardTier === 'compact' ? 1 : 2}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
                     style={[
                       styles.labelSecondary,
                       {
                         color: colors.textSecondary,
-                        fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                        fontSize: secondaryFontSize,
                       },
                     ]}
                   >
@@ -548,15 +747,18 @@ const MatchCardTile = memo(function MatchCardTile({
                   </Text>
                 ) : null}
               </View>
+
               {statusText ? (
                 <View style={styles.cardFooterRow}>
                   <Text
                     numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
                     style={[
                       styles.cardStatusLabel,
                       {
                         color: statusColor,
-                        fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                        fontSize: secondaryFontSize,
                       },
                     ]}
                   >
@@ -564,12 +766,12 @@ const MatchCardTile = memo(function MatchCardTile({
                   </Text>
                   {visualState === 'matched' ? (
                     <Animated.View style={checkAnimatedStyle}>
-                      <Check size={16} color={colors.success} weight="bold" />
+                      <Check size={15} color={colors.success} weight="bold" />
                     </Animated.View>
                   ) : visualState === 'mismatch' ? (
-                    <XCircle size={16} color={colors.warningText} weight="fill" />
+                    <XCircle size={15} color={colors.warningText} weight="fill" />
                   ) : visualState === 'timeout_revealed' ? (
-                    <Info size={16} color={colors.secondary} weight="fill" />
+                    <Info size={15} color={colors.secondary} weight="fill" />
                   ) : null}
                 </View>
               ) : null}
@@ -583,14 +785,13 @@ const MatchCardTile = memo(function MatchCardTile({
 
 /**
  * Tablero interactivo 2.2 del minijuego 4 (`EMPAREJA_SENA` — Encuentra el par):
- * - Máximo 3 pares por tablero (6 cartas) en cuadrícula responsive de 2 columnas.
- * - Cartas visuales (`mediaMode="image"`) emparejadas con su palabra sin redundancia (Mayer).
- * - Franja inmediata no bloqueante al encontrar cada par y bloqueo síncrono anti-carrera (~750 ms en fallo).
- * - Cambio de carta del mismo tipo sin castigo, limpieza estricta de timers y manejo seguro de AppState.
+ * - Cero scroll y cero solapamiento: mide contenedor con `onLayout` y ajusta filas/columnas
+ *   y dimensiones de carta al alto real disponible (respetando minHeight 56 dp).
+ * - Soporta rondas `'media-label'` (Seña ↔ Palabra) y `'media-media'` (Seña ↔ Seña) sin vídeos simultáneos.
+ * - Franja fija superior (`minHeight` reservada) sin saltos de layout al anunciar «Par encontrado: ...».
  */
 export const MatchPairsBoard = memo(function MatchPairsBoard({
   round,
-  categoryNameById,
   isFeedbackPhase,
   timedOut,
   onProgressChange,
@@ -604,7 +805,7 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
     scaleFont,
     triggerSelectionHaptic,
   } = useAppTheme();
-  const { width } = useWindowDimensions();
+  const viewport = useBoardViewport(isFeedbackPhase);
 
   const [selectedCard, setSelectedCard] = useState<MatchCard | null>(null);
   const [mismatchPair, setMismatchPair] = useState<[MatchCard, MatchCard] | null>(
@@ -620,10 +821,10 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
   const [statusNotice, setStatusNotice] = useState<{
     tone: 'neutral' | 'success' | 'warning' | 'info';
     message: string;
-  }>({
+  }>(() => ({
     tone: 'neutral',
-    message: 'Toca una seña y luego su palabra.',
-  });
+    message: getRoundInstruction(round.roundType),
+  }));
 
   // Candado síncrono anti-carrera durante la pausa de 750 ms, fin de tablero o fin de tiempo
   const boardLockRef = useRef(false);
@@ -673,11 +874,11 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
     setHintPairKeyActive(null);
     setStatusNotice({
       tone: 'neutral',
-      message: 'Toca una seña y luego su palabra.',
+      message: getRoundInstruction(round.roundType),
     });
     noticeOpacity.value = 1;
     onProgressChange({ matchedPairKeys: [], mismatchedPairKeys: [] });
-  }, [clearAllTimers, noticeOpacity, onProgressChange, round.roundId]);
+  }, [clearAllTimers, noticeOpacity, onProgressChange, round.roundId, round.roundType]);
 
   // Limpiar timers al desmontar
   useEffect(() => {
@@ -720,13 +921,55 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
     return () => sub.remove();
   }, [isFeedbackPhase]);
 
-  const isNarrowScreen = width < 360;
-  const availableBodyWidth = Math.min(width, 460) - SPACING.lg * 2;
-  const cardWidth = Math.max(
-    124,
-    Math.floor((availableBodyWidth - SPACING.sm) / 2),
-  );
-  const cardMinHeight = Math.max(122, Math.round(cardWidth * 0.92));
+  const gridGeometry = useMemo<GridLayoutGeometry>(() => {
+    const totalCards = round.cards.length;
+    const { cols, rows } = resolveGridColumns(
+      totalCards,
+      viewport.windowWidth,
+      viewport.isWideLayout,
+    );
+
+    const gridHeight = Math.max(
+      MIN_CARD_HEIGHT * rows + viewport.gap * (rows - 1),
+      viewport.availableGridHeight,
+    );
+
+    const cardWidth = Math.max(
+      72,
+      Math.floor(
+        (viewport.measuredGridWidth - viewport.gap * (cols - 1)) / cols,
+      ),
+    );
+    const rawCardHeight = Math.floor(
+      (gridHeight - viewport.gap * (rows - 1)) / rows,
+    );
+    const maxProportionalHeight = Math.max(
+      MIN_CARD_HEIGHT,
+      Math.round(cardWidth * (viewport.isWideLayout ? 1.08 : 1.16)),
+    );
+    const cardHeight = Math.max(
+      MIN_CARD_HEIGHT,
+      Math.min(rawCardHeight, maxProportionalHeight),
+    );
+
+    return {
+      cols,
+      rows,
+      gap: viewport.gap,
+      maxBoardWidth: viewport.maxBoardWidth,
+      cardWidth,
+      cardHeight,
+      cardTier: getCardSizeTier(cardHeight),
+    };
+  }, [
+    round.cards.length,
+    viewport.availableGridHeight,
+    viewport.gap,
+    viewport.isWideLayout,
+    viewport.maxBoardWidth,
+    viewport.measuredGridWidth,
+    viewport.windowWidth,
+  ]);
 
   const matchedSet = useMemo(() => new Set(matchedPairKeys), [matchedPairKeys]);
 
@@ -775,13 +1018,13 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
         return;
       }
 
-      const evaluation = evaluatePairSelection(selectedCard, card);
+      const evaluation = evaluatePairSelection(selectedCard, card, round.roundType);
 
       if (evaluation === 'same_card' || evaluation === 'invalid') {
         return;
       }
 
-      // Mismo tipo: cambiar selección suavemente sin penalizar
+      // Mismo tipo en rondas seña↔palabra: cambiar selección suavemente sin penalizar
       if (evaluation === 'same_variant') {
         setSelectedCard(card);
         setStatusNotice({
@@ -796,7 +1039,7 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
           liveNoticeTimerRef.current = null;
           setStatusNotice((prev) =>
             prev.message === 'Elige una seña y una palabra.'
-              ? { tone: 'neutral', message: 'Toca una seña y luego su palabra.' }
+              ? { tone: 'neutral', message: getRoundInstruction(round.roundType) }
               : prev,
           );
         }, LIVE_NOTICE_MS);
@@ -824,14 +1067,9 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
           (p) => p.pairKey === card.pairKey,
         );
         if (matchedPairEntry) {
-          const catName = categoryNameById.get(matchedPairEntry.sign.categoria_id);
           setStatusNotice({
             tone: 'success',
-            message: buildMatchFoundMessage(
-              matchedPairEntry,
-              catName,
-              isNarrowScreen,
-            ),
+            message: buildMatchFoundMessage(matchedPairEntry),
           });
           triggerNoticeFade();
         }
@@ -891,16 +1129,15 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
       }, MISMATCH_HOLD_MS);
     },
     [
-      categoryNameById,
       clearAllTimers,
       hapticsEnabled,
       hintPairKeyActive,
       isFeedbackPhase,
-      isNarrowScreen,
       onBoardCompleted,
       onProgressChange,
       round.pairCount,
       round.pairs,
+      round.roundType,
       selectedCard,
       triggerNoticeFade,
     ],
@@ -948,181 +1185,215 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
   })();
 
   const pendingExists = matchedPairKeys.length < round.pairCount;
+  const cardRows = useMemo(() => {
+    const rowsList: MatchCard[][] = [];
+    for (let i = 0; i < round.cards.length; i += gridGeometry.cols) {
+      rowsList.push(round.cards.slice(i, i + gridGeometry.cols));
+    }
+    return rowsList;
+  }, [gridGeometry.cols, round.cards]);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.topMetaRow}>
-        <View style={styles.headingCol}>
-          <Text
-            accessibilityRole="header"
-            style={[
-              styles.headingTitle,
-              {
-                color: colors.textPrimary,
-                fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-              },
-            ]}
-          >
-            Encuentra cada par
-          </Text>
-          <Text
-            style={[
-              styles.pairProgressText,
-              {
-                color: colors.textSecondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-              },
-            ]}
-          >
-            {`${matchedPairKeys.length} de ${round.pairCount} ${
-              round.pairCount === 1 ? 'par' : 'pares'
-            }`}
-          </Text>
-        </View>
-
-        {!isFeedbackPhase && pendingExists ? (
-          <Animated.View style={hintBtnAnimatedStyle}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Ver pista sin penalización"
-              accessibilityHint="Resalta brevemente un par que aún falta por unir"
-              onFocus={() => setHintFocused(true)}
-              onBlur={() => setHintFocused(false)}
-              onPressIn={() => {
-                if (reducedMotion) return;
-                hintBtnScale.value = withTiming(MOTION_SCALE.pressed, {
-                  duration: MOTION_DURATION.press,
-                  easing: MOTION_EASING.easeOut,
-                });
-              }}
-              onPressOut={() => {
-                if (reducedMotion) {
-                  hintBtnScale.value = 1;
-                  return;
-                }
-                hintBtnScale.value = withTiming(1, {
-                  duration: MOTION_DURATION.press,
-                  easing: MOTION_EASING.pressOut,
-                });
-              }}
-              onPress={handleRequestHint}
-              style={({ pressed }) => [
-                styles.hintButton,
+    <View
+      style={[
+        styles.container,
+        {
+          gap: gridGeometry.gap,
+          maxWidth: gridGeometry.maxBoardWidth,
+        },
+      ]}
+    >
+      <View style={[styles.topChrome, { gap: gridGeometry.gap }]}>
+        <View style={styles.topMetaRow}>
+          <View style={styles.headingCol}>
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={[
+                styles.headingTitle,
                 {
-                  backgroundColor: hintPairKeyActive
-                    ? colors.secondarySoft
-                    : colors.chipNeutral,
-                  borderColor: hintFocused
-                    ? colors.primary
-                    : hintPairKeyActive
-                      ? colors.secondary
-                      : colors.border,
-                  borderWidth: hintFocused
-                    ? Math.max(borderWidth, 2)
-                    : borderWidth,
-                  opacity: pressed && reducedMotion ? 0.78 : 1,
+                  color: colors.textPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
                 },
               ]}
             >
-              <Lightbulb
-                size={16}
-                color={hintPairKeyActive ? colors.secondary : colors.textSecondary}
-                weight="fill"
-              />
-              <Text
-                style={[
-                  styles.hintButtonText,
+              {getRoundInstruction(round.roundType)}
+            </Text>
+            <Text
+              style={[
+                styles.pairProgressText,
+                {
+                  color: colors.textSecondary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              {`${matchedPairKeys.length} de ${round.pairCount} ${
+                round.pairCount === 1 ? 'par' : 'pares'
+              }`}
+            </Text>
+          </View>
+
+          {!isFeedbackPhase && pendingExists ? (
+            <Animated.View style={hintBtnAnimatedStyle}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ver pista sin penalización"
+                accessibilityHint="Resalta brevemente un par que aún falta por unir"
+                onFocus={() => setHintFocused(true)}
+                onBlur={() => setHintFocused(false)}
+                onPressIn={() => {
+                  if (reducedMotion) return;
+                  hintBtnScale.value = withTiming(MOTION_SCALE.pressed, {
+                    duration: MOTION_DURATION.press,
+                    easing: MOTION_EASING.easeOut,
+                  });
+                }}
+                onPressOut={() => {
+                  if (reducedMotion) {
+                    hintBtnScale.value = 1;
+                    return;
+                  }
+                  hintBtnScale.value = withTiming(1, {
+                    duration: MOTION_DURATION.press,
+                    easing: MOTION_EASING.pressOut,
+                  });
+                }}
+                onPress={handleRequestHint}
+                style={({ pressed }) => [
+                  styles.hintButton,
                   {
-                    color: hintPairKeyActive
-                      ? colors.secondary
-                      : colors.textSecondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    backgroundColor: hintPairKeyActive
+                      ? colors.secondarySoft
+                      : colors.chipNeutral,
+                    borderColor: hintFocused
+                      ? colors.primary
+                      : hintPairKeyActive
+                        ? colors.secondary
+                        : colors.border,
+                    borderWidth: hintFocused
+                      ? Math.max(borderWidth, 2)
+                      : borderWidth,
+                    opacity: pressed && reducedMotion ? 0.78 : 1,
                   },
                 ]}
               >
-                Ver pista
-              </Text>
-            </Pressable>
-          </Animated.View>
-        ) : null}
-      </View>
+                <Lightbulb
+                  size={16}
+                  color={hintPairKeyActive ? colors.secondary : colors.textSecondary}
+                  weight="fill"
+                />
+                <Text
+                  style={[
+                    styles.hintButtonText,
+                    {
+                      color: hintPairKeyActive
+                        ? colors.secondary
+                        : colors.textSecondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    },
+                  ]}
+                >
+                  Ver pista
+                </Text>
+              </Pressable>
+            </Animated.View>
+          ) : null}
+        </View>
 
-      <Animated.View
-        accessibilityLiveRegion="polite"
-        style={[
-          styles.liveBanner,
-          noticeAnimatedStyle,
-          {
-            backgroundColor: noticeColors.bg,
-            borderColor: noticeColors.border,
-            borderWidth,
-          },
-        ]}
-      >
-        {statusNotice.tone === 'success' ? (
-          <CheckCircle size={18} color={noticeColors.iconColor} weight="fill" />
-        ) : statusNotice.tone === 'warning' ? (
-          <Info size={18} color={noticeColors.iconColor} weight="fill" />
-        ) : (
-          <Sparkle size={18} color={noticeColors.iconColor} weight="fill" />
-        )}
-        <Text
-          numberOfLines={2}
+        <Animated.View
+          accessibilityLiveRegion="polite"
           style={[
-            styles.liveBannerText,
+            styles.liveBanner,
+            noticeAnimatedStyle,
             {
-              color: noticeColors.text,
-              fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              backgroundColor: noticeColors.bg,
+              borderColor: noticeColors.border,
+              borderWidth,
             },
           ]}
         >
-          {statusNotice.message}
-        </Text>
-      </Animated.View>
+          {statusNotice.tone === 'success' ? (
+            <CheckCircle size={18} color={noticeColors.iconColor} weight="fill" />
+          ) : statusNotice.tone === 'warning' ? (
+            <Info size={18} color={noticeColors.iconColor} weight="fill" />
+          ) : (
+            <Sparkle size={18} color={noticeColors.iconColor} weight="fill" />
+          )}
+          <Text
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.84}
+            style={[
+              styles.liveBannerText,
+              {
+                color: noticeColors.text,
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              },
+            ]}
+          >
+            {statusNotice.message}
+          </Text>
+        </Animated.View>
+      </View>
 
-      <View style={styles.cardsGrid}>
-        {round.cards.map((card, cardIndex) => {
-          const isMatched = matchedSet.has(card.pairKey);
-          const isSelected = selectedCard?.cardId === card.cardId;
-          const isInMismatch =
-            mismatchPair !== null &&
-            (mismatchPair[0].cardId === card.cardId ||
-              mismatchPair[1].cardId === card.cardId);
+      <View onLayout={viewport.onGridLayout} style={styles.gridMeasureOuter}>
+        <View style={[styles.cardsGrid, { gap: gridGeometry.gap }]}>
+          {cardRows.map((rowCards, rowIndex) => (
+            <View
+              key={`${round.roundId}-row-${rowIndex}`}
+              style={[styles.gridRow, { gap: gridGeometry.gap }]}
+            >
+              {rowCards.map((card, colIndex) => {
+                const cardIndex = rowIndex * gridGeometry.cols + colIndex;
+                const isMatched = matchedSet.has(card.pairKey);
+                const isSelected = selectedCard?.cardId === card.cardId;
+                const isInMismatch =
+                  mismatchPair !== null &&
+                  (mismatchPair[0].cardId === card.cardId ||
+                    mismatchPair[1].cardId === card.cardId);
 
-          let visualState: CardVisualState = 'hidden';
-          if (isMatched) {
-            visualState = 'matched';
-          } else if (isFeedbackPhase && timedOut) {
-            visualState = 'timeout_revealed';
-          } else if (isInMismatch) {
-            visualState = 'mismatch';
-          } else if (isSelected) {
-            visualState = 'selected';
-          }
+                let visualState: CardVisualState = 'hidden';
+                if (isMatched) {
+                  visualState = 'matched';
+                } else if (isFeedbackPhase && timedOut) {
+                  visualState = 'timeout_revealed';
+                } else if (isInMismatch) {
+                  visualState = 'mismatch';
+                } else if (isSelected) {
+                  visualState = 'selected';
+                }
 
-          const isTileDisabled =
-            isFeedbackPhase ||
-            isMatched ||
-            isSelected ||
-            isInMismatch ||
-            mismatchPair !== null;
+                const isTileDisabled =
+                  isFeedbackPhase ||
+                  isMatched ||
+                  isSelected ||
+                  isInMismatch ||
+                  mismatchPair !== null;
 
-          return (
-            <MatchCardTile
-              key={card.cardId}
-              card={card}
-              cardIndex={cardIndex}
-              roundKey={round.roundId}
-              cardWidth={cardWidth}
-              cardMinHeight={cardMinHeight}
-              visualState={visualState}
-              isHinted={!isMatched && hintPairKeyActive === card.pairKey}
-              justMatchedPairKey={justMatchedPairKey}
-              disabled={isTileDisabled}
-              onPressCard={handlePressCard}
-            />
-          );
-        })}
+                return (
+                  <MatchCardTile
+                    key={card.cardId}
+                    card={card}
+                    roundType={round.roundType}
+                    cardIndex={cardIndex}
+                    roundKey={round.roundId}
+                    cardWidth={gridGeometry.cardWidth}
+                    cardHeight={gridGeometry.cardHeight}
+                    cardTier={gridGeometry.cardTier}
+                    visualState={visualState}
+                    isHinted={!isMatched && hintPairKeyActive === card.pairKey}
+                    justMatchedPairKey={justMatchedPairKey}
+                    disabled={isTileDisabled}
+                    onPressCard={handlePressCard}
+                  />
+                );
+              })}
+            </View>
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -1130,9 +1401,14 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
 
 const styles = StyleSheet.create({
   container: {
-    gap: SPACING.md,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  topChrome: {
+    width: '100%',
   },
   topMetaRow: {
+    minHeight: TOUCH_TARGET.minSize,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1140,7 +1416,7 @@ const styles = StyleSheet.create({
   },
   headingCol: {
     flex: 1,
-    gap: SPACING.xs,
+    gap: 2,
   },
   headingTitle: {
     fontFamily: FONT_FAMILY.bold,
@@ -1161,10 +1437,11 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.semiBold,
   },
   liveBanner: {
-    minHeight: TOUCH_TARGET.minSize,
+    minHeight: LIVE_BANNER_HEIGHT,
+    height: LIVE_BANNER_HEIGHT,
     borderRadius: RADII.card,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    paddingVertical: SPACING.xs,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
@@ -1174,15 +1451,21 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.semiBold,
     lineHeight: LINE_HEIGHTS.compact,
   },
+  gridMeasureOuter: {
+    width: '100%',
+    alignItems: 'center',
+  },
   cardsGrid: {
+    flexDirection: 'column',
+    alignItems: 'center',
+  },
+  gridRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
+    justifyContent: 'center',
   },
   cardTile: {
     borderRadius: RADII.card,
     overflow: 'hidden',
-    padding: SPACING.sm,
   },
   cardInner: {
     flex: 1,
@@ -1192,15 +1475,18 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.xs,
-    paddingVertical: SPACING.sm,
   },
   hiddenBadgeCircle: {
-    width: 48,
-    height: 48,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  hiddenLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    maxWidth: '100%',
   },
   hiddenKindText: {
     fontFamily: FONT_FAMILY.semiBold,
@@ -1213,22 +1499,28 @@ const styles = StyleSheet.create({
   mediaFace: {
     flex: 1,
     justifyContent: 'space-between',
-    gap: SPACING.xs,
+    gap: 2,
   },
-  mediaPresenterWrap: {
-    flex: 1,
+  mediaViewport: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    alignSelf: 'center',
+  },
+  mediaVirtualBox: {
+    alignItems: 'center',
     justifyContent: 'center',
   },
   labelFace: {
     flex: 1,
     justifyContent: 'space-between',
-    gap: SPACING.xs,
+    gap: 2,
   },
   labelCenterWrap: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.xs,
+    gap: 2,
     paddingHorizontal: SPACING.xs,
   },
   labelGlosa: {
@@ -1238,17 +1530,21 @@ const styles = StyleSheet.create({
   labelSecondary: {
     fontFamily: FONT_FAMILY.medium,
     textAlign: 'center',
-    lineHeight: LINE_HEIGHTS.compact,
+    lineHeight: LINE_HEIGHTS.tight,
   },
   cardFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.xs,
-    paddingTop: SPACING.xs,
   },
   cardStatusLabel: {
-    flex: 1,
     fontFamily: FONT_FAMILY.bold,
+  },
+  mediaRevealedTextCol: {
+    flex: 1,
+  },
+  mediaSecondaryRevealed: {
+    fontFamily: FONT_FAMILY.medium,
   },
 });

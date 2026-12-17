@@ -8,6 +8,7 @@ import {
   getGlosaDisplayPair,
   type GlosaDisplayPair,
   pickDistractorsSameOrAny,
+  resolveEngineRoundCount,
   resolveReadableSignLabel,
   sanitizeUniqueSigns,
   type SeededRng,
@@ -242,7 +243,10 @@ export function buildTrueFalseDeck(
     };
   }
 
-  const targetCount = Math.max(1, config.questionCount);
+  const targetCount = resolveEngineRoundCount(
+    sanitizedConfig.questionCount,
+    sanitizedConfig.filterScope,
+  );
   const shownSigns = buildSequenceWithoutConsecutiveRepeats(
     primaryPool,
     targetCount,
@@ -259,7 +263,8 @@ export function buildTrueFalseDeck(
       : VIDEO_PLAYBACK_SPEEDS.normal;
 
   let anyDifficultyFallback = false;
-  let anyPoolFallback = poolSelection.usedPoolFallback;
+  let anyPoolFallback =
+    poolSelection.usedPoolFallback || primaryPool.length < targetCount;
 
   const questions: TrueFalseQuestion[] = shownSigns.map((shownSign, index) => {
     const wantMatch = truthSchedule[index] ?? true;

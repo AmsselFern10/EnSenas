@@ -4,6 +4,8 @@ import {
   BookOpenText,
   Camera,
   CaretRight,
+  ChatCircleDots,
+  GearSix,
   MapPin,
   PuzzlePiece,
 } from 'phosphor-react-native';
@@ -29,6 +31,10 @@ function ShortcutIcon({
       return <Camera size={20} color={color} weight="duotone" />;
     case 'PuzzlePiece':
       return <PuzzlePiece size={20} color={color} weight="duotone" />;
+    case 'ChatCircleDots':
+      return <ChatCircleDots size={20} color={color} weight="duotone" />;
+    case 'GearSix':
+      return <GearSix size={20} color={color} weight="duotone" />;
     case 'BookOpenText':
       return <BookOpenText size={20} color={color} weight="duotone" />;
     case 'MapPin':
@@ -83,7 +89,7 @@ export const HomeShortcutsCard = memo(function HomeShortcutsCard({
 
               <View style={styles.textColumn}>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   style={[
                     styles.title,
                     {
@@ -95,7 +101,7 @@ export const HomeShortcutsCard = memo(function HomeShortcutsCard({
                   {item.title}
                 </Text>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   style={[
                     styles.subtitle,
                     {
@@ -145,6 +151,7 @@ const styles = StyleSheet.create({
   },
   textColumn: {
     flex: 1,
+    flexShrink: 1,
     gap: 2,
   },
   title: {

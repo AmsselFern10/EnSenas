@@ -5,6 +5,7 @@ import {
   createSeededRng,
   getGlosaDisplayPair,
   type GlosaDisplayPair,
+  resolveEngineRoundCount,
   resolveReadableSignLabel,
   sanitizeUniqueSigns,
   type SeededRng,
@@ -15,6 +16,12 @@ import {
 export type PairLabelTexts = GlosaDisplayPair;
 
 export type MatchCardVariant = 'media' | 'label';
+
+export type MatchRoundType = 'media-label' | 'media-media';
+
+export interface MatchPairsBuildOptions {
+  hardPairCount?: 4 | 5;
+}
 
 export interface MatchCard {
   cardId: string;
@@ -33,7 +40,8 @@ export interface MatchPairEntry {
 export interface MatchPairsRound {
   roundId: string;
   roundIndex: number;
-  pairCount: 1 | 2 | 3;
+  roundType: MatchRoundType;
+  pairCount: 1 | 2 | 3 | 4 | 5;
   pairs: MatchPairEntry[];
   cards: MatchCard[];
   usedDifficultyFallback: boolean;
@@ -120,7 +128,7 @@ function buildSignature(signs: readonly Sena[]): string {
 
 function pickBoardSigns(
   orderedPool: readonly Sena[],
-  pairCount: 1 | 2 | 3,
+  pairCount: 1 | 2 | 3 | 4 | 5,
   difficulty: EngineBuildConfig['difficulty'],
   rng: SeededRng,
 ): { signs: Sena[]; usedDifficultyFallback: boolean } {
@@ -234,13 +242,15 @@ function pickBoardSigns(
 
 /**
  * Construye los tableros de EMPAREJA_SENA (Encuentra el par):
- * - FACIL: 2 pares (4 cartas) priorizando distinta categoría.
- * - MEDIO: 3 pares (6 cartas, estándar MVP).
- * - DIFICIL: 3 pares (6 cartas) priorizando misma configuracion_mano o tipo === 'DINAMICA'.
- * - Nunca excede 3 pares por tablero ni repite la misma seña dentro del mismo tablero.
+ * - Rondas estrictas: exactamente 5 o 10 tableros según `config.questionCount`.
+ * - FACIL: 3 pares (6 cartas), siempre 'media-label' (Seña ↔ Palabra).
+ * - MEDIO: 3 pares (6 cartas), intercalado 'media-label' / 'media-media'.
+ * - DIFICIL: 4 pares (8 cartas por defecto; opcional 5 con `hardPairCount: 5`), intercalado 'media-label' / 'media-media'.
+ * - Si faltan señas en el pool, degrada limpiamente (`usedPoolFallback: true`) sin duplicar señas.
  */
 export function buildMatchPairsDeck(
   config: EngineBuildConfig,
+  options?: MatchPairsBuildOptions,
 ): EngineBuildResult<MatchPairsRound> {
   const rng = createSeededRng(config.seed);
   const cleanSigns = sanitizeUniqueSigns(config.signs);
@@ -265,14 +275,19 @@ export function buildMatchPairsDeck(
     };
   }
 
-  const desiredPairCount: 2 | 3 = config.difficulty === 'FACIL' ? 2 : 3;
+  const hardPairCount: 4 | 5 = options?.hardPairCount === 5 ? 5 : 4;
+  const desiredPairCount: 3 | 4 | 5 =
+    config.difficulty === 'DIFICIL' ? hardPairCount : 3;
   const effectivePairCount = Math.min(
     desiredPairCount,
     Math.max(1, distinctPrimary.length),
-  ) as 1 | 2 | 3;
+  ) as 1 | 2 | 3 | 4 | 5;
 
   const lackedEnoughSigns = distinctPrimary.length < desiredPairCount;
-  const totalRounds = Math.max(1, config.questionCount);
+  const totalRounds = resolveEngineRoundCount(
+    sanitizedConfig.questionCount,
+    sanitizedConfig.filterScope,
+  );
   const usageCount = new Map<string, number>();
 
   let anyDifficultyFallback = false;
@@ -280,7 +295,14 @@ export function buildMatchPairsDeck(
   const rounds: MatchPairsRound[] = [];
 
   for (let roundIndex = 0; roundIndex < totalRounds; roundIndex += 1) {
-    let ordered = orderByLeastUsed(distinctPrimary, usageCount, rng);
+    const roundType: MatchRoundType =
+      config.difficulty === 'FACIL'
+        ? 'media-label'
+        : roundIndex % 2 === 0
+          ? 'media-label'
+          : 'media-media';
+
+    const ordered = orderByLeastUsed(distinctPrimary, usageCount, rng);
     let selection = pickBoardSigns(
       ordered,
       effectivePairCount,
@@ -332,28 +354,46 @@ export function buildMatchPairsDeck(
 
     const rawCards: MatchCard[] = [];
     for (const entry of pairs) {
-      rawCards.push({
-        cardId: `${roundId}:${entry.pairKey}:media`,
-        pairKey: entry.pairKey,
-        variant: 'media',
-        sign: entry.sign,
-        labelTexts: entry.labelTexts,
-      });
-      rawCards.push({
-        cardId: `${roundId}:${entry.pairKey}:label`,
-        pairKey: entry.pairKey,
-        variant: 'label',
-        sign: entry.sign,
-        labelTexts: entry.labelTexts,
-      });
+      if (roundType === 'media-media') {
+        rawCards.push({
+          cardId: `${roundId}-${entry.pairKey}-a`,
+          pairKey: entry.pairKey,
+          variant: 'media',
+          sign: entry.sign,
+          labelTexts: entry.labelTexts,
+        });
+        rawCards.push({
+          cardId: `${roundId}-${entry.pairKey}-b`,
+          pairKey: entry.pairKey,
+          variant: 'media',
+          sign: entry.sign,
+          labelTexts: entry.labelTexts,
+        });
+      } else {
+        rawCards.push({
+          cardId: `${roundId}:${entry.pairKey}:media`,
+          pairKey: entry.pairKey,
+          variant: 'media',
+          sign: entry.sign,
+          labelTexts: entry.labelTexts,
+        });
+        rawCards.push({
+          cardId: `${roundId}:${entry.pairKey}:label`,
+          pairKey: entry.pairKey,
+          variant: 'label',
+          sign: entry.sign,
+          labelTexts: entry.labelTexts,
+        });
+      }
     }
 
     const cards = shuffleItems(rawCards, rng);
-    const pairCount = Math.min(3, Math.max(1, pairs.length)) as 1 | 2 | 3;
+    const pairCount = Math.min(5, Math.max(1, pairs.length)) as 1 | 2 | 3 | 4 | 5;
 
     rounds.push({
       roundId,
       roundIndex,
+      roundType,
       pairCount,
       pairs,
       cards,
@@ -389,11 +429,13 @@ function isValidMatchCard(card: MatchCard | null | undefined): card is MatchCard
 
 /**
  * Evalúa la selección de dos cartas en Encuentra el par sin penalizar ni
- * lanzar excepciones ante toques en la misma carta, mismo tipo o datos inválidos.
+ * lanzar excepciones ante toques en la misma carta, mismo tipo (en `'media-label'`)
+ * o datos inválidos. En `'media-media'` evalúa directamente si coinciden.
  */
 export function evaluatePairSelection(
   cardA: MatchCard | null | undefined,
   cardB: MatchCard | null | undefined,
+  roundType: MatchRoundType = 'media-label',
 ): PairSelectionEvaluation {
   if (!isValidMatchCard(cardA) || !isValidMatchCard(cardB)) {
     return 'invalid';
@@ -401,7 +443,7 @@ export function evaluatePairSelection(
   if (cardA.cardId === cardB.cardId) {
     return 'same_card';
   }
-  if (cardA.variant === cardB.variant) {
+  if (roundType === 'media-label' && cardA.variant === cardB.variant) {
     return 'same_variant';
   }
   if (cardA.pairKey === cardB.pairKey) {

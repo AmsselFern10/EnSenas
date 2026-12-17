@@ -3,10 +3,12 @@ import {
   DEFAULT_GAME_DIFFICULTY,
   DEFAULT_QUESTION_COUNT,
   DIFFICULTY_OPTIONS,
+  FILTERED_QUESTION_COUNT_OPTIONS,
   type GameDifficulty,
   MINIGAME_DEFINITIONS,
   type MinigameDefinition,
   type PracticeActivityMode,
+  QUESTION_COUNT_OPTIONS,
   type QuestionCount,
   type TimerSeconds,
 } from '../constants/practiceModes';
@@ -99,8 +101,9 @@ export function getDifficultyOption(difficulty: GameDifficulty) {
 
 /**
  * Calcula el mínimo de señas requerido según el modo y la dificultad local:
- * - MEDIO / DIFICIL: estándar MVP (4 / 4 / 2 / 3 / 4 / 1).
- * - FACIL: 3 en Adivina/Asociación inversa y 2 pares en Encuentra el par.
+ * - ADIVINA_SENA / ASOCIACION_INVERSA: 3 en FACIL, 4 en MEDIO / DIFICIL.
+ * - EMPAREJA_SENA: 3 en FACIL / MEDIO, 4 en DIFICIL.
+ * - VERDADERO_FALSO: 2 · SELECCIONA_DIFERENTE: 4 · DACTILOLOGIA_ORDEN: 1.
  */
 export function getRequiredSignCount(
   mode: PracticeActivityMode,
@@ -111,7 +114,7 @@ export function getRequiredSignCount(
     case 'ASOCIACION_INVERSA':
       return difficulty === 'FACIL' ? 3 : 4;
     case 'EMPAREJA_SENA':
-      return difficulty === 'FACIL' ? 2 : 3;
+      return difficulty === 'DIFICIL' ? 4 : 3;
     case 'VERDADERO_FALSO':
       return 2;
     case 'SELECCIONA_DIFERENTE':
@@ -195,9 +198,23 @@ export function evaluatePreGamePool({
   };
 }
 
-export function parseQuestionCount(raw?: unknown): QuestionCount {
-  if (raw === 10 || raw === '10') return 10;
-  if (raw === 5 || raw === '5') return 5;
+export function getAllowedQuestionCounts(
+  filterScope: PreGameFilterScope,
+): readonly QuestionCount[] {
+  return filterScope === 'ALL'
+    ? QUESTION_COUNT_OPTIONS
+    : FILTERED_QUESTION_COUNT_OPTIONS;
+}
+
+export function parseQuestionCount(
+  raw?: unknown,
+  filterScope: PreGameFilterScope = 'ALL',
+): QuestionCount {
+  if (raw === 10 || raw === '10') {
+    return filterScope === 'ALL' ? 10 : DEFAULT_QUESTION_COUNT;
+  }
+  if (raw === 6 || raw === '6') return 6;
+  if (raw === 3 || raw === '3') return 3;
   return DEFAULT_QUESTION_COUNT;
 }
 
@@ -240,7 +257,7 @@ export function buildGameRouteConfig(input: BuildGameRouteInput): GameRouteConfi
     gameMode: input.gameMode,
     filterScope,
     categoryId: filterScope === 'CATEGORY' ? input.categoryId : undefined,
-    questionCount: parseQuestionCount(input.questionCount),
+    questionCount: parseQuestionCount(input.questionCount, filterScope),
     difficulty,
     withTimer: Boolean(input.withTimer),
     timerSeconds,
@@ -284,12 +301,14 @@ export function parseGameRouteParams(params: {
       ? params.categoryId.trim()
       : undefined;
   const difficulty = parseDifficulty(params.difficulty);
+  const resolvedFilterScope: PreGameFilterScope =
+    categoryId || filterScope !== 'CATEGORY' ? filterScope : 'ALL';
 
   return {
     gameMode,
-    filterScope: categoryId || filterScope !== 'CATEGORY' ? filterScope : 'ALL',
+    filterScope: resolvedFilterScope,
     categoryId,
-    questionCount: parseQuestionCount(params.questionCount),
+    questionCount: parseQuestionCount(params.questionCount, resolvedFilterScope),
     difficulty,
     withTimer: parseBooleanFlag(params.withTimer),
     timerSeconds: getTimerSecondsForDifficulty(difficulty),

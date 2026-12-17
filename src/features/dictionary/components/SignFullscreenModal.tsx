@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import {
   Image,
   Modal,
@@ -62,6 +62,10 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
 }: SignFullscreenModalProps) {
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
+  const [focusedSpeed, setFocusedSpeed] = useState<VideoPlaybackSpeed | null>(
+    null,
+  );
+  const [exitFocused, setExitFocused] = useState(false);
 
   const isVideoTab = activeTab?.kind === 'video' || activeTab?.kind === 'avatar';
   const isImageTab = activeTab?.kind === 'image';
@@ -208,11 +212,16 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
               <View style={styles.speedRow}>
                 {SPEED_OPTIONS.map((opt) => {
                   const active = playbackSpeed === opt.value;
+                  const focused = focusedSpeed === opt.value;
                   return (
                     <Pressable
                       key={opt.label}
                       accessibilityRole="radio"
                       accessibilityState={{ checked: active }}
+                      onFocus={() => setFocusedSpeed(opt.value)}
+                      onBlur={() =>
+                        setFocusedSpeed((prev) => (prev === opt.value ? null : prev))
+                      }
                       onPress={() => {
                         if (!active) {
                           triggerSelectionHaptic();
@@ -225,8 +234,12 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
                           backgroundColor: active
                             ? colors.invertedButtonBg
                             : colors.headerGlassBg,
-                          borderColor: colors.headerGlassBorder,
-                          borderWidth,
+                          borderColor: focused
+                            ? colors.primary
+                            : colors.headerGlassBorder,
+                          borderWidth: focused
+                            ? Math.max(borderWidth, 2)
+                            : borderWidth,
                           opacity: pressed ? 0.78 : 1,
                         },
                       ]}
@@ -253,13 +266,19 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Cerrar pantalla completa"
+              onFocus={() => setExitFocused(true)}
+              onBlur={() => setExitFocused(false)}
               onPress={onClose}
               style={({ pressed }) => [
                 styles.exitFullButton,
                 {
                   backgroundColor: colors.headerGlassBg,
-                  borderColor: colors.headerGlassBorder,
-                  borderWidth,
+                  borderColor: exitFocused
+                    ? colors.primary
+                    : colors.headerGlassBorder,
+                  borderWidth: exitFocused
+                    ? Math.max(borderWidth, 2)
+                    : borderWidth,
                   opacity: pressed ? 0.78 : 1,
                 },
               ]}

@@ -14,9 +14,12 @@ export {
 } from './dailySign';
 export {
   HOME_SHORTCUTS,
+  type HomeShortcutActionKind,
   type HomeShortcutIconName,
   type HomeShortcutId,
   type HomeShortcutItem,
+  type ResolvedHomeShortcutAction,
+  resolveHomeShortcutAction,
 } from './shortcuts';
 export {
   resolveInitialRoute,

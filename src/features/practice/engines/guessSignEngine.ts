@@ -8,6 +8,7 @@ import type { EngineBuildConfig, EngineBuildResult, RoundAttemptRecord } from '.
 import {
   createSeededRng,
   pickDistractorsSameOrAny,
+  resolveEngineRoundCount,
   selectSignPool,
   shuffleItems,
 } from './utils';
@@ -195,7 +196,10 @@ export function buildGuessSignDeck(
     };
   }
 
-  const targetCount = Math.max(1, config.questionCount);
+  const targetCount = resolveEngineRoundCount(
+    sanitizedConfig.questionCount,
+    sanitizedConfig.filterScope,
+  );
   const optionCount = config.difficulty === 'FACIL' ? 3 : 4;
   const distractorCountNeeded = optionCount - 1;
   const defaultPlaybackRate: VideoPlaybackSpeed =
@@ -220,7 +224,8 @@ export function buildGuessSignDeck(
     : primaryPool;
 
   let anyDifficultyFallback = false;
-  let anyPoolFallback = poolSelection.usedPoolFallback;
+  let anyPoolFallback =
+    poolSelection.usedPoolFallback || primaryPool.length < targetCount;
 
   const questions: GuessSignQuestion[] = targets.map((target, index) => {
     const targetHandshape = normalizeSearchText(target.configuracion_mano);

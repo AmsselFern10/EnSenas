@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Flame, WifiSlash } from 'phosphor-react-native';
 import { CurvedHeader } from '@/ui/components/CurvedHeader';
 import { SegmentedControl, type SegmentedOption } from '@/ui/components/SegmentedControl';
@@ -13,6 +13,7 @@ interface PracticeHeaderProps {
   onSelectSegment: (segment: PracticeHubSegment) => void;
   streakDays: number;
   isOnline: boolean;
+  onStreakPress: () => void;
 }
 
 const HUB_SEGMENTS: readonly SegmentedOption<PracticeHubSegment>[] = [
@@ -29,6 +30,7 @@ export const PracticeHeader = memo(function PracticeHeader({
   onSelectSegment,
   streakDays,
   isOnline,
+  onStreakPress,
 }: PracticeHeaderProps) {
   const { colors, borderWidth, scaleFont } = useAppTheme();
 
@@ -55,42 +57,56 @@ export const PracticeHeader = memo(function PracticeHeader({
           Practicar
         </Text>
 
-        <View
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={
             streakDays > 0
-              ? `Racha activa: ${streakDays} días`
-              : 'Listo para practicar sin internet'
+              ? `Ver detalle de mi racha: ${streakDays} ${streakDays === 1 ? 'día' : 'días'}`
+              : 'Ver detalle de mi racha'
           }
-          style={[
-            styles.streakPill,
-            {
-              backgroundColor: colors.headerGlassBg,
-              borderColor: colors.headerGlassBorder,
-              borderWidth,
-            },
+          accessibilityHint="Abre el detalle de tu racha sin salir de esta pantalla"
+          onPress={onStreakPress}
+          style={({ pressed }) => [
+            styles.streakTouchArea,
+            { opacity: pressed ? 0.78 : 1 },
           ]}
         >
-          {streakDays > 0 ? (
-            <Flame size={15} color={colors.headerStreakIcon} weight="fill" />
-          ) : isOnline ? (
-            <View
-              style={[styles.dot, { backgroundColor: colors.headerStatusDot }]}
-            />
-          ) : (
-            <WifiSlash size={15} color={colors.headerSubtleText} weight="bold" />
-          )}
-          <Text
+          <View
             style={[
-              styles.streakText,
+              styles.streakPill,
               {
-                color: colors.onHeader,
-                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                backgroundColor: colors.headerGlassBg,
+                borderColor: colors.headerGlassBorder,
+                borderWidth,
               },
             ]}
           >
-            {statusText}
-          </Text>
-        </View>
+            {streakDays > 0 ? (
+              <Flame size={15} color={colors.headerStreakIcon} weight="fill" />
+            ) : isOnline ? (
+              <View
+                style={[styles.dot, { backgroundColor: colors.headerStatusDot }]}
+              />
+            ) : (
+              <WifiSlash
+                size={15}
+                color={colors.headerSubtleText}
+                weight="bold"
+              />
+            )}
+            <Text
+              style={[
+                styles.streakText,
+                {
+                  color: colors.onHeader,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              {statusText}
+            </Text>
+          </View>
+        </Pressable>
       </View>
 
       <SegmentedControl
@@ -114,6 +130,12 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: FONT_FAMILY.bold,
     lineHeight: LINE_HEIGHTS.hero,
+  },
+  streakTouchArea: {
+    minHeight: TOUCH_TARGET.minSize,
+    minWidth: TOUCH_TARGET.minSize,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   streakPill: {
     minHeight: 34,

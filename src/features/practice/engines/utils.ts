@@ -1,7 +1,39 @@
 import type { Sena } from '@/data/supabase/types';
 import { normalizeSearchText } from '@/utils/text';
+import type { QuestionCount } from '../constants/practiceModes';
+import type { PreGameFilterScope } from '../utils/preGameConfig';
 import type { EngineBuildConfig } from './types';
 
+/**
+ * Normaliza la cantidad de rondas para cualquier motor:
+ * - `10` únicamente cuando `filterScope === 'ALL'`; en otros filtros normaliza a `3` (o `6` si vino > 7).
+ * - Soporta `3`, `6` y `10` de forma estricta.
+ */
+export function resolveEngineRoundCount(
+  rawQuestionCount: unknown,
+  filterScope: PreGameFilterScope = 'ALL',
+): QuestionCount {
+  if (rawQuestionCount === 10 || rawQuestionCount === '10') {
+    return filterScope === 'ALL' ? 10 : 3;
+  }
+  if (rawQuestionCount === 6 || rawQuestionCount === '6') return 6;
+  if (rawQuestionCount === 3 || rawQuestionCount === '3') return 3;
+
+  const numeric = Number(rawQuestionCount);
+  if (Number.isFinite(numeric)) {
+    if (numeric >= 8) {
+      return filterScope === 'ALL' ? 10 : 6;
+    }
+    if (numeric >= 5) {
+      return 6;
+    }
+  }
+  return 3;
+}
+
+/**
+ * Normaliza cadenas para búsqueda o comparación segura en motores.
+ */
 export type SeededRng = () => number;
 
 const INVALID_LABEL_TOKENS = new Set(['null', 'undefined', 'nan']);

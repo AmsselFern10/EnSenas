@@ -89,11 +89,10 @@ export const HomeHeroHeader = memo(function HomeHeroHeader({
           accessibilityRole="button"
           accessibilityLabel={
             hasStreak
-              ? `Racha actual de ${pillLabel}`
-              : isGuest
-                ? 'Sesión de invitado, ver perfil'
-                : 'Cuenta activa, ver perfil'
+              ? `Ver detalle de mi racha: ${pillLabel}`
+              : 'Ver detalle de mi racha'
           }
+          accessibilityHint="Abre el detalle de tu racha sin salir de esta pantalla"
           onPress={onStreakPress}
           style={({ pressed }) => [
             styles.streakTouchArea,

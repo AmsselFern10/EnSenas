@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +22,8 @@ export interface CategoryDetailScreenProps {
  */
 export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) {
   const { colors } = useAppTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const maxContentWidth = windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
   const {
     activeCategory,
     filteredSigns,
@@ -91,7 +93,7 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
         ItemSeparatorComponent={() => <View style={styles.listGap} />}
         ListEmptyComponent={
           <EmptySearchState

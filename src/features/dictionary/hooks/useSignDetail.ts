@@ -173,6 +173,14 @@ export function useSignDetail(signId: string) {
     setIsPlaying((prev) => !prev);
   }, []);
 
+  const openFullscreen = useCallback(() => {
+    setIsFullscreen(true);
+  }, []);
+
+  const closeFullscreen = useCallback(() => {
+    setIsFullscreen(false);
+  }, []);
+
   return {
     hydrated,
     sena,
@@ -191,8 +199,8 @@ export function useSignDetail(signId: string) {
     isPlaying,
     togglePlayPause,
     isFullscreen,
-    openFullscreen: () => setIsFullscreen(true),
-    closeFullscreen: () => setIsFullscreen(false),
+    openFullscreen,
+    closeFullscreen,
     stokoeParameters,
   };
 }

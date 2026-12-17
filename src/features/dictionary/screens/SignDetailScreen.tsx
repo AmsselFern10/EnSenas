@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { type VideoPlayer, useVideoPlayer } from 'expo-video';
@@ -21,6 +21,7 @@ import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import { shouldShowRedundantSubtitle } from '../utils/searchSigns';
 import { SignContextTipsCard } from '../components/SignContextTipsCard';
 import { SignDemoPlayer } from '../components/SignDemoPlayer';
 import { SignFullscreenModal } from '../components/SignFullscreenModal';
@@ -60,6 +61,8 @@ function ActiveVideoPlayerHost({
  */
 export function SignDetailScreen({ signId }: SignDetailScreenProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const maxContentWidth = windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
   const [activeSignId, setActiveSignId] = useState(signId);
 
   useEffect(() => {
@@ -323,7 +326,7 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
             >
               {glosaText}
             </Text>
-            {commonName.toUpperCase() !== glosaText ? (
+            {shouldShowRedundantSubtitle(glosaText, commonName) ? (
               <Text
                 numberOfLines={1}
                 style={[
@@ -370,7 +373,7 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        <View style={styles.body}>
+        <View style={[styles.body, { maxWidth: maxContentWidth }]}>
           <SignMediaSelectorPills
             tabs={mediaTabs}
             selectedId={activeTab?.id ?? ''}
@@ -407,7 +410,7 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
           },
         ]}
       >
-        <View style={styles.footerInner}>
+        <View style={[styles.footerInner, { maxWidth: maxContentWidth }]}>
           {sena.soporta_camara ? (
             <PrimaryButton
               label="Practicar esta seña con cámara"

@@ -180,7 +180,7 @@ export interface FilterCategoriesInput {
 }
 
 /**
- * Filtra las categorías canónicas por grupo (Todas, Favoritas, Básicas, Interacción, Entorno)
+ * Filtra las categorías activas por filtro (`Todas`, `Favoritas`, `Base`, `Complementarias` o `Con cámara`)
  * y búsqueda insensible a tildes sobre nombre de categoría o cualquiera de sus señas.
  */
 export function filterCategories({

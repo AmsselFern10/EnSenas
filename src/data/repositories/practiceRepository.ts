@@ -6,10 +6,17 @@ import {
 import { supabase } from '@/data/supabase/client';
 import {
   enqueuePracticeEvent,
+  getOfflineSyncQueue,
   type OfflinePracticeEvent,
 } from '@/data/sync/syncWorker';
 import type { ResumenPerfil } from '@/data/supabase/types';
-import { computeStreakFromDates, toManaguaDateKey } from '@/utils/dates';
+import {
+  computeStreakFromDates,
+  computeStreakUpdate,
+  diffCalendarDays,
+  resolveManaguaDateKey,
+  toManaguaDateKey,
+} from '@/utils/dates';
 
 export type { OfflinePracticeEvent };
 
@@ -23,6 +30,9 @@ export interface LocalPracticeStats {
   totalSeconds: number;
   signStats: Record<string, LocalSignStat>;
   lastActiveCategoryId: string | null;
+  rachaActual: number;
+  rachaMaxima: number;
+  ultimaFechaLocal: string | null;
 }
 
 export interface CulturalQuizProgress {
@@ -38,7 +48,55 @@ const DEFAULT_PRACTICE_STATS: LocalPracticeStats = {
   totalSeconds: 0,
   signStats: {},
   lastActiveCategoryId: null,
+  rachaActual: 0,
+  rachaMaxima: 0,
+  ultimaFechaLocal: null,
 };
+
+const CALENDAR_DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidDateKey(value: unknown): value is string {
+  return typeof value === 'string' && CALENDAR_DATE_KEY_PATTERN.test(value.trim());
+}
+
+function deriveLegacyStreak(practiceDates: readonly string[]): {
+  ultimaFechaLocal: string | null;
+  rachaActual: number;
+  rachaMaxima: number;
+} {
+  const uniqueDays = Array.from(
+    new Set(practiceDates.filter(isValidDateKey).map((key) => key.trim())),
+  ).sort();
+  if (uniqueDays.length === 0) {
+    return { ultimaFechaLocal: null, rachaActual: 0, rachaMaxima: 0 };
+  }
+
+  let maxRun = 1;
+  let run = 1;
+  for (let i = 1; i < uniqueDays.length; i += 1) {
+    if (diffCalendarDays(uniqueDays[i - 1], uniqueDays[i]) === 1) {
+      run += 1;
+      if (run > maxRun) maxRun = run;
+    } else {
+      run = 1;
+    }
+  }
+
+  let endingRun = 1;
+  for (let i = uniqueDays.length - 1; i > 0; i -= 1) {
+    if (diffCalendarDays(uniqueDays[i - 1], uniqueDays[i]) === 1) {
+      endingRun += 1;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    ultimaFechaLocal: uniqueDays[uniqueDays.length - 1],
+    rachaActual: endingRun,
+    rachaMaxima: Math.max(maxRun, endingRun),
+  };
+}
 
 export const practiceRepository = {
   async getLocalStats(): Promise<LocalPracticeStats> {
@@ -46,12 +104,52 @@ export const practiceRepository = {
       STORAGE_KEYS.PRACTICE_STATS,
       DEFAULT_PRACTICE_STATS,
     );
+    const practiceDates = Array.isArray(raw.practiceDates)
+      ? raw.practiceDates.filter(
+          (date): date is string => typeof date === 'string' && date.trim().length > 0,
+        )
+      : [];
+    const storedUltimaFechaLocal = isValidDateKey(raw.ultimaFechaLocal)
+      ? raw.ultimaFechaLocal.trim()
+      : null;
+    const storedRachaActual =
+      typeof raw.rachaActual === 'number' && Number.isFinite(raw.rachaActual)
+        ? Math.max(0, Math.floor(raw.rachaActual))
+        : null;
+    const storedRachaMaxima =
+      typeof raw.rachaMaxima === 'number' && Number.isFinite(raw.rachaMaxima)
+        ? Math.max(0, Math.floor(raw.rachaMaxima))
+        : null;
+
+    const legacy =
+      storedUltimaFechaLocal === null ||
+      storedRachaActual === null ||
+      storedRachaMaxima === null
+        ? deriveLegacyStreak(practiceDates)
+        : null;
+
+    const rachaActual = storedRachaActual ?? legacy?.rachaActual ?? 0;
+    const rachaMaxima = Math.max(
+      storedRachaMaxima ?? legacy?.rachaMaxima ?? 0,
+      rachaActual,
+    );
+    const ultimaFechaLocal = storedUltimaFechaLocal ?? legacy?.ultimaFechaLocal ?? null;
+
     return {
-      practiceDates: Array.isArray(raw.practiceDates) ? raw.practiceDates : [],
-      totalSeconds: typeof raw.totalSeconds === 'number' ? raw.totalSeconds : 0,
-      signStats: raw.signStats && typeof raw.signStats === 'object' ? raw.signStats : {},
+      practiceDates,
+      totalSeconds:
+        typeof raw.totalSeconds === 'number' && Number.isFinite(raw.totalSeconds)
+          ? Math.max(0, raw.totalSeconds)
+          : 0,
+      signStats:
+        raw.signStats && typeof raw.signStats === 'object' && !Array.isArray(raw.signStats)
+          ? raw.signStats
+          : {},
       lastActiveCategoryId:
         typeof raw.lastActiveCategoryId === 'string' ? raw.lastActiveCategoryId : null,
+      rachaActual,
+      rachaMaxima,
+      ultimaFechaLocal,
     };
   },
 
@@ -68,34 +166,78 @@ export const practiceRepository = {
   },
 
   async recordCompletedSession(event: OfflinePracticeEvent): Promise<LocalPracticeStats> {
-    await enqueuePracticeEvent(event);
+    // Idempotencia por UUID de sesión: un reintento del mismo evento no vuelve a sumar métricas
+    const existingQueue = await getOfflineSyncQueue();
+    if (existingQueue.some((item) => item.id === event.id)) {
+      return this.getLocalStats();
+    }
+
+    // Fallo parcial de la cola offline no debe impedir actualizar progreso local ni lanzar
+    try {
+      await enqueuePracticeEvent(event);
+    } catch {
+      // Se continúa con estadísticas, racha y cola de repaso locales
+    }
 
     const stats = await this.getLocalStats();
-    const dateKey = toManaguaDateKey(event.ocurrio_en);
+    const dateKey = resolveManaguaDateKey(event.ocurrio_en);
     if (!stats.practiceDates.includes(dateKey)) {
       stats.practiceDates.push(dateKey);
     }
-    stats.totalSeconds += Math.max(0, event.duracion_segundos);
-    if (event.categoria_id) {
+    const rawDuration = Number(event.duracion_segundos);
+    const safeDuration =
+      Number.isFinite(rawDuration) && rawDuration >= 0 ? rawDuration : 0;
+    stats.totalSeconds += safeDuration;
+    if (typeof event.categoria_id === 'string' && event.categoria_id.trim()) {
       stats.lastActiveCategoryId = event.categoria_id;
     }
 
-    const failedQueue = new Set(await this.getFailedSignsQueue());
-    for (const attempt of event.intentos) {
-      const prev = stats.signStats[attempt.sena_id] ?? { aciertos: 0, fallos: 0 };
+    const streakUpdate = computeStreakUpdate(
+      {
+        rachaActual: stats.rachaActual,
+        rachaMaxima: stats.rachaMaxima,
+        ultimaFechaLocal: stats.ultimaFechaLocal,
+      },
+      dateKey,
+    );
+    stats.rachaActual = streakUpdate.rachaActual;
+    stats.rachaMaxima = streakUpdate.rachaMaxima;
+    stats.ultimaFechaLocal = streakUpdate.ultimaFechaLocal;
+
+    let failedQueue: string[];
+    try {
+      failedQueue = await this.getFailedSignsQueue();
+    } catch {
+      failedQueue = [];
+    }
+    const failedQueueSet = new Set(
+      failedQueue.filter((id): id is string => typeof id === 'string' && id.trim().length > 0),
+    );
+
+    const attempts = Array.isArray(event.intentos) ? event.intentos : [];
+    for (const attempt of attempts) {
+      if (!attempt || typeof attempt.sena_id !== 'string' || !attempt.sena_id.trim()) {
+        continue;
+      }
+      const senaId = attempt.sena_id.trim();
+      const prev = stats.signStats[senaId] ?? { aciertos: 0, fallos: 0 };
       if (attempt.resultado === 'ACIERTO') {
         prev.aciertos += 1;
-        failedQueue.delete(attempt.sena_id);
-      } else {
+        failedQueueSet.delete(senaId);
+      } else if (
+        attempt.resultado === 'FALLO' ||
+        attempt.resultado === 'TIMEOUT'
+      ) {
         prev.fallos += 1;
-        failedQueue.add(attempt.sena_id);
+        failedQueueSet.add(senaId);
       }
-      stats.signStats[attempt.sena_id] = prev;
+      stats.signStats[senaId] = prev;
     }
 
-    await Promise.all([
+    // Tolerancia a fallos parciales de almacenamiento: cada escritura se intenta por separado
+    await Promise.allSettled([
       writeJsonStorage(STORAGE_KEYS.PRACTICE_STATS, stats),
-      writeJsonStorage(STORAGE_KEYS.FAILED_SIGNS_QUEUE, Array.from(failedQueue)),
+      writeJsonStorage(STORAGE_KEYS.FAILED_SIGNS_QUEUE, Array.from(failedQueueSet)),
     ]);
 
     return stats;
@@ -105,7 +247,19 @@ export const practiceRepository = {
     const values = Object.values(stats.signStats);
     const senas_practicadas = values.filter((v) => v.aciertos >= 1).length;
     const senas_dominadas = values.filter((v) => v.aciertos >= 3).length;
-    const racha_actual = computeStreakFromDates(stats.practiceDates);
+    let racha_actual = 0;
+    if (Number.isFinite(stats.rachaActual) && stats.rachaActual > 0) {
+      if (stats.ultimaFechaLocal) {
+        const diff = diffCalendarDays(stats.ultimaFechaLocal, toManaguaDateKey());
+        if (diff !== null && diff >= 0 && diff <= 1) {
+          racha_actual = Math.floor(stats.rachaActual);
+        }
+      } else {
+        racha_actual = computeStreakFromDates(stats.practiceDates);
+      }
+    } else {
+      racha_actual = computeStreakFromDates(stats.practiceDates);
+    }
     return {
       senas_practicadas,
       senas_dominadas,

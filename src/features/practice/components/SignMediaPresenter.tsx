@@ -311,6 +311,8 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
   const hasReadyImage = Boolean(
     candidate && candidate.tipo_recurso === 'IMAGEN' && resolvedUri,
   );
+  const showReferentialChip =
+    (!hasReadyVideo && !hasReadyImage) || Boolean(candidate?.es_referencial);
 
   const shouldShowControlsBar =
     (showSpeedToggle || showReplayButton) && mediaMode !== 'image' && !compact;
@@ -376,14 +378,18 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
           </Animated.View>
         )}
 
-        <View style={styles.badgeOverlay} pointerEvents="none">
-          <MetaChip label="Ilustración referencial" />
-          {showTypeHint ? (
-            <MetaChip
-              label={sena.tipo === 'ESTATICA' ? 'Estática' : 'Dinámica'}
-            />
-          ) : null}
-        </View>
+        {showReferentialChip || showTypeHint ? (
+          <View style={styles.badgeOverlay} pointerEvents="none">
+            {showReferentialChip ? (
+              <MetaChip label="Ilustración referencial" />
+            ) : null}
+            {showTypeHint ? (
+              <MetaChip
+                label={sena.tipo === 'ESTATICA' ? 'Estática' : 'Dinámica'}
+              />
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       {shouldShowControlsBar ? (

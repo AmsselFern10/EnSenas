@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Camera } from 'phosphor-react-native';
@@ -19,7 +19,7 @@ interface CategoryGridCardProps {
 }
 
 /**
- * Tarjeta simétrica de la cuadrícula de 2 columnas para las 10 categorías canónicas (1.1).
+ * Tarjeta simétrica de la cuadrícula para las 11 categorías canónicas (7 base + 4 complementarias).
  * El indicador de cámara aparece únicamente en las 5 categorías habilitadas.
  */
 export const CategoryGridCard = memo(function CategoryGridCard({
@@ -30,6 +30,7 @@ export const CategoryGridCard = memo(function CategoryGridCard({
 }: CategoryGridCardProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
   const { animatedStyle, onPressIn, onPressOut } = usePressScale(false);
+  const [focused, setFocused] = useState(false);
   const tone = category.grupo === 'INTERACCION' ? 'secondary' : 'primary';
   const countLabel = `${signCount} ${signCount === 1 ? 'seña' : 'señas'}`;
 
@@ -37,6 +38,8 @@ export const CategoryGridCard = memo(function CategoryGridCard({
     <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={`${category.nombre}, ${countLabel}${supportsCamera ? ', compatible con cámara' : ''}`}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onPress={() => onPress(category.id)}
       onPressIn={() => {
         onPressIn();
@@ -47,8 +50,8 @@ export const CategoryGridCard = memo(function CategoryGridCard({
         styles.card,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth,
+          borderColor: focused ? colors.primary : colors.border,
+          borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
         },
         animatedStyle,
       ]}

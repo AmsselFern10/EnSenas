@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Camera, CaretRight, Star } from 'phosphor-react-native';
@@ -40,6 +40,7 @@ export const SignCatalogCard = memo(function SignCatalogCard({
 }: SignCatalogCardProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
   const { animatedStyle, onPressIn, onPressOut } = usePressScale(false);
+  const [focused, setFocused] = useState(false);
 
   const glosaText = sena.glosa.trim().toUpperCase();
   const commonName = sena.nombre_comun.trim();
@@ -49,6 +50,8 @@ export const SignCatalogCard = memo(function SignCatalogCard({
     <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={`Seña ${glosaText}${categoryName ? `, categoría ${categoryName}` : ''}. Toca para ver ficha detallada.`}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onPress={() => onPress(sena.id)}
       onPressIn={() => {
         onPressIn();
@@ -59,8 +62,8 @@ export const SignCatalogCard = memo(function SignCatalogCard({
         styles.card,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth,
+          borderColor: focused ? colors.primary : colors.border,
+          borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
         },
         animatedStyle,
       ]}
