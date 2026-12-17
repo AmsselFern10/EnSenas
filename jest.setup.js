@@ -29,3 +29,23 @@ jest.mock('react-native-reanimated', () => {
     withSequence: (...vals) => vals[vals.length - 1],
   };
 });
+
+jest.mock('expo-video', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    VideoView: (props) => React.createElement(View, props),
+    useVideoPlayer: (_source, setup) => {
+      const player = {
+        loop: false,
+        muted: false,
+        playbackRate: 1.0,
+        play: jest.fn(),
+        pause: jest.fn(),
+      };
+      if (typeof setup === 'function') setup(player);
+      return player;
+    },
+  };
+});

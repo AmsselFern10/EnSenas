@@ -1,16 +1,17 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.2",
   "categorias": [
-    { "id": "10000000-0000-4000-8000-000000000001", "nombre": "Alfabeto", "grupo": "BASICAS", "icono": "TextAa", "orden": 1, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000002", "nombre": "Números", "grupo": "BASICAS", "icono": "Hash", "orden": 2, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000003", "nombre": "Saludos y normas de cortesía", "grupo": "INTERACCION", "icono": "Handshake", "orden": 3, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000004", "nombre": "Estados y emociones", "grupo": "INTERACCION", "icono": "Smiley", "orden": 4, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000005", "nombre": "Colores", "grupo": "BASICAS", "icono": "Palette", "orden": 5, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000006", "nombre": "Configuración de mano", "grupo": "BASICAS", "icono": "HandPalm", "orden": 6, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000007", "nombre": "Familia", "grupo": "INTERACCION", "icono": "UsersThree", "orden": 7, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000008", "nombre": "Lugares y orientación", "grupo": "ENTORNO", "icono": "MapPin", "orden": 8, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000009", "nombre": "Transporte", "grupo": "ENTORNO", "icono": "Bus", "orden": 9, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" },
-    { "id": "10000000-0000-4000-8000-000000000010", "nombre": "Aula y clases", "grupo": "ENTORNO", "icono": "ChalkboardTeacher", "orden": 10, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-15T00:00:00Z" }
+    { "id": "10000000-0000-4000-8000-000000000006", "nombre": "Configuración de la mano", "grupo": "BASICAS", "icono": "HandPalm", "orden": 1, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000001", "nombre": "Alfabeto", "grupo": "BASICAS", "icono": "TextAa", "orden": 2, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000002", "nombre": "Números", "grupo": "BASICAS", "icono": "Hash", "orden": 3, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000003", "nombre": "Saludos y normas de cortesía", "grupo": "INTERACCION", "icono": "Handshake", "orden": 4, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000007", "nombre": "Familia y personas", "grupo": "INTERACCION", "icono": "UsersThree", "orden": 5, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000004", "nombre": "Estados de ánimo", "grupo": "INTERACCION", "icono": "Smiley", "orden": 6, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000011", "nombre": "Tiempo y días", "grupo": "BASICAS", "icono": "Clock", "orden": 7, "activo": true, "created_at": "2026-12-16T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000008", "nombre": "Lugares", "grupo": "ENTORNO", "icono": "MapPin", "orden": 8, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000005", "nombre": "Colores", "grupo": "BASICAS", "icono": "Palette", "orden": 9, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000009", "nombre": "Transporte", "grupo": "ENTORNO", "icono": "Bus", "orden": 10, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" },
+    { "id": "10000000-0000-4000-8000-000000000010", "nombre": "Aula", "grupo": "ENTORNO", "icono": "ChalkboardTeacher", "orden": 11, "activo": true, "created_at": "2026-12-15T00:00:00Z", "updated_at": "2026-12-16T00:00:00Z" }
   ],
   "senas": [
     {
@@ -272,9 +273,75 @@
       "activo": true,
       "created_at": "2026-12-15T00:00:00Z",
       "updated_at": "2026-12-15T00:00:00Z"
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000014",
+      "categoria_id": "10000000-0000-4000-8000-000000000011",
+      "glosa": "HOY",
+      "nombre_comun": "Hoy / Ahora",
+      "tipo": "DINAMICA",
+      "definicion": "Referencia temporal al día actual o momento presente.",
+      "contexto_uso": "Ubicar acciones, horarios de clase o actividades del día.",
+      "advertencia": null,
+      "configuracion_mano": "Ambas manos abiertas con palmas hacia arriba",
+      "punto_articulacion": "Espacio neutro frente a la cintura",
+      "orientacion_palma": "Palmas hacia arriba",
+      "movimiento_trazo": "Descenso breve y simultáneo de ambas manos",
+      "orden_en_categoria": 1,
+      "soporta_camara": false,
+      "validada_en": null,
+      "activo": true,
+      "created_at": "2026-12-16T00:00:00Z",
+      "updated_at": "2026-12-16T00:00:00Z"
     }
   ],
-  "multimedia_senas": [],
+  "multimedia_senas": [
+    {
+      "id": "70000000-0000-4000-8000-000000000001",
+      "sena_id": "20000000-0000-4000-8000-000000000001",
+      "tipo_recurso": "VIDEO",
+      "etiqueta": "Video 1",
+      "storage_path": "alfabeto/letra-a/video-1.mp4",
+      "duracion_ms": 2600,
+      "tamano_bytes": 420000,
+      "es_referencial": true,
+      "es_principal": true,
+      "orden": 1,
+      "activo": true,
+      "created_at": "2026-12-16T00:00:00Z",
+      "updated_at": "2026-12-16T00:00:00Z"
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000002",
+      "sena_id": "20000000-0000-4000-8000-000000000001",
+      "tipo_recurso": "AVATAR",
+      "etiqueta": "Avatar 1",
+      "storage_path": "alfabeto/letra-a/avatar-1.mp4",
+      "duracion_ms": 2400,
+      "tamano_bytes": 380000,
+      "es_referencial": true,
+      "es_principal": false,
+      "orden": 2,
+      "activo": true,
+      "created_at": "2026-12-16T00:00:00Z",
+      "updated_at": "2026-12-16T00:00:00Z"
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000003",
+      "sena_id": "20000000-0000-4000-8000-000000000001",
+      "tipo_recurso": "IMAGEN",
+      "etiqueta": "Imagen 1",
+      "storage_path": "alfabeto/letra-a/imagen-1.webp",
+      "duracion_ms": null,
+      "tamano_bytes": 95000,
+      "es_referencial": true,
+      "es_principal": false,
+      "orden": 3,
+      "activo": true,
+      "created_at": "2026-12-16T00:00:00Z",
+      "updated_at": "2026-12-16T00:00:00Z"
+    }
+  ],
   "tipos_actividad": [
     { "codigo": "ADIVINA_SENA", "nombre": "Adivina la seña", "requiere_camara": false, "activo": true, "orden": 1 },
     { "codigo": "ASOCIACION_INVERSA", "nombre": "Asociación inversa", "requiere_camara": false, "activo": true, "orden": 2 },

@@ -27,3 +27,11 @@ export const NAVIGATION_TIMINGS = {
   doubleBackExitMs: 2000,
   tabPressDebounceMs: 250,
 } as const;
+
+export const VIDEO_PLAYBACK_SPEEDS = {
+  normal: 1.0,
+  slow: 0.5,
+} as const;
+
+export type VideoPlaybackSpeed =
+  (typeof VIDEO_PLAYBACK_SPEEDS)[keyof typeof VIDEO_PLAYBACK_SPEEDS];

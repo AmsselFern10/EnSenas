@@ -72,11 +72,11 @@ describe('Utilidades UTC-6 (America/Managua), normalización y seedLoader', () =
     expect(normalizeSearchText('NÚMEROS')).toBe('numeros');
   });
 
-  test('ensureSeedHydrated hidrata las 10 categorías en 0 ms y se recupera si el cache está corrupto', async () => {
+  test('ensureSeedHydrated hidrata las 11 categorías (7 base + 4 complementarias) en 0 ms y se recupera si el cache está corrupto', async () => {
     await AsyncStorage.setItem(STORAGE_KEYS.DICTIONARY_CACHE, '{corrupto');
     const bundle = await ensureSeedHydrated();
-    expect(bundle.categorias).toHaveLength(10);
-    expect(bundle.senas.length).toBeGreaterThanOrEqual(13);
+    expect(bundle.categorias).toHaveLength(11);
+    expect(bundle.senas.length).toBeGreaterThanOrEqual(14);
     expect(bundle.recursos.length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -106,11 +106,14 @@ export const dictionaryRepository = {
     return merged;
   },
 
-  async resolveMediaUri(media: MultimediaSena): Promise<string | null> {
+  async resolveMediaUri(
+    media: MultimediaSena,
+    options?: { allowNetwork?: boolean },
+  ): Promise<string | null> {
     const cached = await lruVideoCache.getCachedMediaUri(media.storage_path);
     if (cached) return cached;
 
-    if (!supabase) return null;
+    if (options?.allowNetwork === false || !supabase) return null;
     const { data } = supabase.storage
       .from('senas-media')
       .getPublicUrl(media.storage_path);

@@ -65,13 +65,30 @@ function createExpoFileSystemAdapter(): LruFileSystemAdapter {
         dir.create({ intermediates: true, idempotent: true });
       }
       const target = new File(dir, sanitizeFileName(storagePath));
-      const downloaded = await File.downloadFileAsync(remoteUrl, target, {
-        idempotent: true,
-      });
-      return {
-        uri: downloaded.uri,
-        sizeBytes: downloaded.size,
-      };
+      try {
+        const downloaded = await File.downloadFileAsync(remoteUrl, target, {
+          idempotent: true,
+        });
+        if (downloaded.size <= 0) {
+          if (downloaded.exists) {
+            downloaded.delete();
+          }
+          throw new Error(`Archivo vacío descargado para ${storagePath}.`);
+        }
+        return {
+          uri: downloaded.uri,
+          sizeBytes: downloaded.size,
+        };
+      } catch (err) {
+        try {
+          if (target.exists) {
+            target.delete();
+          }
+        } catch {
+          // Ignorar error secundario al limpiar archivo parcial en Android
+        }
+        throw err;
+      }
     },
   };
 }

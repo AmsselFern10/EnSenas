@@ -7,5 +7,7 @@ export {
   PRACTICE_RULES,
   SPLASH_TIMINGS,
   TIMEZONE_IANA,
+  type VideoPlaybackSpeed,
+  VIDEO_PLAYBACK_SPEEDS,
 } from './appConstants';
 export { STORAGE_KEYS, type StorageKey } from '@/data/local/asyncStorageKeys';
