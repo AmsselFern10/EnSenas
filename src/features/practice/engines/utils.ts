@@ -1,7 +1,107 @@
 import type { Sena } from '@/data/supabase/types';
+import { normalizeSearchText } from '@/utils/text';
 import type { EngineBuildConfig } from './types';
 
 export type SeededRng = () => number;
+
+const INVALID_LABEL_TOKENS = new Set(['null', 'undefined', 'nan']);
+
+export interface GlosaDisplayPair {
+  glosaUpper: string;
+  secondaryName: string | null;
+}
+
+function cleanReadableToken(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || INVALID_LABEL_TOKENS.has(trimmed.toLowerCase())) return '';
+  return trimmed;
+}
+
+/**
+ * Principio de no redundancia (Mayer): devuelve la glosa en mayúsculas y
+ * omite `secondaryName` cuando el nombre común coincide con la glosa al
+ * normalizar mayúsculas y tildes (p. ej. "A"/"A" o "HOLA"/"Hola").
+ */
+export function getGlosaDisplayPair(sena: Sena): GlosaDisplayPair {
+  const rawGlosa = cleanReadableToken(sena.glosa);
+  const rawName = cleanReadableToken(sena.nombre_comun);
+
+  const glosaUpper = (rawGlosa || rawName || 'SEÑA LSN').toUpperCase();
+  if (!rawName) {
+    return { glosaUpper, secondaryName: null };
+  }
+
+  const sameNormalized =
+    normalizeSearchText(rawName) === normalizeSearchText(glosaUpper);
+
+  return {
+    glosaUpper,
+    secondaryName: sameNormalized ? null : rawName,
+  };
+}
+
+/**
+ * Devuelve una etiqueta legible garantizada a partir de `nombre_comun` con
+ * respaldo seguro en `glosa` (nunca `"undefined"`, `"null"` o cadena vacía).
+ */
+export function resolveReadableSignLabel(sena: Sena): string {
+  const rawCommon = cleanReadableToken(sena.nombre_comun);
+  if (rawCommon) {
+    return rawCommon;
+  }
+
+  const rawGlosa = cleanReadableToken(sena.glosa);
+  if (rawGlosa) {
+    return rawGlosa;
+  }
+
+  return 'Seña LSN';
+}
+
+export function sanitizeUniqueSigns(signs: readonly Sena[]): Sena[] {
+  const seenIds = new Set<string>();
+  const clean: Sena[] = [];
+
+  for (const sena of signs) {
+    if (!sena || !sena.activo) continue;
+    const id = typeof sena.id === 'string' ? sena.id.trim() : '';
+    const glosa = typeof sena.glosa === 'string' ? sena.glosa.trim() : '';
+    if (!id || !glosa || seenIds.has(id)) continue;
+    seenIds.add(id);
+    clean.push(sena);
+  }
+
+  return clean;
+}
+
+export function buildSequenceWithoutConsecutiveRepeats(
+  pool: readonly Sena[],
+  questionCount: number,
+  rng: SeededRng,
+): Sena[] {
+  if (pool.length === 0 || questionCount <= 0) return [];
+
+  const result: Sena[] = [];
+  let lastId: string | null = null;
+
+  while (result.length < questionCount) {
+    const batch = shuffleItems(pool, rng);
+    if (batch.length > 1 && lastId && batch[0].id === lastId) {
+      const tmp = batch[0];
+      batch[0] = batch[1];
+      batch[1] = tmp;
+    }
+
+    for (const item of batch) {
+      if (result.length >= questionCount) break;
+      result.push(item);
+      lastId = item.id;
+    }
+  }
+
+  return result;
+}
 
 function hashStringSeed(seed: string): number {
   let hash = 2166136261;
@@ -154,14 +254,14 @@ export function pickDistractorsSameOrAny(
     return { items: [], usedFallback: false };
   }
 
-  const targetGlosa = target.glosa.trim().toUpperCase();
+  const targetNormGlosa = normalizeSearchText(target.glosa);
   const seenIds = new Set<string>([target.id]);
-  const seenGlosas = new Set<string>([targetGlosa]);
+  const seenGlosas = new Set<string>([targetNormGlosa]);
 
   const candidates = pool.filter((s) => {
     if (!s.activo || seenIds.has(s.id)) return false;
-    const glosa = s.glosa.trim().toUpperCase();
-    return !seenGlosas.has(glosa);
+    const normGlosa = normalizeSearchText(s.glosa);
+    return normGlosa.length > 0 && !seenGlosas.has(normGlosa);
   });
 
   const preferred = shuffleItems(
@@ -172,10 +272,10 @@ export function pickDistractorsSameOrAny(
 
   for (const item of preferred) {
     if (chosen.length >= count) break;
-    const glosa = item.glosa.trim().toUpperCase();
-    if (!seenIds.has(item.id) && !seenGlosas.has(glosa)) {
+    const normGlosa = normalizeSearchText(item.glosa);
+    if (!seenIds.has(item.id) && !seenGlosas.has(normGlosa)) {
       seenIds.add(item.id);
-      seenGlosas.add(glosa);
+      seenGlosas.add(normGlosa);
       chosen.push(item);
     }
   }
@@ -188,10 +288,10 @@ export function pickDistractorsSameOrAny(
     );
     for (const item of rest) {
       if (chosen.length >= count) break;
-      const glosa = item.glosa.trim().toUpperCase();
-      if (!seenIds.has(item.id) && !seenGlosas.has(glosa)) {
+      const normGlosa = normalizeSearchText(item.glosa);
+      if (!seenIds.has(item.id) && !seenGlosas.has(normGlosa)) {
         seenIds.add(item.id);
-        seenGlosas.add(glosa);
+        seenGlosas.add(normGlosa);
         chosen.push(item);
         usedFallback = true;
       }

@@ -136,7 +136,7 @@ export function HomeScreen() {
           ) : hydrated ? (
             <MultichannelFeedback
               tone="info"
-              message="El catálogo local está sincronizándose. Explora las secciones rápidas mientras se cargan las señas."
+              message="Preparando tu diccionario de señas. Mientras tanto, explora los accesos rápidos."
             />
           ) : null}
 

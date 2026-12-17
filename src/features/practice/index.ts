@@ -35,6 +35,37 @@ export {
   resolveReadableSignLabel,
 } from './engines/guessSignEngine';
 export {
+  buildMatchPairsDeck,
+  evaluatePairSelection,
+  formatPairSummary,
+  getPairLabelTexts,
+  type MatchCard,
+  type MatchCardVariant,
+  type MatchPairEntry,
+  type MatchPairsRound,
+  type PairLabelTexts,
+  type PairSelectionEvaluation,
+  summarizeBoardAttempts,
+} from './engines/matchPairsEngine';
+export {
+  buildReverseAssociationDeck,
+  evaluateReverseAssociationAnswer,
+  getStimulusDisplayTexts,
+  type ReverseAssociationHintData,
+  type ReverseAssociationOption,
+  type ReverseAssociationQuestion,
+  type ReverseAssociationStimulus,
+} from './engines/reverseAssociationEngine';
+export {
+  buildTrueFalseDeck,
+  evaluateTrueFalseAnswer,
+  formatClaimSummary,
+  getClaimDisplayTexts,
+  type TrueFalseClaimDisplay,
+  type TrueFalseHintData,
+  type TrueFalseQuestion,
+} from './engines/trueFalseEngine';
+export {
   type ActiveGameState,
   type ActiveGameStatus,
   type AttemptOutcome,

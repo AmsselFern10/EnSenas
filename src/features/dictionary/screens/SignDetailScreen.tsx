@@ -167,8 +167,8 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
               ]}
             >
               {hydrated
-                ? 'Esta seña ya no está disponible o cambió en el catálogo. Vuelve al diccionario para explorar las señas activas.'
-                : 'Consultando el catálogo local sin conexión...'}
+                ? 'Esta seña ya no está disponible o cambió en el diccionario. Vuelve al inicio para explorar las señas activas.'
+                : 'Buscando seña sin conexión...'}
             </Text>
             <SecondaryButton
               label="Volver al Diccionario"

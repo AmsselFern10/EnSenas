@@ -8,53 +8,75 @@ import { RADII, SPACING } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
 import type { GameDifficulty, PracticeActivityMode } from '../constants/practiceModes';
 import type { GuessSignQuestion } from '../engines/guessSignEngine';
+import type { MatchPairsRound } from '../engines/matchPairsEngine';
+import type { ReverseAssociationQuestion } from '../engines/reverseAssociationEngine';
+import type { TrueFalseQuestion } from '../engines/trueFalseEngine';
 import type { AttemptOutcome } from '../engines/types';
 import { getMinigameDefinition } from '../utils/preGameConfig';
 import { GuessSignBoard } from './boards/GuessSignBoard';
+import {
+  type MatchBoardProgressSnapshot,
+  MatchPairsBoard,
+} from './boards/MatchPairsBoard';
+import { ReverseAssociationBoard } from './boards/ReverseAssociationBoard';
+import { TrueFalseBoard } from './boards/TrueFalseBoard';
 import { SignMediaPresenter } from './SignMediaPresenter';
 
 export interface GameBoardSlotProps {
   mode: PracticeActivityMode;
   difficulty: GameDifficulty;
   currentSign: Sena | null;
+  categoryNameById: ReadonlyMap<string, string>;
   guessQuestion: GuessSignQuestion | null;
+  reverseQuestion: ReverseAssociationQuestion | null;
+  trueFalseQuestion: TrueFalseQuestion | null;
+  matchRound: MatchPairsRound | null;
   isFeedbackPhase: boolean;
   outcome: AttemptOutcome | null;
   selectedOptionId: string | null;
+  selectedTrueFalseChoice: boolean | null;
   onSelectGuessOption: (signId: string) => void;
+  onSelectReverseOption: (signId: string) => void;
+  onSelectTrueFalseChoice: (choice: boolean) => void;
+  onMatchProgressChange: (snapshot: MatchBoardProgressSnapshot) => void;
+  onMatchBoardCompleted: (snapshot: MatchBoardProgressSnapshot) => void;
   onSimulateRoundComplete: () => void;
 }
 
-function getSubstepNumber(mode: PracticeActivityMode): string {
-  switch (mode) {
-    case 'ADIVINA_SENA':
-      return '6.2.1';
-    case 'ASOCIACION_INVERSA':
-      return '6.2.2';
-    case 'VERDADERO_FALSO':
-      return '6.2.3';
-    case 'EMPAREJA_SENA':
-      return '6.2.4';
-    case 'SELECCIONA_DIFERENTE':
-      return '6.2.5';
-    case 'DACTILOLOGIA_ORDEN':
-      return '6.2.6';
+function getDifficultyLabel(difficulty: GameDifficulty): string {
+  switch (difficulty) {
+    case 'FACIL':
+      return 'Fácil';
+    case 'MEDIO':
+      return 'Medio';
+    case 'DIFICIL':
+      return 'Difícil';
   }
 }
 
 /**
  * Despachador modular de tableros activos de Juego 2.2 sobre los 6 modos canónicos.
- * Conecta `ADIVINA_SENA` al tablero real (6.2.1) y mantiene slots seguros para 6.2.2–6.2.6.
+ * Conecta `ADIVINA_SENA` (6.2.1), `ASOCIACION_INVERSA` (6.2.2), `VERDADERO_FALSO` (6.2.3)
+ * y `EMPAREJA_SENA` (6.2.4), manteniendo slots seguros para 6.2.5–6.2.6.
  */
 export const GameBoardDispatcher = memo(function GameBoardDispatcher({
   mode,
   difficulty,
   currentSign,
+  categoryNameById,
   guessQuestion,
+  reverseQuestion,
+  trueFalseQuestion,
+  matchRound,
   isFeedbackPhase,
   outcome,
   selectedOptionId,
+  selectedTrueFalseChoice,
   onSelectGuessOption,
+  onSelectReverseOption,
+  onSelectTrueFalseChoice,
+  onMatchProgressChange,
+  onMatchBoardCompleted,
   onSimulateRoundComplete,
 }: GameBoardSlotProps) {
   const { colors, borderWidth, scaleFont } = useAppTheme();
@@ -76,19 +98,59 @@ export const GameBoardDispatcher = memo(function GameBoardDispatcher({
       );
 
     case 'ASOCIACION_INVERSA':
+      if (!reverseQuestion) {
+        return null;
+      }
+      return (
+        <ReverseAssociationBoard
+          question={reverseQuestion}
+          isFeedbackPhase={isFeedbackPhase}
+          outcome={outcome}
+          selectedSignId={selectedOptionId}
+          onSelectOption={onSelectReverseOption}
+        />
+      );
+
     case 'VERDADERO_FALSO':
+      if (!trueFalseQuestion) {
+        return null;
+      }
+      return (
+        <TrueFalseBoard
+          question={trueFalseQuestion}
+          isFeedbackPhase={isFeedbackPhase}
+          outcome={outcome}
+          selectedChoice={selectedTrueFalseChoice}
+          onSelectChoice={onSelectTrueFalseChoice}
+        />
+      );
+
     case 'EMPAREJA_SENA':
+      if (!matchRound) {
+        return null;
+      }
+      return (
+        <MatchPairsBoard
+          round={matchRound}
+          categoryNameById={categoryNameById}
+          isFeedbackPhase={isFeedbackPhase}
+          timedOut={outcome === 'TIMEOUT'}
+          onProgressChange={onMatchProgressChange}
+          onBoardCompleted={onMatchBoardCompleted}
+        />
+      );
+
     case 'SELECCIONA_DIFERENTE':
     case 'DACTILOLOGIA_ORDEN': {
-      const substep = getSubstepNumber(mode);
+      const difficultyLabel = getDifficultyLabel(difficulty);
       return (
         <View style={styles.container}>
           {currentSign ? (
             <SignMediaPresenter
               sena={currentSign}
-              mediaMode={mode === 'EMPAREJA_SENA' ? 'image' : 'auto'}
+              mediaMode="auto"
               hideTextLabels
-              showSpeedToggle={mode === 'VERDADERO_FALSO'}
+              showSpeedToggle={false}
             />
           ) : null}
 
@@ -112,7 +174,7 @@ export const GameBoardDispatcher = memo(function GameBoardDispatcher({
                 },
               ]}
             >
-              {`Tablero ${definition.title} listo para conectar en subpaso ${substep}`}
+              {`Actividad «${definition.title}» en preparación`}
             </Text>
             <Text
               style={[
@@ -123,17 +185,17 @@ export const GameBoardDispatcher = memo(function GameBoardDispatcher({
                 },
               ]}
             >
-              {`Modo ${mode} · Dificultad ${difficulty}. El shell compartido, temporizador pausable y puente anti-spoiler ya están activos.`}
+              {`Nivel ${difficultyLabel}. Esta modalidad estará disponible muy pronto para completar tus rondas de práctica.`}
             </Text>
           </View>
 
           <MultichannelFeedback
             tone="info"
-            message={`Subpaso pendiente ${substep}: tablero específico por conectar.`}
+            message="Mientras tanto, ya puedes jugar «Adivina la seña», «Asociación inversa», «Verdadero o falso» y «Encuentra el par» desde Practicar."
           />
 
           <PrimaryButton
-            label="Simular cierre de ronda"
+            label="Ver resumen de prueba"
             onPress={onSimulateRoundComplete}
           />
         </View>

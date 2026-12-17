@@ -34,7 +34,7 @@ export interface CameraRouteParams {
 export const CAMERA_ENABLED_CATEGORY_NAMES = [
   'Alfabeto',
   'Números',
+  'Familia y personas',
+  'Estados de ánimo',
   'Saludos y normas de cortesía',
-  'Estados y emociones',
-  'Colores',
 ] as const;

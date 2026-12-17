@@ -37,7 +37,7 @@ export const PracticeHeader = memo(function PracticeHeader({
       ? `${streakDays} ${streakDays === 1 ? 'día' : 'días'}`
       : isOnline
         ? 'Sin racha hoy'
-        : 'Sin red listo';
+        : 'Sin conexión listo';
 
   return (
     <CurvedHeader radius="root">
@@ -58,8 +58,8 @@ export const PracticeHeader = memo(function PracticeHeader({
         <View
           accessibilityLabel={
             streakDays > 0
-              ? `Racha activa: ${streakDays} días en hora de Nicaragua`
-              : 'Listo para practicar sin conexión'
+              ? `Racha activa: ${streakDays} días`
+              : 'Listo para practicar sin internet'
           }
           style={[
             styles.streakPill,

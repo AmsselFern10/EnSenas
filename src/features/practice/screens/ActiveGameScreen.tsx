@@ -16,13 +16,31 @@ import {
   buildGuessSignDeck,
   evaluateGuessSignAnswer,
 } from '../engines/guessSignEngine';
-import type { ActiveGameState } from '../engines/types';
+import {
+  buildMatchPairsDeck,
+  summarizeBoardAttempts,
+} from '../engines/matchPairsEngine';
+import {
+  buildReverseAssociationDeck,
+  evaluateReverseAssociationAnswer,
+} from '../engines/reverseAssociationEngine';
+import {
+  buildTrueFalseDeck,
+  evaluateTrueFalseAnswer,
+  formatClaimSummary,
+} from '../engines/trueFalseEngine';
+import type {
+  ActiveGameState,
+  AttemptOutcome,
+  RoundAttemptRecord,
+} from '../engines/types';
 import { selectSignPool } from '../engines/utils';
 import { useGameTimer } from '../hooks/useGameTimer';
 import {
   getMinigameDefinition,
   parseGameRouteParams,
 } from '../utils/preGameConfig';
+import type { MatchBoardProgressSnapshot } from '../components/boards/MatchPairsBoard';
 import { ConstructiveFeedbackFooter } from '../components/ConstructiveFeedbackFooter';
 import { GameBoardDispatcher } from '../components/GameBoardDispatcher';
 import { GameHeaderBar } from '../components/GameHeaderBar';
@@ -48,9 +66,15 @@ export interface ActiveGameScreenProps {
 export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
   const { colors, borderWidth, scaleFont } = useAppTheme();
   const senas = useDictionaryStore((s) => s.senas);
+  const categorias = useDictionaryStore((s) => s.categorias);
   const favorites = useDictionaryStore((s) => s.favorites);
   const hydrated = useDictionaryStore((s) => s.hydrated);
   const hydrateCatalog = useDictionaryStore((s) => s.hydrateCatalog);
+
+  const categoryNameById = useMemo(
+    () => new Map(categorias.map((c) => [c.id, c.nombre])),
+    [categorias],
+  );
 
   useEffect(() => {
     if (!hydrated) {
@@ -127,8 +151,105 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     senas,
   ]);
 
+  const reverseDeck = useMemo(() => {
+    if (config.gameMode !== 'ASOCIACION_INVERSA') {
+      return null;
+    }
+    return buildReverseAssociationDeck({
+      mode: config.gameMode,
+      signs: senas,
+      allSigns: senas,
+      favoriteIds: favorites,
+      filterScope: config.filterScope,
+      categoryId: config.categoryId,
+      questionCount: config.questionCount,
+      difficulty: config.difficulty,
+      fillWithAll: config.fillWithAll,
+      withTimer: config.withTimer,
+      timerSeconds: config.timerSeconds,
+      seed: deckSeedNonce > 0 ? deckSeedNonce : undefined,
+    });
+  }, [
+    config.categoryId,
+    config.difficulty,
+    config.fillWithAll,
+    config.filterScope,
+    config.gameMode,
+    config.questionCount,
+    config.timerSeconds,
+    config.withTimer,
+    deckSeedNonce,
+    favorites,
+    senas,
+  ]);
+
+  const trueFalseDeck = useMemo(() => {
+    if (config.gameMode !== 'VERDADERO_FALSO') {
+      return null;
+    }
+    return buildTrueFalseDeck({
+      mode: config.gameMode,
+      signs: senas,
+      allSigns: senas,
+      favoriteIds: favorites,
+      filterScope: config.filterScope,
+      categoryId: config.categoryId,
+      questionCount: config.questionCount,
+      difficulty: config.difficulty,
+      fillWithAll: config.fillWithAll,
+      withTimer: config.withTimer,
+      timerSeconds: config.timerSeconds,
+      seed: deckSeedNonce > 0 ? deckSeedNonce : undefined,
+    });
+  }, [
+    config.categoryId,
+    config.difficulty,
+    config.fillWithAll,
+    config.filterScope,
+    config.gameMode,
+    config.questionCount,
+    config.timerSeconds,
+    config.withTimer,
+    deckSeedNonce,
+    favorites,
+    senas,
+  ]);
+
+  const matchDeck = useMemo(() => {
+    if (config.gameMode !== 'EMPAREJA_SENA') {
+      return null;
+    }
+    return buildMatchPairsDeck({
+      mode: config.gameMode,
+      signs: senas,
+      allSigns: senas,
+      favoriteIds: favorites,
+      filterScope: config.filterScope,
+      categoryId: config.categoryId,
+      questionCount: config.questionCount,
+      difficulty: config.difficulty,
+      fillWithAll: config.fillWithAll,
+      withTimer: config.withTimer,
+      timerSeconds: config.timerSeconds,
+      seed: deckSeedNonce > 0 ? deckSeedNonce : undefined,
+    });
+  }, [
+    config.categoryId,
+    config.difficulty,
+    config.fillWithAll,
+    config.filterScope,
+    config.gameMode,
+    config.questionCount,
+    config.timerSeconds,
+    config.withTimer,
+    deckSeedNonce,
+    favorites,
+    senas,
+  ]);
+
+  const activeDeck = guessDeck ?? reverseDeck ?? trueFalseDeck ?? matchDeck;
   const activeTotalRounds =
-    guessDeck !== null ? guessDeck.questions.length : config.questionCount;
+    activeDeck !== null ? activeDeck.questions.length : config.questionCount;
 
   const [gameState, setGameState] = useState<ActiveGameState>(() => ({
     status: 'playing',
@@ -136,14 +257,25 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     totalRounds: activeTotalRounds,
     correctCount: 0,
     attempts: [],
-    usedDifficultyFallback: Boolean(guessDeck?.usedDifficultyFallback),
+    usedDifficultyFallback: Boolean(activeDeck?.usedDifficultyFallback),
   }));
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [selectedTrueFalseChoice, setSelectedTrueFalseChoice] =
+    useState<boolean | null>(null);
+  const [lastBoardOutcome, setLastBoardOutcome] = useState<AttemptOutcome | null>(
+    null,
+  );
+  const [lastBoardPairCount, setLastBoardPairCount] = useState(0);
+  const [lastBoardCleanCount, setLastBoardCleanCount] = useState(0);
   const [exitConfirmVisible, setExitConfirmVisible] = useState(false);
 
   // Candado síncrono anti-carrera entre toque del usuario y TIMEOUT en segundo 0
   const roundResolvedRef = useRef(false);
   const roundStartedAtRef = useRef<number>(Date.now());
+  const matchProgressRef = useRef<MatchBoardProgressSnapshot>({
+    matchedPairKeys: [],
+    mismatchedPairKeys: [],
+  });
 
   useEffect(() => {
     roundResolvedRef.current = gameState.status !== 'playing';
@@ -154,9 +286,9 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
 
   useEffect(() => {
     if (!hydrated) return;
-    if (guessDeck !== null) {
+    if (activeDeck !== null) {
       setGameState((prev) => {
-        if (guessDeck.questions.length === 0) {
+        if (activeDeck.questions.length === 0) {
           return {
             ...prev,
             status: 'empty',
@@ -165,8 +297,8 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
         }
         return {
           ...prev,
-          totalRounds: guessDeck.questions.length,
-          usedDifficultyFallback: guessDeck.usedDifficultyFallback,
+          totalRounds: activeDeck.questions.length,
+          usedDifficultyFallback: activeDeck.usedDifficultyFallback,
         };
       });
       return;
@@ -179,7 +311,7 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
         totalRounds: 0,
       }));
     }
-  }, [guessDeck, hydrated, poolResult.pool.length]);
+  }, [activeDeck, hydrated, poolResult.pool.length]);
 
   const handleReturnToHub = useCallback(() => {
     if (router.canGoBack()) {
@@ -202,30 +334,23 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
 
   const currentGuessQuestion =
     guessDeck?.questions[gameState.currentIndex] ?? null;
+  const currentReverseQuestion =
+    reverseDeck?.questions[gameState.currentIndex] ?? null;
+  const currentTrueFalseQuestion =
+    trueFalseDeck?.questions[gameState.currentIndex] ?? null;
+  const currentMatchRound =
+    matchDeck?.questions[gameState.currentIndex] ?? null;
 
   const currentSign =
     currentGuessQuestion?.targetSign ??
+    currentReverseQuestion?.targetSign ??
+    currentTrueFalseQuestion?.shownSign ??
+    currentMatchRound?.pairs[0]?.sign ??
     poolResult.pool[gameState.currentIndex % Math.max(1, poolResult.pool.length)] ??
     null;
 
-  const handleGuessAnswer = useCallback(
-    (selectedId: string | null, elapsedMsOverride?: number) => {
-      if (!currentGuessQuestion || roundResolvedRef.current) {
-        return;
-      }
-      roundResolvedRef.current = true;
-
-      const elapsedMs =
-        typeof elapsedMsOverride === 'number'
-          ? elapsedMsOverride
-          : Math.max(0, Date.now() - roundStartedAtRef.current);
-
-      const record = evaluateGuessSignAnswer(
-        currentGuessQuestion,
-        selectedId,
-        elapsedMs,
-      );
-
+  const commitAttemptRecord = useCallback(
+    (selectedId: string | null, record: RoundAttemptRecord) => {
       setSelectedOptionId(selectedId);
       setGameState((prev) => {
         if (prev.status !== 'playing') return prev;
@@ -240,7 +365,119 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
         };
       });
     },
-    [currentGuessQuestion],
+    [],
+  );
+
+  const handleGuessAnswer = useCallback(
+    (selectedId: string | null, elapsedMsOverride?: number) => {
+      if (!currentGuessQuestion || roundResolvedRef.current) {
+        return;
+      }
+      roundResolvedRef.current = true;
+      const elapsedMs =
+        typeof elapsedMsOverride === 'number'
+          ? elapsedMsOverride
+          : Math.max(0, Date.now() - roundStartedAtRef.current);
+      commitAttemptRecord(
+        selectedId,
+        evaluateGuessSignAnswer(currentGuessQuestion, selectedId, elapsedMs),
+      );
+    },
+    [commitAttemptRecord, currentGuessQuestion],
+  );
+
+  const handleReverseAnswer = useCallback(
+    (selectedId: string | null, elapsedMsOverride?: number) => {
+      if (!currentReverseQuestion || roundResolvedRef.current) {
+        return;
+      }
+      roundResolvedRef.current = true;
+      const elapsedMs =
+        typeof elapsedMsOverride === 'number'
+          ? elapsedMsOverride
+          : Math.max(0, Date.now() - roundStartedAtRef.current);
+      commitAttemptRecord(
+        selectedId,
+        evaluateReverseAssociationAnswer(
+          currentReverseQuestion,
+          selectedId,
+          elapsedMs,
+        ),
+      );
+    },
+    [commitAttemptRecord, currentReverseQuestion],
+  );
+
+  const handleTrueFalseAnswer = useCallback(
+    (choice: boolean | null, elapsedMsOverride?: number) => {
+      if (!currentTrueFalseQuestion || roundResolvedRef.current) {
+        return;
+      }
+      roundResolvedRef.current = true;
+      const elapsedMs =
+        typeof elapsedMsOverride === 'number'
+          ? elapsedMsOverride
+          : Math.max(0, Date.now() - roundStartedAtRef.current);
+      setSelectedTrueFalseChoice(choice);
+      commitAttemptRecord(
+        choice === null ? null : choice ? 'TRUE' : 'FALSE',
+        evaluateTrueFalseAnswer(currentTrueFalseQuestion, choice, elapsedMs),
+      );
+    },
+    [commitAttemptRecord, currentTrueFalseQuestion],
+  );
+
+  const handleMatchProgressChange = useCallback(
+    (snapshot: MatchBoardProgressSnapshot) => {
+      matchProgressRef.current = snapshot;
+    },
+    [],
+  );
+
+  const finalizeMatchBoard = useCallback(
+    (
+      snapshot: MatchBoardProgressSnapshot,
+      timedOut: boolean,
+      elapsedMsOverride?: number,
+    ) => {
+      if (!currentMatchRound || roundResolvedRef.current) {
+        return;
+      }
+      roundResolvedRef.current = true;
+      const elapsedMs =
+        typeof elapsedMsOverride === 'number'
+          ? elapsedMsOverride
+          : Math.max(0, Date.now() - roundStartedAtRef.current);
+
+      const records = summarizeBoardAttempts(
+        currentMatchRound,
+        snapshot.matchedPairKeys,
+        snapshot.mismatchedPairKeys,
+        timedOut,
+        elapsedMs,
+      );
+
+      const cleanWins = records.filter((r) => r.resultado === 'ACIERTO').length;
+      const boardOutcome: AttemptOutcome = timedOut
+        ? 'TIMEOUT'
+        : cleanWins === records.length
+          ? 'ACIERTO'
+          : 'FALLO';
+
+      setLastBoardOutcome(boardOutcome);
+      setLastBoardPairCount(records.length);
+      setLastBoardCleanCount(cleanWins);
+      setGameState((prev) => {
+        if (prev.status !== 'playing') return prev;
+        return {
+          ...prev,
+          status: 'feedback',
+          correctCount: prev.correctCount + cleanWins,
+          attempts: [...prev.attempts, ...records],
+        };
+      });
+    },
+    [currentMatchRound],
   );
 
   const handleTimeout = useCallback(() => {
@@ -249,6 +486,22 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     }
     if (config.gameMode === 'ADIVINA_SENA' && currentGuessQuestion) {
       handleGuessAnswer(null, config.timerSeconds * 1000);
+      return;
+    }
+    if (config.gameMode === 'ASOCIACION_INVERSA' && currentReverseQuestion) {
+      handleReverseAnswer(null, config.timerSeconds * 1000);
+      return;
+    }
+    if (config.gameMode === 'VERDADERO_FALSO' && currentTrueFalseQuestion) {
+      handleTrueFalseAnswer(null, config.timerSeconds * 1000);
+      return;
+    }
+    if (config.gameMode === 'EMPAREJA_SENA' && currentMatchRound) {
+      finalizeMatchBoard(
+        matchProgressRef.current,
+        true,
+        config.timerSeconds * 1000,
+      );
       return;
     }
     if (!currentSign) return;
@@ -271,7 +524,19 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
         ],
       };
     });
-  }, [config.gameMode, config.timerSeconds, currentGuessQuestion, currentSign, handleGuessAnswer]);
+  }, [
+    config.gameMode,
+    config.timerSeconds,
+    currentGuessQuestion,
+    currentMatchRound,
+    currentReverseQuestion,
+    currentSign,
+    currentTrueFalseQuestion,
+    finalizeMatchBoard,
+    handleGuessAnswer,
+    handleReverseAnswer,
+    handleTrueFalseAnswer,
+  ]);
 
   const timer = useGameTimer({
     enabled: config.withTimer && gameState.status === 'playing',
@@ -288,8 +553,38 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     [config.withTimer, handleGuessAnswer, timer.elapsedMs],
   );
 
+  const handleSelectReverseOption = useCallback(
+    (signId: string) => {
+      handleReverseAnswer(signId, config.withTimer ? timer.elapsedMs : undefined);
+    },
+    [config.withTimer, handleReverseAnswer, timer.elapsedMs],
+  );
+
+  const handleSelectTrueFalseChoice = useCallback(
+    (choice: boolean) => {
+      handleTrueFalseAnswer(choice, config.withTimer ? timer.elapsedMs : undefined);
+    },
+    [config.withTimer, handleTrueFalseAnswer, timer.elapsedMs],
+  );
+
+  const handleMatchBoardCompleted = useCallback(
+    (snapshot: MatchBoardProgressSnapshot) => {
+      finalizeMatchBoard(
+        snapshot,
+        false,
+        config.withTimer ? timer.elapsedMs : undefined,
+      );
+    },
+    [config.withTimer, finalizeMatchBoard, timer.elapsedMs],
+  );
+
   const handleContinueAfterFeedback = useCallback(() => {
     setSelectedOptionId(null);
+    setSelectedTrueFalseChoice(null);
+    setLastBoardOutcome(null);
+    setLastBoardPairCount(0);
+    setLastBoardCleanCount(0);
+    matchProgressRef.current = { matchedPairKeys: [], mismatchedPairKeys: [] };
     setGameState((prev) => {
       const nextIndex = prev.currentIndex + 1;
       if (nextIndex >= prev.totalRounds) {
@@ -319,6 +614,11 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
   const handleRestartRound = useCallback(() => {
     setExitConfirmVisible(false);
     setSelectedOptionId(null);
+    setSelectedTrueFalseChoice(null);
+    setLastBoardOutcome(null);
+    setLastBoardPairCount(0);
+    setLastBoardCleanCount(0);
+    matchProgressRef.current = { matchedPairKeys: [], mismatchedPairKeys: [] };
     roundResolvedRef.current = false;
     roundStartedAtRef.current = Date.now();
     setDeckSeedNonce((prev) => prev + 1);
@@ -328,10 +628,10 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
       totalRounds: activeTotalRounds,
       correctCount: 0,
       attempts: [],
-      usedDifficultyFallback: Boolean(guessDeck?.usedDifficultyFallback),
+      usedDifficultyFallback: Boolean(activeDeck?.usedDifficultyFallback),
     });
     timer.resetTimer();
-  }, [activeTotalRounds, guessDeck?.usedDifficultyFallback, timer]);
+  }, [activeDeck?.usedDifficultyFallback, activeTotalRounds, timer]);
 
   if (gameState.status === 'empty') {
     return (
@@ -344,7 +644,7 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
           <MultichannelFeedback
             tone="warning"
             title="Sin señas disponibles"
-            message="No encontramos señas activas para este filtro en el catálogo local."
+            message="No encontramos señas disponibles para esta selección. Prueba eligiendo todas las categorías."
           />
           <PrimaryButton label="Volver a Practicar" onPress={handleReturnToHub} />
         </View>
@@ -353,9 +653,13 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
   }
 
   if (gameState.status === 'completed') {
+    const accuracyDenominator =
+      config.gameMode === 'EMPAREJA_SENA'
+        ? Math.max(1, gameState.attempts.length)
+        : Math.max(1, gameState.totalRounds);
     const accuracy =
       gameState.totalRounds > 0
-        ? Math.round((gameState.correctCount / gameState.totalRounds) * 100)
+        ? Math.round((gameState.correctCount / accuracyDenominator) * 100)
         : 0;
 
     return (
@@ -413,9 +717,13 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
                 },
               ]}
             >
-              {config.gameMode === 'ADIVINA_SENA'
-                ? `${gameState.correctCount} de ${gameState.totalRounds} aciertos (${accuracy} %)`
-                : 'Flujo de cierre verificado'}
+              {config.gameMode === 'EMPAREJA_SENA'
+                ? `${gameState.correctCount} de ${accuracyDenominator} pares sin error (${accuracy} %)`
+                : config.gameMode === 'ADIVINA_SENA' ||
+                    config.gameMode === 'ASOCIACION_INVERSA' ||
+                    config.gameMode === 'VERDADERO_FALSO'
+                  ? `${gameState.correctCount} de ${gameState.totalRounds} aciertos (${accuracy} %)`
+                  : 'Cierre de prueba completado'}
             </Text>
             <Text
               style={[
@@ -426,7 +734,7 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
                 },
               ]}
             >
-              La pantalla definitiva de Resumen de Resultados (2.3) y el guardado offline en @offline_sync_queue se conectan en el subpaso 6.2.7.
+              Aquí verás tu resumen detallado y las señas recomendadas para repasar al terminar cada partida.
             </Text>
           </View>
 
@@ -439,15 +747,49 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
 
   const lastAttempt = gameState.attempts[gameState.attempts.length - 1];
   const usedPoolNotice =
-    guessDeck?.fallbackReason ??
+    activeDeck?.fallbackReason ??
     (poolResult.usedPoolFallback ? poolResult.fallbackReason : undefined);
+
+  const resolvedFooterOutcome: AttemptOutcome =
+    config.gameMode === 'EMPAREJA_SENA'
+      ? (lastBoardOutcome ?? lastAttempt?.resultado ?? 'ACIERTO')
+      : (lastAttempt?.resultado ?? 'ACIERTO');
+
+  const resolvedCorrectLabel =
+    config.gameMode === 'EMPAREJA_SENA'
+      ? `${lastBoardCleanCount} de ${lastBoardPairCount} pares`
+      : (lastAttempt?.correctAnswerLabel ?? '');
 
   const feedbackCustomDetail =
     config.gameMode === 'ADIVINA_SENA' &&
     lastAttempt &&
     lastAttempt.resultado !== 'ACIERTO'
       ? `Respuesta correcta: «${lastAttempt.correctAnswerLabel}». Puedes observarla a 0.5× o continuar.`
-      : undefined;
+      : config.gameMode === 'ASOCIACION_INVERSA' && lastAttempt
+        ? lastAttempt.resultado === 'ACIERTO'
+          ? `Identificaste correctamente «${lastAttempt.correctAnswerLabel}». Toca cualquier tarjeta para comparar antes de continuar.`
+          : `La seña correcta corresponde a «${lastAttempt.correctAnswerLabel}». Toca cualquier tarjeta para comparar.`
+        : config.gameMode === 'VERDADERO_FALSO' &&
+            lastAttempt &&
+            currentTrueFalseQuestion
+          ? lastAttempt.resultado === 'TIMEOUT'
+            ? 'Se acabó el tiempo. Revisa la respuesta y sigue cuando estés listo.'
+            : lastAttempt.resultado === 'ACIERTO'
+              ? currentTrueFalseQuestion.isMatch
+                ? `Confirmaste que esta seña significa ${formatClaimSummary(currentTrueFalseQuestion.actualClaim)}.`
+                : `Detectaste bien que era falsa. La seña mostrada es ${formatClaimSummary(currentTrueFalseQuestion.actualClaim)}.`
+              : currentTrueFalseQuestion.isMatch
+                ? `Era verdadera: esta seña sí significa ${formatClaimSummary(currentTrueFalseQuestion.actualClaim)}.`
+                : `Era falsa: esta seña corresponde a ${formatClaimSummary(currentTrueFalseQuestion.actualClaim)}.`
+          : config.gameMode === 'EMPAREJA_SENA' && lastBoardOutcome
+            ? lastBoardOutcome === 'TIMEOUT'
+              ? 'Se acabó el tiempo. Revisa los pares y sigue cuando estés listo.'
+              : lastBoardOutcome === 'ACIERTO'
+                ? `Completaste los ${lastBoardPairCount} ${
+                    lastBoardPairCount === 1 ? 'par' : 'pares'
+                  } sin errores.`
+                : `Uniste todos los pares (${lastBoardCleanCount} de ${lastBoardPairCount} al primer intento). Repasaremos los demás.`
+            : undefined;
 
   return (
     <SafeAreaView
@@ -483,11 +825,20 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
             mode={config.gameMode}
             difficulty={config.difficulty}
             currentSign={currentSign}
+            categoryNameById={categoryNameById}
             guessQuestion={currentGuessQuestion}
+            reverseQuestion={currentReverseQuestion}
+            trueFalseQuestion={currentTrueFalseQuestion}
+            matchRound={currentMatchRound}
             isFeedbackPhase={gameState.status === 'feedback'}
-            outcome={lastAttempt?.resultado ?? null}
+            outcome={gameState.status === 'feedback' ? resolvedFooterOutcome : null}
             selectedOptionId={selectedOptionId}
+            selectedTrueFalseChoice={selectedTrueFalseChoice}
             onSelectGuessOption={handleSelectGuessOption}
+            onSelectReverseOption={handleSelectReverseOption}
+            onSelectTrueFalseChoice={handleSelectTrueFalseChoice}
+            onMatchProgressChange={handleMatchProgressChange}
+            onMatchBoardCompleted={handleMatchBoardCompleted}
             onSimulateRoundComplete={handleSimulateRoundComplete}
           />
         </View>
@@ -495,8 +846,8 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
 
       <ConstructiveFeedbackFooter
         visible={gameState.status === 'feedback' && Boolean(lastAttempt)}
-        outcome={lastAttempt?.resultado ?? 'ACIERTO'}
-        correctAnswerLabel={lastAttempt?.correctAnswerLabel ?? ''}
+        outcome={resolvedFooterOutcome}
+        correctAnswerLabel={resolvedCorrectLabel}
         customDetail={feedbackCustomDetail}
         isLastRound={gameState.currentIndex + 1 >= gameState.totalRounds}
         onContinue={handleContinueAfterFeedback}

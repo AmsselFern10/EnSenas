@@ -96,9 +96,16 @@ describe('Paso 5.1 — Lógica pura de búsqueda, filtros y catálogo del Diccio
       'Alfabeto',
       'Números',
       'Saludos y normas de cortesía',
+      'Familia y personas',
       'Estados de ánimo',
-      'Colores',
     ]);
+    expect(cameraSupported.map((c) => c.nombre)).not.toContain('Colores');
+    expect(
+      catalog.senas.find((s) => s.glosa === 'AZUL')?.soporta_camara,
+    ).toBe(false);
+    expect(
+      catalog.senas.find((s) => s.glosa === 'FAMILIA')?.soporta_camara,
+    ).toBe(true);
   });
 
   test('filterSigns filtra en < 100 ms sin tildes por glosa, nombre común, definición y categoría', async () => {
@@ -357,9 +364,15 @@ describe('Paso 5.1 — Lógica pura de búsqueda, filtros y catálogo del Diccio
     );
 
     const upgraded = await ensureSeedHydrated();
-    expect(upgraded.version).toBe('1.0.2');
+    expect(upgraded.version).toBe('1.0.3');
     expect(upgraded.categorias).toHaveLength(11);
     expect(upgraded.senas.some((s) => s.glosa === 'HOY')).toBe(true);
+    expect(
+      upgraded.senas.find((s) => s.glosa === 'AZUL')?.soporta_camara,
+    ).toBe(false);
+    expect(
+      upgraded.senas.find((s) => s.glosa === 'FAMILIA')?.soporta_camara,
+    ).toBe(true);
 
     const tabs = buildSignMediaTabs(
       '20000000-0000-4000-8000-000000000001',

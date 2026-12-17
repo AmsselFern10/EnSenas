@@ -75,9 +75,10 @@ describe('Paso 6.1 — Hub de Práctica, 2.0C Cámara y Pre-Partida 2.1 con difi
       'Alfabeto',
       'Números',
       'Saludos y normas de cortesía',
+      'Familia y personas',
       'Estados de ánimo',
-      'Colores',
     ]);
+    expect(eligible.map((entry) => entry.category.nombre)).not.toContain('Colores');
 
     const extraEmptyCategory: Categoria = {
       id: 'cat-empty-camera',

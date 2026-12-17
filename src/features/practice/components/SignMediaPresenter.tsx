@@ -452,7 +452,8 @@ const styles = StyleSheet.create({
   },
   stageCompact: {
     aspectRatio: 1,
-    minHeight: 96,
+    minHeight: 112,
+    paddingTop: SPACING.xxl,
   },
   mediaCanvas: {
     width: '100%',

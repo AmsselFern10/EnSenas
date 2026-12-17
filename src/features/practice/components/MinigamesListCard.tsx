@@ -142,7 +142,7 @@ export const MinigamesListCard = memo(function MinigamesListCard({
         >
           Minijuegos sin cámara
         </Text>
-        <StatusBadge label="6 modos · Offline" tone="secondary" />
+        <StatusBadge label="6 modos · Sin internet" tone="secondary" />
       </View>
 
       <View

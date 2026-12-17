@@ -49,7 +49,7 @@ export const CameraCategorySheet = memo(function CameraCategorySheet({
       {categories.length === 0 ? (
         <MultichannelFeedback
           tone="info"
-          message="Aún no hay categorías con cámara disponibles en el catálogo local. Puedes practicar con los 6 minijuegos sin cámara."
+          message="Aún no hay categorías habilitadas para cámara. Puedes practicar con los 6 minijuegos sin cámara."
         />
       ) : (
         <ScrollView

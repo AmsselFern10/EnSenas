@@ -58,7 +58,7 @@ export const LessonPreviewPath = memo(function LessonPreviewPath({
           },
         ]}
       >
-        <StatusBadge label="Próximamente · Fase 2" tone="secondary" />
+        <StatusBadge label="Próximamente" tone="secondary" />
         <Text
           accessibilityRole="header"
           style={[
@@ -87,7 +87,7 @@ export const LessonPreviewPath = memo(function LessonPreviewPath({
       {selectedNode ? (
         <MultichannelFeedback
           tone="info"
-          message={`«${selectedNode.title}» estará disponible en Fase 2. Pulsa «Practicar hoy en Actividades» para comenzar ahora.`}
+          message={`«${selectedNode.title}» estará disponible próximamente. Pulsa «Practicar hoy en Actividades» para comenzar ahora.`}
         />
       ) : null}
 
@@ -161,7 +161,7 @@ export const LessonPreviewPath = memo(function LessonPreviewPath({
 
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${node.title}. ${node.subtitle}. Disponible en Fase 2`}
+                  accessibilityLabel={`${node.title}. ${node.subtitle}. Disponible próximamente`}
                   onPress={() => {
                     triggerSelectionHaptic();
                     setSelectedNode(node);

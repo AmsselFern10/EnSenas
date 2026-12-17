@@ -48,9 +48,9 @@ export const CameraAccessGrid = memo(function CameraAccessGrid({
             },
           ]}
         >
-          Cámara didáctica IA
+          Cámara interactiva
         </Text>
-        <StatusBadge label="Local · Sin red" tone="primary" />
+        <StatusBadge label="En tu teléfono · Sin internet" tone="primary" />
       </View>
 
       <View style={styles.grid}>

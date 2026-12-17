@@ -80,7 +80,7 @@ export function CameraPracticePlaceholderScreen({
     matchedSign?.glosa.trim().toUpperCase() ||
     (resolvedMode === 'spelling'
       ? 'DELETREO LSN'
-      : matchedCategory?.nombre ?? 'CÁMARA DIDÁCTICA');
+      : matchedCategory?.nombre ?? 'PRÁCTICA CON CÁMARA');
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -182,7 +182,7 @@ export function CameraPracticePlaceholderScreen({
             },
           ]}
         >
-          Esta pantalla queda preparada para validar la seña seleccionada en tiempo real con MediaPipe y TensorFlow Lite.
+          Esta pantalla está lista para practicar frente a la cámara desde tu teléfono, sin conexión a internet y sin grabar video.
         </Text>
 
         <View

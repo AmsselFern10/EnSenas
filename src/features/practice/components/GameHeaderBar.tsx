@@ -212,7 +212,7 @@ export const GameHeaderBar = memo(function GameHeaderBar({
               },
             ]}
           >
-            ¿Salir de la ronda?
+            ¿Salir de la partida?
           </Text>
           <Text
             style={[
@@ -223,7 +223,7 @@ export const GameHeaderBar = memo(function GameHeaderBar({
               },
             ]}
           >
-            Tu avance de esta partida aún no se ha guardado.
+            Si sales ahora, esta ronda no se guardará.
           </Text>
 
           <View style={styles.exitActions}>
@@ -237,7 +237,7 @@ export const GameHeaderBar = memo(function GameHeaderBar({
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Salir al Hub de Práctica"
+              accessibilityLabel="Salir a Practicar"
               onPress={() => {
                 triggerSelectionHaptic();
                 onConfirmExit();
@@ -261,7 +261,7 @@ export const GameHeaderBar = memo(function GameHeaderBar({
                   },
                 ]}
               >
-                Salir al Hub
+                Salir a Practicar
               </Text>
             </Pressable>
           </View>
