@@ -87,7 +87,7 @@ function createConfig(overrides: Partial<EngineBuildConfig> = {}): EngineBuildCo
     allSigns: CATALOG_SIGNS,
     favoriteIds: [],
     filterScope: 'ALL',
-    questionCount: 5,
+    questionCount: 3,
     difficulty: 'MEDIO',
     fillWithAll: false,
     withTimer: false,
@@ -102,11 +102,11 @@ describe('Paso 6.2.1 — Motor puro ADIVINA_SENA (guessSignEngine.ts)', () => {
     const result = buildGuessSignDeck(
       createConfig({
         difficulty: 'FACIL',
-        questionCount: 5,
+        questionCount: 3,
       }),
     );
 
-    expect(result.questions).toHaveLength(5);
+    expect(result.questions).toHaveLength(3);
     for (const q of result.questions) {
       expect(q.options).toHaveLength(3);
       expect(q.defaultPlaybackRate).toBe(0.5);
@@ -132,11 +132,12 @@ describe('Paso 6.2.1 — Motor puro ADIVINA_SENA (guessSignEngine.ts)', () => {
         difficulty: 'MEDIO',
         filterScope: 'CATEGORY',
         categoryId: 'cat-alfabeto',
-        questionCount: 5,
+        questionCount: 6,
       }),
     );
 
-    expect(result.questions).toHaveLength(5);
+    expect(result.questions).toHaveLength(6);
+    expect(result.usedPoolFallback).toBe(true);
     expect(result.usedDifficultyFallback).toBe(false);
     for (const q of result.questions) {
       expect(q.options).toHaveLength(4);
@@ -162,16 +163,18 @@ describe('Paso 6.2.1 — Motor puro ADIVINA_SENA (guessSignEngine.ts)', () => {
         difficulty: 'DIFICIL',
         signs: scarcePool,
         allSigns: scarcePool,
-        questionCount: 5,
+        questionCount: 3,
       }),
     );
 
-    expect(fallbackDeck.questions).toHaveLength(5);
+    expect(fallbackDeck.questions).toHaveLength(3);
     expect(fallbackDeck.usedDifficultyFallback).toBe(true);
     expect(fallbackDeck.questions[0].defaultPlaybackRate).toBe(1.0);
   });
 
-  test('no duplica targetSign en 5 ni 10 preguntas cuando el pool alcanza, y nunca repite consecutivo si pool < questionCount', () => {
+  test('no duplica targetSign en 3, 6 ni 10 rondas cuando el pool alcanza, y nunca repite consecutivo si pool < questionCount', () => {
+    expect(buildGuessSignDeck(createConfig({ questionCount: 3 })).questions).toHaveLength(3);
+    expect(buildGuessSignDeck(createConfig({ questionCount: 6 })).questions).toHaveLength(6);
     const deck10 = buildGuessSignDeck(
       createConfig({
         questionCount: 10,
@@ -180,6 +183,17 @@ describe('Paso 6.2.1 — Motor puro ADIVINA_SENA (guessSignEngine.ts)', () => {
     expect(deck10.questions).toHaveLength(10);
     const unique10 = new Set(deck10.questions.map((q) => q.targetSign.id));
     expect(unique10.size).toBe(10);
+
+    // Con filtro distinto de ALL, 10 normaliza a 3
+    expect(
+      buildGuessSignDeck(
+        createConfig({
+          filterScope: 'CATEGORY',
+          categoryId: 'cat-alfabeto',
+          questionCount: 10,
+        }),
+      ).questions,
+    ).toHaveLength(3);
 
     // Pool menor que questionCount (4 vs 10): nunca repite el mismo targetSign dos veces seguidas
     const fourSigns = CATALOG_SIGNS.slice(0, 4);
@@ -237,10 +251,10 @@ describe('Paso 6.2.1 — Motor puro ADIVINA_SENA (guessSignEngine.ts)', () => {
       createConfig({
         signs: duplicatedTextPool,
         allSigns: duplicatedTextPool,
-        questionCount: 5,
+        questionCount: 3,
       }),
     );
-    expect(dedupedDeck.questions).toHaveLength(5);
+    expect(dedupedDeck.questions).toHaveLength(3);
     for (const q of dedupedDeck.questions) {
       const labels = q.options.map((o) => o.label);
       expect(new Set(labels).size).toBe(labels.length);

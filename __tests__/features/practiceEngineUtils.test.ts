@@ -80,7 +80,7 @@ function baseConfig(overrides: Partial<EngineBuildConfig> = {}): EngineBuildConf
     allSigns: SAMPLE_SIGNS,
     favoriteIds: ['s1', 's4'],
     filterScope: 'ALL',
-    questionCount: 5,
+    questionCount: 3,
     difficulty: 'MEDIO',
     fillWithAll: false,
     withTimer: false,

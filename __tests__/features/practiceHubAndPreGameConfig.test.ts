@@ -8,13 +8,17 @@ import {
   DEFAULT_GAME_DIFFICULTY,
   DIFFICULTY_OPTIONS,
   evaluatePreGamePool,
+  FILTERED_QUESTION_COUNT_OPTIONS,
+  getAllowedQuestionCounts,
   getCameraEligibleCategories,
   getRequiredSignCount,
   getTimerSecondsForDifficulty,
   MINIGAME_DEFINITIONS,
   parseDifficulty,
   parseGameRouteParams,
+  parseQuestionCount,
   type PracticeActivityMode,
+  QUESTION_COUNT_OPTIONS,
 } from '@/features/practice';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
@@ -124,9 +128,9 @@ describe('Paso 6.1 — Hub de Práctica, 2.0C Cámara y Pre-Partida 2.1 con difi
     expect(getRequiredSignCount('ASOCIACION_INVERSA', 'MEDIO')).toBe(4);
     expect(getRequiredSignCount('ASOCIACION_INVERSA', 'DIFICIL')).toBe(4);
 
-    expect(getRequiredSignCount('EMPAREJA_SENA', 'FACIL')).toBe(2);
+    expect(getRequiredSignCount('EMPAREJA_SENA', 'FACIL')).toBe(3);
     expect(getRequiredSignCount('EMPAREJA_SENA', 'MEDIO')).toBe(3);
-    expect(getRequiredSignCount('EMPAREJA_SENA', 'DIFICIL')).toBe(3);
+    expect(getRequiredSignCount('EMPAREJA_SENA', 'DIFICIL')).toBe(4);
 
     expect(getRequiredSignCount('VERDADERO_FALSO', 'FACIL')).toBe(2);
     expect(getRequiredSignCount('SELECCIONA_DIFERENTE', 'FACIL')).toBe(4);
@@ -176,7 +180,20 @@ describe('Paso 6.1 — Hub de Práctica, 2.0C Cámara y Pre-Partida 2.1 con difi
     expect(threeFavsMedium.canFillWithAll).toBe(true);
   });
 
-  test('contratos de ruta game.tsx y camera.tsx validan 5/10 preguntas, temporizador en los 6 modos y dificultad local', () => {
+  test('contratos de ruta game.tsx y camera.tsx validan 3/6/10 rondas (10 solo en Todas), temporizador y dificultad local', () => {
+    expect(QUESTION_COUNT_OPTIONS).toEqual([3, 6, 10]);
+    expect(FILTERED_QUESTION_COUNT_OPTIONS).toEqual([3, 6]);
+    expect(getAllowedQuestionCounts('ALL')).toEqual([3, 6, 10]);
+    expect(getAllowedQuestionCounts('CATEGORY')).toEqual([3, 6]);
+    expect(getAllowedQuestionCounts('FAVORITES')).toEqual([3, 6]);
+
+    // 10 rondas solo permitido en ALL; en CATEGORY/FAVORITES normaliza automáticamente a 3
+    expect(parseQuestionCount(10, 'ALL')).toBe(10);
+    expect(parseQuestionCount(10, 'CATEGORY')).toBe(3);
+    expect(parseQuestionCount(10, 'FAVORITES')).toBe(3);
+    expect(parseQuestionCount(6, 'CATEGORY')).toBe(6);
+    expect(parseQuestionCount('99', 'ALL')).toBe(3);
+
     const modes: PracticeActivityMode[] = MINIGAME_DEFINITIONS.map((m) => m.code);
 
     for (const mode of modes) {
@@ -205,9 +222,28 @@ describe('Paso 6.1 — Hub de Práctica, 2.0C Cámara y Pre-Partida 2.1 con difi
         fillWithAll: url.searchParams.get('fillWithAll'),
       });
       expect(parsed).toEqual(cfg);
+
+      // Si llega 10 con CATEGORY o FAVORITES, normaliza a 3 sin lanzar error
+      const filteredCfg = buildGameRouteConfig({
+        gameMode: mode,
+        filterScope: 'CATEGORY',
+        categoryId: 'cat-1',
+        questionCount: 10,
+        difficulty: 'MEDIO',
+        withTimer: false,
+      });
+      expect(filteredCfg.questionCount).toBe(3);
+
+      const favCfg = parseGameRouteParams({
+        gameMode: mode,
+        filterScope: 'FAVORITES',
+        questionCount: '10',
+        difficulty: 'FACIL',
+      });
+      expect(favCfg.questionCount).toBe(3);
     }
 
-    // Valores inválidos caen a MEDIO (15 s) y 5 preguntas
+    // Valores inválidos caen a MEDIO (15 s) y 3 rondas
     const safeFallback = parseGameRouteParams({
       gameMode: 'MODO_INEXISTENTE',
       filterScope: 'CATEGORY',
@@ -219,7 +255,7 @@ describe('Paso 6.1 — Hub de Práctica, 2.0C Cámara y Pre-Partida 2.1 con difi
       gameMode: 'ADIVINA_SENA',
       filterScope: 'ALL',
       categoryId: undefined,
-      questionCount: 5,
+      questionCount: 3,
       difficulty: 'MEDIO',
       withTimer: false,
       timerSeconds: 15,

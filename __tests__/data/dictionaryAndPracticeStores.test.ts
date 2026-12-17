@@ -1,7 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { practiceRepository } from '@/data/repositories/practiceRepository';
 import { useDictionaryStore } from '@/store/useDictionaryStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import type { OfflinePracticeEvent } from '@/data/sync/syncWorker';
+import { toManaguaDateKey } from '@/utils/dates';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   let store: Record<string, string> = {};
@@ -105,5 +107,30 @@ describe('Stores Zustand — Diccionario y Práctica offline', () => {
     await usePracticeStore.getState().saveCulturalQuiz('historia-del-lsn', 3, 3);
     expect(usePracticeStore.getState().culturalQuizProgress['historia-del-lsn']?.score).toBe(3);
     expect(usePracticeStore.getState().summary.senas_practicadas).toBe(1);
+  });
+
+  test('practiceRepository.computeLocalSummary reinicia racha_actual a 0 cuando ultimaFechaLocal venció sin nueva sesión', () => {
+    const todayManagua = toManaguaDateKey();
+    const activeSummary = practiceRepository.computeLocalSummary({
+      practiceDates: [todayManagua],
+      totalSeconds: 60,
+      signStats: {},
+      lastActiveCategoryId: null,
+      rachaActual: 4,
+      rachaMaxima: 4,
+      ultimaFechaLocal: todayManagua,
+    });
+    expect(activeSummary.racha_actual).toBe(4);
+
+    const expiredSummary = practiceRepository.computeLocalSummary({
+      practiceDates: ['2020-01-01'],
+      totalSeconds: 60,
+      signStats: {},
+      lastActiveCategoryId: null,
+      rachaActual: 4,
+      rachaMaxima: 4,
+      ultimaFechaLocal: '2020-01-01',
+    });
+    expect(expiredSummary.racha_actual).toBe(0);
   });
 });

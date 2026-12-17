@@ -5,10 +5,12 @@ import {
   HOME_SHORTCUTS,
   MASTERED_SIGN_THRESHOLD,
   resolveActiveCategoryState,
+  resolveHomeShortcutAction,
   resolveInitialRoute,
   resolveStartupRouteState,
   selectDailySign,
 } from '@/features/home';
+import { getCameraEligibleCategories } from '@/features/practice';
 import { computeStreakFromDates, getDailySignIndex } from '@/utils/dates';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
@@ -183,6 +185,9 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
       totalSeconds: 0,
       signStats: {},
       lastActiveCategoryId: null,
+      rachaActual: 0,
+      rachaMaxima: 0,
+      ultimaFechaLocal: null,
     };
 
     const result = resolveActiveCategoryState({
@@ -205,6 +210,9 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
       practiceDates: ['2026-12-15'],
       totalSeconds: 180,
       lastActiveCategoryId: 'cat-3',
+      rachaActual: 1,
+      rachaMaxima: 1,
+      ultimaFechaLocal: '2026-12-15',
       signStats: {
         'sena-3': { aciertos: MASTERED_SIGN_THRESHOLD, fallos: 0 }, // dominada (3)
         'sena-4': { aciertos: MASTERED_SIGN_THRESHOLD - 1, fallos: 1 }, // en progreso (2)
@@ -235,6 +243,9 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
       practiceDates: ['2026-12-15'],
       totalSeconds: 60,
       lastActiveCategoryId: 'cat-off',
+      rachaActual: 1,
+      rachaMaxima: 1,
+      ultimaFechaLocal: '2026-12-15',
       signStats: {
         'sena-1': { aciertos: 3, fallos: 1 },
         'sena-2': { aciertos: 1, fallos: 0 },
@@ -254,14 +265,57 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
     }
   });
 
-  test('HOME_SHORTCUTS mantiene exactamente los 4 accesos del contrato sin emojis', () => {
-    expect(HOME_SHORTCUTS).toHaveLength(4);
+  test('HOME_SHORTCUTS incluye cámara por categoría, minijuegos, chatbot, ajustes, historia y mapa sin emojis', () => {
+    expect(HOME_SHORTCUTS).toHaveLength(6);
     expect(HOME_SHORTCUTS.map((s) => s.id)).toEqual([
       'camera_practice',
       'minigames',
+      'chatbot',
+      'settings',
       'lsn_history',
       'lsn_map',
     ]);
+
+    const emojiRegex = /[\u{1F300}-\u{1FAFF}\u2600-\u26FF\u2700-\u27BF]/u;
+    for (const item of HOME_SHORTCUTS) {
+      expect(emojiRegex.test(item.title)).toBe(false);
+      expect(emojiRegex.test(item.subtitle)).toBe(false);
+    }
+
+    const byId = new Map(HOME_SHORTCUTS.map((item) => [item.id, item]));
+    expect(resolveHomeShortcutAction(byId.get('camera_practice')!)).toEqual({
+      kind: 'open_camera_categories',
+    });
+    expect(resolveHomeShortcutAction(byId.get('minigames')!)).toEqual({
+      kind: 'navigate',
+      route: '/(tabs)/practice?mode=games',
+    });
+    expect(resolveHomeShortcutAction(byId.get('chatbot')!)).toEqual({
+      kind: 'navigate',
+      route: '/(tabs)/community?section=tutor',
+    });
+    expect(resolveHomeShortcutAction(byId.get('settings')!)).toEqual({
+      kind: 'navigate',
+      route: '/(tabs)/profile?section=ajustes',
+    });
+  });
+
+  test('el catálogo semilla entrega las 5 categorías habilitadas con cámara (sin Colores) para el selector desde Inicio', async () => {
+    const catalog = await dictionaryRepository.loadLocalCatalog();
+    const cameraCategories = getCameraEligibleCategories(
+      catalog.categorias,
+      catalog.senas,
+    );
+
+    expect(cameraCategories).toHaveLength(5);
+    expect(
+      cameraCategories.some((entry) =>
+        entry.category.nombre.toLowerCase().includes('colores'),
+      ),
+    ).toBe(false);
+    for (const entry of cameraCategories) {
+      expect(entry.signCount).toBeGreaterThan(0);
+    }
   });
 
   test('catálogo semilla 100 % offline entrega Seña del día completa y Hero sin ceros', async () => {
@@ -288,6 +342,9 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
         totalSeconds: 0,
         signStats: {},
         lastActiveCategoryId: null,
+        rachaActual: 0,
+        rachaMaxima: 0,
+        ultimaFechaLocal: null,
       },
     });
     expect(hero.kind).toBe('first_time');

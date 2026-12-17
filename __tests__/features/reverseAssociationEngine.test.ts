@@ -85,7 +85,7 @@ function createConfig(overrides: Partial<EngineBuildConfig> = {}): EngineBuildCo
     allSigns: CATALOG_SIGNS,
     favoriteIds: [],
     filterScope: 'ALL',
-    questionCount: 5,
+    questionCount: 3,
     difficulty: 'MEDIO',
     fillWithAll: false,
     withTimer: false,
@@ -139,9 +139,9 @@ describe('Paso 6.2.2 — Motor puro ASOCIACION_INVERSA (reverseAssociationEngine
 
   test('genera 3 opciones en FACIL (otra categoría) y 4 en MEDIO (misma categoría), con id y glosa únicos', () => {
     const easyDeck = buildReverseAssociationDeck(
-      createConfig({ difficulty: 'FACIL', questionCount: 5 }),
+      createConfig({ difficulty: 'FACIL', questionCount: 3 }),
     );
-    expect(easyDeck.questions).toHaveLength(5);
+    expect(easyDeck.questions).toHaveLength(3);
     for (const q of easyDeck.questions) {
       expect(q.options).toHaveLength(3);
       expect(q.options.filter((o) => o.isCorrect)).toHaveLength(1);
@@ -165,10 +165,10 @@ describe('Paso 6.2.2 — Motor puro ASOCIACION_INVERSA (reverseAssociationEngine
         difficulty: 'MEDIO',
         filterScope: 'CATEGORY',
         categoryId: 'cat-alfabeto',
-        questionCount: 5,
+        questionCount: 6,
       }),
     );
-    expect(mediumDeck.questions).toHaveLength(5);
+    expect(mediumDeck.questions).toHaveLength(6);
     expect(mediumDeck.usedDifficultyFallback).toBe(false);
     for (const q of mediumDeck.questions) {
       expect(q.options).toHaveLength(4);
@@ -191,10 +191,10 @@ describe('Paso 6.2.2 — Motor puro ASOCIACION_INVERSA (reverseAssociationEngine
         difficulty: 'DIFICIL',
         signs: scarce,
         allSigns: scarce,
-        questionCount: 5,
+        questionCount: 3,
       }),
     );
-    expect(deck.questions).toHaveLength(5);
+    expect(deck.questions).toHaveLength(3);
     expect(deck.usedDifficultyFallback).toBe(true);
   });
 
@@ -228,10 +228,10 @@ describe('Paso 6.2.2 — Motor puro ASOCIACION_INVERSA (reverseAssociationEngine
         difficulty: 'MEDIO',
         signs: twoSigns,
         allSigns: twoSigns,
-        questionCount: 5,
+        questionCount: 3,
       }),
     );
-    expect(shortDeck.questions).toHaveLength(5);
+    expect(shortDeck.questions).toHaveLength(3);
     expect(shortDeck.usedPoolFallback).toBe(true);
     expect(shortDeck.questions[0].options).toHaveLength(2);
 
@@ -249,7 +249,7 @@ describe('Paso 6.2.2 — Motor puro ASOCIACION_INVERSA (reverseAssociationEngine
       createConfig({
         signs: duplicatedSigns,
         allSigns: duplicatedSigns,
-        questionCount: 5,
+        questionCount: 3,
       }),
     );
     for (const q of dedupedDeck.questions) {

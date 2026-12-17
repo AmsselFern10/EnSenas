@@ -85,7 +85,7 @@ function createConfig(overrides: Partial<EngineBuildConfig> = {}): EngineBuildCo
     allSigns: CATALOG_SIGNS,
     favoriteIds: [],
     filterScope: 'ALL',
-    questionCount: 5,
+    questionCount: 3,
     difficulty: 'MEDIO',
     fillWithAll: false,
     withTimer: false,
@@ -114,14 +114,20 @@ function maxConsecutiveTruthRun(values: readonly boolean[]): number {
 }
 
 describe('trueFalseEngine (Motor 3 — VERDADERO_FALSO)', () => {
-  it('mantiene balance V/F (~50%), evita rachas largas y evita repetir señas consecutivas', () => {
-    const deck5 = buildTrueFalseDeck(
-      createConfig({ questionCount: 5, seed: 'balance-5' }),
+  it('mantiene balance V/F (~50%), evita rachas largas y evita repetir señas consecutivas en 3, 6 y 10 rondas', () => {
+    const deck3 = buildTrueFalseDeck(
+      createConfig({ questionCount: 3, seed: 'balance-3' }),
     );
-    expect(deck5.questions).toHaveLength(5);
-    const true5 = deck5.questions.filter((q) => q.isMatch).length;
-    expect(true5 === 2 || true5 === 3).toBe(true);
-    expect(maxConsecutiveTruthRun(deck5.questions.map((q) => q.isMatch))).toBeLessThanOrEqual(2);
+    expect(deck3.questions).toHaveLength(3);
+    const true3 = deck3.questions.filter((q) => q.isMatch).length;
+    expect(true3 === 1 || true3 === 2).toBe(true);
+
+    const deck6 = buildTrueFalseDeck(
+      createConfig({ questionCount: 6, seed: 'balance-6' }),
+    );
+    expect(deck6.questions).toHaveLength(6);
+    expect(deck6.questions.filter((q) => q.isMatch)).toHaveLength(3);
+    expect(maxConsecutiveTruthRun(deck6.questions.map((q) => q.isMatch))).toBeLessThanOrEqual(2);
 
     const deck10 = buildTrueFalseDeck(
       createConfig({ questionCount: 10, seed: 'balance-10' }),
@@ -187,10 +193,11 @@ describe('trueFalseEngine (Motor 3 — VERDADERO_FALSO)', () => {
         difficulty: 'MEDIO',
         filterScope: 'CATEGORY',
         categoryId: 'cat-alfabeto',
-        questionCount: 5,
+        questionCount: 6,
         seed: 'med-vf',
       }),
     );
+    expect(mediumDeck.questions).toHaveLength(6);
     for (const q of mediumDeck.questions) {
       expect(q.defaultPlaybackRate).toBe(1.0);
       if (!q.isMatch) {
@@ -210,7 +217,7 @@ describe('trueFalseEngine (Motor 3 — VERDADERO_FALSO)', () => {
         signs: [similarUniverse[0], similarUniverse[1]],
         allSigns: similarUniverse,
         difficulty: 'DIFICIL',
-        questionCount: 5,
+        questionCount: 3,
         seed: 'hard-sim',
       }),
     );
@@ -232,12 +239,12 @@ describe('trueFalseEngine (Motor 3 — VERDADERO_FALSO)', () => {
         signs: noSimilarFallbackUniverse,
         allSigns: noSimilarFallbackUniverse,
         difficulty: 'DIFICIL',
-        questionCount: 5,
+        questionCount: 3,
         seed: 'hard-fallback',
       }),
     );
     expect(fallbackHardDeck.usedDifficultyFallback).toBe(true);
-    expect(fallbackHardDeck.questions).toHaveLength(5);
+    expect(fallbackHardDeck.questions).toHaveLength(3);
   });
 
   it('aplica principio de no redundancia (Mayer) en getClaimDisplayTexts y respaldo si falta nombre', () => {
@@ -271,7 +278,7 @@ describe('trueFalseEngine (Motor 3 — VERDADERO_FALSO)', () => {
 
   it('tolera fallos de datos (pool vacío, IDs duplicados, 1 sola seña) y evalúa ACIERTO / FALLO / TIMEOUT con glosa real', () => {
     const emptyDeck = buildTrueFalseDeck(
-      createConfig({ signs: [], allSigns: [], questionCount: 5 }),
+      createConfig({ signs: [], allSigns: [], questionCount: 3 }),
     );
     expect(emptyDeck.questions).toHaveLength(0);
 
@@ -286,11 +293,11 @@ describe('trueFalseEngine (Motor 3 — VERDADERO_FALSO)', () => {
       createConfig({
         signs: dupAndInvalid,
         allSigns: dupAndInvalid,
-        questionCount: 5,
+        questionCount: 3,
         seed: 'single-sign',
       }),
     );
-    expect(singleSignDeck.questions).toHaveLength(5);
+    expect(singleSignDeck.questions).toHaveLength(3);
     expect(singleSignDeck.usedPoolFallback).toBe(true);
     for (const q of singleSignDeck.questions) {
       expect(q.isMatch).toBe(true);
