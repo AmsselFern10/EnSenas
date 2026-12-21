@@ -270,10 +270,10 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
     expect(HOME_SHORTCUTS.map((s) => s.id)).toEqual([
       'camera_practice',
       'minigames',
-      'chatbot',
-      'settings',
       'lsn_history',
       'lsn_map',
+      'chatbot',
+      'settings',
     ]);
 
     const emojiRegex = /[\u{1F300}-\u{1FAFF}\u2600-\u26FF\u2700-\u27BF]/u;
@@ -296,7 +296,7 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
     });
     expect(resolveHomeShortcutAction(byId.get('settings')!)).toEqual({
       kind: 'navigate',
-      route: '/(tabs)/profile?section=ajustes',
+      route: '/settings',
     });
   });
 

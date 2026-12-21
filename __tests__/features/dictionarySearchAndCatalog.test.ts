@@ -263,7 +263,11 @@ describe('Paso 5.1 — Lógica pura de búsqueda, filtros y catálogo del Diccio
       'Alfabeto · 1/3',
     );
     expect(buildStokoeParameters(letraA)).toHaveLength(4);
-    expect(VIDEO_PLAYBACK_SPEEDS).toEqual({ normal: 1.0, slow: 0.5 });
+    expect(VIDEO_PLAYBACK_SPEEDS).toEqual({
+      normal: 1.0,
+      medium: 0.75,
+      slow: 0.5,
+    });
 
     // Sin medios remotos -> arreglo vacío (visor usa guía limpia sin píldoras)
     expect(buildSignMediaTabs(letraA.id, [])).toEqual([]);

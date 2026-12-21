@@ -4,6 +4,7 @@ import { useDictionaryStore } from '@/store/useDictionaryStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import type { OfflinePracticeEvent } from '@/data/sync/syncWorker';
 import { toManaguaDateKey } from '@/utils/dates';
+import { filterCategories } from '@/utils/dictionary';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   let store: Record<string, string> = {};
@@ -44,12 +45,15 @@ describe('Stores Zustand — Diccionario y Práctica offline', () => {
     expect(state.categorias).toHaveLength(11);
 
     // Búsqueda sin tildes por "cortesia" debe encontrar "Saludos y normas de cortesía"
-    state.setSearchQuery('cortesia');
-    const cats = useDictionaryStore.getState().getFilteredCategories();
+    const cats = filterCategories({
+      categorias: state.categorias,
+      senas: state.senas,
+      favorites: state.favorites,
+      query: 'cortesia',
+    });
     expect(cats.map((c) => c.nombre)).toContain('Saludos y normas de cortesía');
 
     // Favoritas vacías -> luego marcar una seña y filtrar por FAVORITAS
-    state.setSearchQuery('');
     state.setSelectedGroup('FAVORITAS');
     expect(useDictionaryStore.getState().getFilteredSenas()).toHaveLength(0);
 
@@ -132,5 +136,41 @@ describe('Stores Zustand — Diccionario y Práctica offline', () => {
       ultimaFechaLocal: '2020-01-01',
     });
     expect(expiredSummary.racha_actual).toBe(0);
+  });
+
+  test('hydratePractice deduplica 3 llamadas concurrentes en una sola carga real', async () => {
+    const statsSpy = jest.spyOn(practiceRepository, 'getLocalStats');
+    const summarySpy = jest
+      .spyOn(practiceRepository, 'fetchProfileSummary')
+      .mockResolvedValue({
+        senas_practicadas: 0,
+        senas_dominadas: 0,
+        racha_actual: 0,
+        tiempo_total_segundos: 0,
+      });
+    const failedSpy = jest.spyOn(practiceRepository, 'getFailedSignsQueue');
+    const quizSpy = jest.spyOn(practiceRepository, 'getCulturalQuizProgress');
+
+    useDictionaryStore.setState({ hydrated: true });
+    usePracticeStore.getState().resetForSignOut();
+
+    try {
+      await Promise.all([
+        usePracticeStore.getState().hydratePractice(false, 'guest-dedup-1'),
+        usePracticeStore.getState().hydratePractice(false, 'guest-dedup-1'),
+        usePracticeStore.getState().hydratePractice(false, 'guest-dedup-1'),
+      ]);
+
+      expect(statsSpy).toHaveBeenCalledTimes(1);
+      expect(summarySpy).toHaveBeenCalledTimes(1);
+      expect(failedSpy).toHaveBeenCalledTimes(1);
+      expect(quizSpy).toHaveBeenCalledTimes(1);
+      expect(usePracticeStore.getState().hydrated).toBe(true);
+    } finally {
+      statsSpy.mockRestore();
+      summarySpy.mockRestore();
+      failedSpy.mockRestore();
+      quizSpy.mockRestore();
+    }
   });
 });

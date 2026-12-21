@@ -111,6 +111,109 @@ describe('syncWorker — cola idempotente @offline_sync_queue', () => {
     expect(quarantine[0].event.id).toBe('evt-bad');
   });
 
+  test('drain con dueño explícito solo envía eventos de esa cuenta y conserva los ajenos', async () => {
+    await enqueuePracticeEvent(
+      { ...makeEvent('evt-guest', '2026-12-15T12:00:00Z'), owner_id: 'guest:g1' },
+      'guest:g1',
+    );
+    await enqueuePracticeEvent(
+      { ...makeEvent('evt-auth-a', '2026-12-15T12:01:00Z'), owner_id: 'auth:a' },
+      'auth:a',
+    );
+    await enqueuePracticeEvent(
+      { ...makeEvent('evt-auth-b', '2026-12-15T12:02:00Z'), owner_id: 'auth:b' },
+      'auth:b',
+    );
+
+    const sentIds: string[] = [];
+    const worker = createSyncWorker({
+      async syncSession(ev) {
+        sentIds.push(ev.id);
+        return { error: null };
+      },
+    });
+
+    const result = await worker.drain('auth:b');
+    expect(sentIds).toEqual(['evt-auth-b']);
+    expect(result.syncedCount).toBe(1);
+    expect(result.remainingCount).toBe(2);
+    const remaining = await getOfflineSyncQueue();
+    expect(remaining.map((item) => item.id)).toEqual([
+      'evt-guest',
+      'evt-auth-a',
+    ]);
+  });
+
+  test('cancelPending impide que un drain en curso reescriba la cola tras cerrar sesión', async () => {
+    await enqueuePracticeEvent(
+      { ...makeEvent('evt-a', '2026-12-15T12:00:00Z'), owner_id: 'auth:a' },
+      'auth:a',
+    );
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const worker = createSyncWorker({
+      async syncSession() {
+        markStarted();
+        await gate;
+        return { error: null };
+      },
+    });
+
+    const drainPromise = worker.drain('auth:a');
+    await startedPromise;
+    worker.cancelPending();
+    // Simula la purga de signOut mientras la petición remota seguía en vuelo.
+    await AsyncStorage.removeItem('@offline_sync_queue');
+    release();
+    const result = await drainPromise;
+    expect(result.stoppedByNetworkOrAuth).toBe(true);
+    expect(await getOfflineSyncQueue()).toHaveLength(0);
+  });
+
+  test('un evento encolado durante el drenado no se pierde al confirmar el anterior', async () => {
+    await enqueuePracticeEvent(
+      { ...makeEvent('evt-race-1', '2026-12-15T12:00:00Z'), owner_id: 'auth:a' },
+      'auth:a',
+    );
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const sentIds: string[] = [];
+    const worker = createSyncWorker({
+      async syncSession(ev) {
+        sentIds.push(ev.id);
+        markStarted();
+        await gate;
+        return { error: null };
+      },
+    });
+
+    const drainPromise = worker.drain('auth:a');
+    await startedPromise;
+    await enqueuePracticeEvent(
+      { ...makeEvent('evt-race-2', '2026-12-15T12:05:00Z'), owner_id: 'auth:a' },
+      'auth:a',
+    );
+    release();
+    const result = await drainPromise;
+
+    expect(sentIds).toEqual(['evt-race-1']);
+    expect(result.syncedCount).toBe(1);
+    const remaining = await getOfflineSyncQueue();
+    expect(remaining.map((item) => item.id)).toEqual(['evt-race-2']);
+  });
+
   test('llamadas concurrentes a drain() comparten ejecución y no duplican envíos', async () => {
     await enqueuePracticeEvent(makeEvent('evt-1', '2026-12-15T12:00:00Z'));
 
