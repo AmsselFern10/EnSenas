@@ -13,6 +13,7 @@ export interface UseGameTimerResult {
   secondsLeft: number;
   progressRatio: number;
   elapsedMs: number;
+  getElapsedMs: () => number;
   resetTimer: () => void;
 }
 
@@ -109,6 +110,25 @@ export function useGameTimer({
     ? Math.min(safeTotal * 1000, Math.max(0, activeMsRef.current + liveDeltaMs))
     : Math.max(0, Date.now() - lastTickAtRef.current);
 
+  const stateRef = useRef({ enabled, paused, isForeground, safeTotal });
+  stateRef.current = { enabled, paused, isForeground, safeTotal };
+
+  const getElapsedMs = useCallback((): number => {
+    const {
+      enabled: isEnabled,
+      paused: isPaused,
+      isForeground: inForeground,
+      safeTotal: total,
+    } = stateRef.current;
+    const delta =
+      isEnabled && !isPaused && inForeground
+        ? Math.max(0, Date.now() - lastTickAtRef.current)
+        : 0;
+    return isEnabled
+      ? Math.min(total * 1000, Math.max(0, activeMsRef.current + delta))
+      : Math.max(0, Date.now() - lastTickAtRef.current);
+  }, []);
+
   const progressRatio = enabled
     ? Math.max(0, Math.min(1, secondsLeft / safeTotal))
     : 1;
@@ -117,6 +137,7 @@ export function useGameTimer({
     secondsLeft,
     progressRatio,
     elapsedMs,
+    getElapsedMs,
     resetTimer,
   };
 }

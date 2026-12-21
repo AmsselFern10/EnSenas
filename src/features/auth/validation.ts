@@ -1,14 +1,13 @@
 import { AUTH_LIMITS } from '@/core/constants';
+import { normalizeAlias, validateAlias } from '@/utils/aliasText';
+
+export { normalizeAlias, validateAlias };
 
 export const ALIAS_MIN_LENGTH = AUTH_LIMITS.aliasMinLength;
 export const ALIAS_MAX_LENGTH = AUTH_LIMITS.aliasMaxLength;
 export const PASSWORD_MIN_LENGTH = AUTH_LIMITS.passwordMinLength;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-export function normalizeAlias(alias: string): string {
-  return alias.trim().replace(/\s+/g, ' ');
-}
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -24,20 +23,6 @@ export interface ValidationResult {
   valid: boolean;
   errors: AuthValidationErrors;
   firstError: string | null;
-}
-
-export function validateAlias(alias: string): string | null {
-  const clean = normalizeAlias(alias);
-  if (!clean) {
-    return 'Escribe tu nombre o alias para identificarte.';
-  }
-  if (clean.length < ALIAS_MIN_LENGTH) {
-    return `Tu nombre o alias debe tener al menos ${ALIAS_MIN_LENGTH} caracteres.`;
-  }
-  if (clean.length > ALIAS_MAX_LENGTH) {
-    return `Tu nombre o alias no puede superar los ${ALIAS_MAX_LENGTH} caracteres.`;
-  }
-  return null;
 }
 
 export function validateEmail(email: string): string | null {

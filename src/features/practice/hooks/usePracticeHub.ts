@@ -3,8 +3,6 @@ import { useDictionaryStore } from '@/store/useDictionaryStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { useSessionStore } from '@/store/useSessionStore';
 import { useSyncStore } from '@/store/useSyncStore';
-import { toManaguaDateKey } from '@/utils/dates';
-import { computeStreakFromDates } from '@/utils/dates';
 import { type PracticeActivityMode } from '../constants/practiceModes';
 import { getCameraEligibleCategories } from '../utils/preGameConfig';
 
@@ -13,6 +11,7 @@ export type PracticeHubSegment = 'ACTIVITIES' | 'LESSONS';
 export function usePracticeHub(initialMode?: string) {
   const categorias = useDictionaryStore((s) => s.categorias);
   const senas = useDictionaryStore((s) => s.senas);
+  const multimedia = useDictionaryStore((s) => s.multimedia);
   const favorites = useDictionaryStore((s) => s.favorites);
   const dictionaryHydrated = useDictionaryStore((s) => s.hydrated);
   const hydrateCatalog = useDictionaryStore((s) => s.hydrateCatalog);
@@ -34,7 +33,10 @@ export function usePracticeHub(initialMode?: string) {
   useEffect(() => {
     if (initialMode === 'lessons') {
       setActiveSegment('LESSONS');
-    } else if (initialMode === 'camera' || initialMode === 'games') {
+    } else if (initialMode === 'camera') {
+      setActiveSegment('ACTIVITIES');
+      setCameraSheetVisible(true);
+    } else if (initialMode === 'games') {
       setActiveSegment('ACTIVITIES');
     }
   }, [initialMode]);
@@ -44,7 +46,9 @@ export function usePracticeHub(initialMode?: string) {
       void hydrateCatalog().catch(() => {});
     }
     if (!practiceHydrated) {
-      void hydratePractice(session?.mode === 'auth').catch(() => {});
+      void hydratePractice(session?.mode === 'auth', session?.userId).catch(
+        () => {},
+      );
     }
   }, [
     dictionaryHydrated,
@@ -52,6 +56,7 @@ export function usePracticeHub(initialMode?: string) {
     hydratePractice,
     practiceHydrated,
     session?.mode,
+    session?.userId,
   ]);
 
   const sortedCategories = useMemo(
@@ -73,10 +78,7 @@ export function usePracticeHub(initialMode?: string) {
     [activeSenas, sortedCategories],
   );
 
-  const streakDays = useMemo(() => {
-    if (summary.racha_actual > 0) return summary.racha_actual;
-    return computeStreakFromDates(stats.practiceDates, `${toManaguaDateKey()}T18:00:00Z`);
-  }, [stats.practiceDates, summary.racha_actual]);
+  const streakDays = summary.racha_actual;
 
   const openCameraCategories = useCallback(() => {
     setCameraSheetVisible(true);
@@ -99,11 +101,12 @@ export function usePracticeHub(initialMode?: string) {
     setActiveSegment,
     categorias: sortedCategories,
     senas: activeSenas,
+    multimedia,
     favorites,
     cameraCategories,
     streakDays,
-    streakActual: stats.rachaActual,
-    streakMaxima: stats.rachaMaxima,
+    streakActual: summary.racha_actual,
+    streakMaxima: Math.max(stats.rachaMaxima, summary.racha_actual),
     streakUltimaFechaLocal: stats.ultimaFechaLocal,
     streakPracticeDates: stats.practiceDates,
     isOnline,

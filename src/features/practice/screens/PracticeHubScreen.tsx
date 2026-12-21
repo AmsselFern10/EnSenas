@@ -37,6 +37,7 @@ export function PracticeHubScreen({ initialMode }: PracticeHubScreenProps) {
     setActiveSegment,
     categorias,
     senas,
+    multimedia,
     favorites,
     cameraCategories,
     streakDays,
@@ -140,6 +141,7 @@ export function PracticeHubScreen({ initialMode }: PracticeHubScreenProps) {
         mode={selectedGameMode}
         categorias={categorias}
         senas={senas}
+        multimedia={multimedia}
         favorites={favorites}
         onClose={closePreGame}
         onStartGame={handleStartGame}

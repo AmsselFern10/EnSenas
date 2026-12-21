@@ -11,12 +11,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SPLASH_TIMINGS } from '@/core/constants';
-import { resolveInitialRoute, useStartupRoute } from '@/features/home';
+import { resolveInitialRoute, useStartupRoute } from '@/core/navigation/startupRoute';
 import { useSessionStore } from '@/store/useSessionStore';
 import { BrandEmblem } from '@/ui/components/BrandEmblem';
 import { BrandWordmark } from '@/ui/components/BrandWordmark';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { LIGHT_COLORS } from '@/ui/tokens/colors';
 import {
   MOTION_DELAY,
   MOTION_DURATION,
@@ -35,6 +34,7 @@ export function SplashScreen() {
   const [holdCompleted, setHoldCompleted] = useState(false);
   const [failsafeReached, setFailsafeReached] = useState(false);
   const didNavigateRef = useRef(false);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(true);
 
   const containerOpacity = useSharedValue(1);
@@ -55,6 +55,10 @@ export function SplashScreen() {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (navTimerRef.current !== null) {
+        clearTimeout(navTimerRef.current);
+        navTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -221,13 +225,15 @@ export function SplashScreen() {
       }),
     );
 
-    const navTimer = setTimeout(() => {
+    if (navTimerRef.current !== null) {
+      clearTimeout(navTimerRef.current);
+    }
+    navTimerRef.current = setTimeout(() => {
+      navTimerRef.current = null;
       if (isMountedRef.current) {
         router.replace(targetRoute);
       }
     }, MOTION_DURATION.exitFade);
-
-    return () => clearTimeout(navTimer);
   }, [
     containerOpacity,
     containerScale,
@@ -286,8 +292,8 @@ export function SplashScreen() {
           <Animated.View style={emblemStyle}>
             <BrandEmblem
               size={112}
-              circleColor={isDark ? LIGHT_COLORS.primary : colors.primary}
-              handsColor={LIGHT_COLORS.onPrimary}
+              circleColor={colors.primary}
+              handsColor={colors.onPrimary}
             />
           </Animated.View>
         </View>
@@ -296,8 +302,8 @@ export function SplashScreen() {
           <BrandWordmark
             width={198}
             height={94}
-            enColor={isDark ? colors.secondary : LIGHT_COLORS.secondary}
-            senasColor={isDark ? colors.primary : LIGHT_COLORS.primary}
+            enColor={colors.secondary}
+            senasColor={colors.primary}
           />
         </Animated.View>
 

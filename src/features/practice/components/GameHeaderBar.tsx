@@ -105,6 +105,7 @@ export const GameHeaderBar = memo(function GameHeaderBar({
         <View style={styles.rightPills}>
           {withTimer ? (
             <View
+              accessible
               accessibilityLabel={`Tiempo restante: ${secondsLeft} segundos`}
               style={[
                 styles.metricPill,
@@ -139,6 +140,7 @@ export const GameHeaderBar = memo(function GameHeaderBar({
           ) : null}
 
           <View
+            accessible
             accessibilityLabel={`Aciertos acumulados: ${correctCount}`}
             style={[
               styles.metricPill,
@@ -170,7 +172,7 @@ export const GameHeaderBar = memo(function GameHeaderBar({
         accessibilityValue={{
           min: 0,
           max: safeTotal,
-          now: clampedCurrent,
+          now: Math.max(0, clampedCurrent - 1),
         }}
         style={styles.segmentsRow}
       >

@@ -694,7 +694,7 @@ export const OddOneOutBoard = memo(function OddOneOutBoard({
             ]}
           >
             {hasMultipleIntruders
-              ? '¿Cuáles señas NO pertenecen al grupo?'
+              ? 'Elige una de las 2 señas que no pertenecen al grupo'
               : '¿Cuál seña NO pertenece al grupo?'}
           </Text>
 
@@ -832,7 +832,6 @@ export const OddOneOutBoard = memo(function OddOneOutBoard({
       <View
         onLayout={viewport.onGridLayout}
         style={[styles.gridRows, { gap: viewport.gap }]}
-        accessibilityRole="radiogroup"
         accessibilityLabel={
           hasMultipleIntruders
             ? 'Elige una de las señas que no pertenecen al grupo'

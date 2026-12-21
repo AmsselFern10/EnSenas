@@ -19,6 +19,8 @@ interface SignCatalogCardProps {
   categoryName?: string;
   showCategoryBadge?: boolean;
   isFavorite: boolean;
+  /** Permite sobrescribir la elegibilidad de cámara (categoría no habilitada). */
+  supportsCamera?: boolean;
   onPress: (senaId: string) => void;
   onToggleFavorite: (senaId: string) => void;
   onPressCamera?: (sena: Sena) => void;
@@ -34,6 +36,7 @@ export const SignCatalogCard = memo(function SignCatalogCard({
   categoryName,
   showCategoryBadge = false,
   isFavorite,
+  supportsCamera,
   onPress,
   onToggleFavorite,
   onPressCamera,
@@ -121,7 +124,7 @@ export const SignCatalogCard = memo(function SignCatalogCard({
       </View>
 
       <View style={styles.actionsRow}>
-        {sena.soporta_camara && onPressCamera ? (
+        {(supportsCamera ?? sena.soporta_camara === true) && onPressCamera ? (
           <IconButton
             accessibilityLabel={`Practicar ${glosaText} con cámara`}
             onPress={() => onPressCamera(sena)}
@@ -136,6 +139,7 @@ export const SignCatalogCard = memo(function SignCatalogCard({
               ? `Quitar ${glosaText} de favoritas`
               : `Guardar ${glosaText} en favoritas`
           }
+          accessibilityState={{ selected: isFavorite }}
           onPress={() => {
             triggerSelectionHaptic();
             onToggleFavorite(sena.id);

@@ -242,7 +242,7 @@ function pickBoardSigns(
 
 /**
  * Construye los tableros de EMPAREJA_SENA (Encuentra el par):
- * - Rondas estrictas: exactamente 5 o 10 tableros según `config.questionCount`.
+ * - Rondas estrictas: 3, 6 o 10 tableros según `config.questionCount` y filtro activo.
  * - FACIL: 3 pares (6 cartas), siempre 'media-label' (Seña ↔ Palabra).
  * - MEDIO: 3 pares (6 cartas), intercalado 'media-label' / 'media-media'.
  * - DIFICIL: 4 pares (8 cartas por defecto; opcional 5 con `hardPairCount: 5`), intercalado 'media-label' / 'media-media'.

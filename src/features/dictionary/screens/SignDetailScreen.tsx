@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { type Href, router } from 'expo-router';
+import { type Href, router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { type VideoPlayer, useVideoPlayer } from 'expo-video';
+import type { VideoPlayer } from 'expo-video';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
@@ -11,7 +11,9 @@ import {
   CaretRight,
   Star,
 } from 'phosphor-react-native';
+import { isCameraEnabledCategoryName } from '@/ai/contract';
 import type { Sena } from '@/data/supabase/types';
+import { buildCameraHref } from '@/features/practice';
 import { CurvedHeader } from '@/ui/components/CurvedHeader';
 import { HandSignIcon } from '@/ui/components/HandSignIcon';
 import { IconButton } from '@/ui/components/IconButton';
@@ -22,48 +24,48 @@ import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
 import { shouldShowRedundantSubtitle } from '../utils/searchSigns';
+import { ActiveVideoPlayerHost } from '../components/ActiveVideoPlayerHost';
 import { SignContextTipsCard } from '../components/SignContextTipsCard';
 import { SignDemoPlayer } from '../components/SignDemoPlayer';
 import { SignFullscreenModal } from '../components/SignFullscreenModal';
 import { SignMediaSelectorPills } from '../components/SignMediaSelectorPills';
 import { StokoeParametersGrid } from '../components/StokoeParametersGrid';
 import { useSignDetail } from '../hooks/useSignDetail';
+import { buildCategoryMinigameHref } from '../utils/dictionaryLinks';
 
 export interface SignDetailScreenProps {
   signId: string;
-}
-
-interface ActiveVideoPlayerHostProps {
-  videoUri: string;
-  children: (player: VideoPlayer) => React.ReactNode;
-}
-
-/**
- * Monta la instancia nativa de VideoPlayer únicamente cuando existe un video
- * listo, garantizando liberación automática de memoria al cambiar o desmontar.
- */
-function ActiveVideoPlayerHost({
-  videoUri,
-  children,
-}: ActiveVideoPlayerHostProps) {
-  const player = useVideoPlayer(videoUri, (instance) => {
-    instance.loop = true;
-    instance.muted = true;
-  });
-
-  return <>{children(player)}</>;
+  /** Contexto opcional del listado filtrado desde el que se abrió la ficha. */
+  contextGroup?: string;
+  contextQuery?: string;
+  contextCategoryId?: string;
 }
 
 /**
  * Pantalla 1.3 Ficha Técnica de Seña + 1.3B Visor Pantalla Completa (Módulo 2).
  * Muestra cabecera curva compacta, selector multimedia en píldoras, visor
- * 1.0× / 0.5× en bucle con respaldo offline, parámetros de Stokoe y CTA fijo.
+ * 1.0× / 0.75× / 0.5× en bucle con respaldo offline, parámetros de Stokoe y CTA fijo.
  */
-export function SignDetailScreen({ signId }: SignDetailScreenProps) {
+export function SignDetailScreen({
+  signId,
+  contextGroup,
+  contextQuery,
+  contextCategoryId,
+}: SignDetailScreenProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const maxContentWidth = windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
   const [activeSignId, setActiveSignId] = useState(signId);
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsScreenFocused(true);
+      return () => {
+        setIsScreenFocused(false);
+      };
+    }, []),
+  );
 
   useEffect(() => {
     setActiveSignId(signId);
@@ -72,6 +74,7 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
   const {
     hydrated,
     sena,
+    category,
     positionLabel,
     siblings,
     isFavorite,
@@ -80,7 +83,11 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
     activeTab,
     selectMediaTab,
     resolvedUri,
+    posterUri,
     mediaStatus,
+    mediaError,
+    retryMedia,
+    allowCellularDownload,
     playbackSpeed,
     setPlaybackSpeed,
     isPlaying,
@@ -89,7 +96,19 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
     openFullscreen,
     closeFullscreen,
     stokoeParameters,
-  } = useSignDetail(activeSignId);
+  } = useSignDetail(activeSignId, {
+    group: contextGroup,
+    query: contextQuery,
+    categoryId: contextCategoryId,
+  });
+
+  const canUseCamera = Boolean(
+    sena &&
+      sena.soporta_camara === true &&
+      category &&
+      category.activo === true &&
+      isCameraEnabledCategoryName(category.nombre),
+  );
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -99,11 +118,28 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
     }
   }, []);
 
-  const handlePracticePress = useCallback((targetSena: Sena) => {
-    if (!targetSena.soporta_camara) return;
-    const target = `/practice/camera?mode=sign&senaId=${encodeURIComponent(targetSena.id)}&categoryId=${encodeURIComponent(targetSena.categoria_id)}&glosa=${encodeURIComponent(targetSena.glosa.trim().toUpperCase())}`;
-    router.push(target as Href);
-  }, []);
+  const handlePracticePress = useCallback(
+    (targetSena: Sena) => {
+      if (
+        targetSena.soporta_camara !== true ||
+        !category ||
+        category.id !== targetSena.categoria_id ||
+        category.activo !== true ||
+        !isCameraEnabledCategoryName(category.nombre)
+      ) {
+        return;
+      }
+      router.push(
+        buildCameraHref({
+          mode: 'sign',
+          senaId: targetSena.id,
+          categoryId: targetSena.categoria_id,
+          glosa: targetSena.glosa.trim().toUpperCase(),
+        }) as Href,
+      );
+    },
+    [category],
+  );
 
   if (!sena) {
     return (
@@ -198,14 +234,19 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
         sena={sena}
         activeTab={activeTab}
         resolvedUri={resolvedUri}
+        posterUri={posterUri}
         mediaStatus={mediaStatus}
+        mediaError={mediaError}
         player={player}
         isFullscreen={isFullscreen}
+        isScreenFocused={isScreenFocused}
         playbackSpeed={playbackSpeed}
         isPlaying={isPlaying}
         onTogglePlayPause={togglePlayPause}
         onChangeSpeed={setPlaybackSpeed}
         onOpenFullscreen={openFullscreen}
+        onRetryMedia={retryMedia}
+        onAllowCellular={allowCellularDownload}
       />
 
       <SignFullscreenModal
@@ -260,6 +301,7 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
                 ? `Quitar ${glosaText} de favoritas`
                 : `Guardar ${glosaText} en favoritas`
             }
+            accessibilityState={{ selected: isFavorite }}
             onPress={() => {
               triggerSelectionHaptic();
               void toggleFavorite();
@@ -411,7 +453,7 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
         ]}
       >
         <View style={[styles.footerInner, { maxWidth: maxContentWidth }]}>
-          {sena.soporta_camara ? (
+          {canUseCamera ? (
             <PrimaryButton
               label="Practicar esta seña con cámara"
               onPress={() => handlePracticePress(sena)}
@@ -423,6 +465,13 @@ export function SignDetailScreen({ signId }: SignDetailScreenProps) {
               message="Seña disponible en Diccionario y minijuegos. Aún no habilitada para cámara."
             />
           )}
+          <SecondaryButton
+            label="Practicar en Minijuegos"
+            onPress={() => {
+              triggerSelectionHaptic();
+              router.push(buildCategoryMinigameHref(sena.categoria_id) as Href);
+            }}
+          />
         </View>
       </View>
     </SafeAreaView>
@@ -500,6 +549,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
+    gap: SPACING.sm,
   },
   missingWrap: {
     flex: 1,

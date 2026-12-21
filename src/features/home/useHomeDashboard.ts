@@ -85,9 +85,18 @@ export function useHomeDashboard(): HomeDashboardData {
       void hydrateCatalog().catch(() => {});
     }
     if (!practiceHydrated) {
-      void hydratePractice(session?.mode === 'auth').catch(() => {});
+      void hydratePractice(session?.mode === 'auth', session?.userId).catch(
+        () => {},
+      );
     }
-  }, [dictionaryHydrated, hydrateCatalog, hydratePractice, practiceHydrated, session?.mode]);
+  }, [
+    dictionaryHydrated,
+    hydrateCatalog,
+    hydratePractice,
+    practiceHydrated,
+    session?.mode,
+    session?.userId,
+  ]);
 
   const referenceManaguaMidday = `${managuaDateKey}T18:00:00Z`;
 
@@ -166,8 +175,8 @@ export function useHomeDashboard(): HomeDashboardData {
       offlineStatusLabel,
       pendingQueueCount,
       streakDays: summary.racha_actual,
-      streakActual: stats.rachaActual,
-      streakMaxima: stats.rachaMaxima,
+      streakActual: summary.racha_actual,
+      streakMaxima: Math.max(stats.rachaMaxima, summary.racha_actual),
       streakUltimaFechaLocal: stats.ultimaFechaLocal,
       streakPracticeDates: stats.practiceDates,
       heroState,

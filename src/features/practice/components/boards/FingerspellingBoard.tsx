@@ -27,7 +27,6 @@ import {
   validateLetterPlacement,
 } from '../../engines/fingerspellingEngine';
 import type { AttemptOutcome } from '../../engines/types';
-import { resolveReadableSignLabel } from '../../engines/utils';
 import { useBoardViewport } from '../../hooks/useBoardViewport';
 import { SignMediaPresenter } from '../SignMediaPresenter';
 
@@ -396,7 +395,7 @@ export const FingerspellingBoard = memo(function FingerspellingBoard({
   }));
 
   const shouldStackActions = viewport.windowWidth < 360 || textScale !== 'NORMAL';
-  const signMeaningLabel = resolveReadableSignLabel(question.targetSign);
+  const promptWord = question.targetWord;
   const canCheck =
     !isFeedbackPhase && placedTiles.length === question.expectedSequence.length;
 
@@ -421,7 +420,8 @@ export const FingerspellingBoard = memo(function FingerspellingBoard({
             sena={question.targetSign}
             mediaMode="auto"
             hideTextLabels
-            showSpeedToggle={false}
+            showSpeedToggle
+            showReplayButton
           />
         </View>
 
@@ -467,7 +467,7 @@ export const FingerspellingBoard = memo(function FingerspellingBoard({
                   },
                 ]}
               >
-                {signMeaningLabel}
+                {promptWord}
               </Text>
             </View>
 

@@ -102,11 +102,35 @@ function getSortedCategorySiblings(
     });
 }
 
+function getVisiblePoolSiblings(
+  sena: Sena,
+  visiblePool: readonly Sena[],
+): Sena[] {
+  const seen = new Set<string>();
+  const siblings: Sena[] = [];
+  for (const item of visiblePool) {
+    if (!item || item.activo !== true || seen.has(item.id)) continue;
+    seen.add(item.id);
+    siblings.push(item);
+  }
+  if (!siblings.some((item) => item.id === sena.id)) {
+    return [];
+  }
+  return siblings;
+}
+
 export function resolveSignSiblings(
   sena: Sena,
   allSenas: readonly Sena[],
+  visiblePool?: readonly Sena[],
 ): SignSiblingsInfo {
-  const siblings = getSortedCategorySiblings(sena, allSenas);
+  const poolSiblings = visiblePool
+    ? getVisiblePoolSiblings(sena, visiblePool)
+    : [];
+  const siblings =
+    poolSiblings.length > 0
+      ? poolSiblings
+      : getSortedCategorySiblings(sena, allSenas);
   const index = siblings.findIndex((item) => item.id === sena.id);
 
   if (index < 0 || siblings.length === 0) {
@@ -130,9 +154,14 @@ export function resolveSignPositionLabel(
   sena: Sena,
   allSenas: readonly Sena[],
   category: Categoria | null,
+  visiblePool?: readonly Sena[],
 ): string {
   const categoryName = category?.nombre ?? 'Diccionario LSN';
-  const { currentIndex, totalCount } = resolveSignSiblings(sena, allSenas);
+  const { currentIndex, totalCount } = resolveSignSiblings(
+    sena,
+    allSenas,
+    visiblePool,
+  );
   if (currentIndex <= 0 || totalCount <= 0) {
     return categoryName;
   }

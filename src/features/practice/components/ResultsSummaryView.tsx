@@ -25,6 +25,7 @@ import {
   CheckCircle,
   Info,
 } from 'phosphor-react-native';
+import { isCameraEnabledCategoryName } from '@/ai/contract';
 import type { Categoria, Sena } from '@/data/supabase/types';
 import { CurvedHeader } from '@/ui/components/CurvedHeader';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
@@ -47,14 +48,11 @@ export interface ResultsReviewSignItem {
   cameraGlosa: string;
 }
 
-/**
- * Construye la lista única de señas para repasar a partir de los intentos
- * fallidos o con tiempo agotado, reutilizando los datos del catálogo local.
- */
-export function buildResultsReviewItems(
+function buildResultsSignItems(
   attempts: readonly RoundAttemptRecord[],
   senas: readonly Sena[],
   categorias: readonly Categoria[],
+  outcome: 'REVIEW' | 'CORRECT',
 ): ResultsReviewSignItem[] {
   const attemptsList = Array.isArray(attempts) ? attempts : [];
   const signsList = Array.isArray(senas) ? senas : [];
@@ -66,9 +64,11 @@ export function buildResultsReviewItems(
       signById.set(sign.id, sign);
     }
   }
+  const categoryById = new Map<string, Categoria>();
   const categoryNameById = new Map<string, string>();
   for (const category of categoriesList) {
     if (category && typeof category.id === 'string' && typeof category.nombre === 'string') {
+      categoryById.set(category.id, category);
       categoryNameById.set(category.id, category.nombre);
     }
   }
@@ -83,7 +83,9 @@ export function buildResultsReviewItems(
 
     const isReviewOutcome =
       attempt.resultado === 'FALLO' || attempt.resultado === 'TIMEOUT';
-    if (!isReviewOutcome) continue;
+    const matchesOutcome =
+      outcome === 'REVIEW' ? isReviewOutcome : attempt.resultado === 'ACIERTO';
+    if (!matchesOutcome) continue;
 
     seen.add(senaId);
     const sign = signById.get(senaId);
@@ -94,12 +96,21 @@ export function buildResultsReviewItems(
         typeof sign.glosa === 'string' && sign.glosa.trim().length > 0
           ? sign.glosa.trim()
           : '';
+      const category = categoryById.get(sign.categoria_id);
+      const cameraAllowed =
+        sign.activo === true &&
+        sign.soporta_camara === true &&
+        Boolean(
+          category &&
+            category.activo === true &&
+            isCameraEnabledCategoryName(category.nombre),
+        );
       items.push({
         senaId,
         glosaUpper: labelPair.glosaUpper,
         secondaryName: labelPair.secondaryName,
         categoryName: categoryNameById.get(sign.categoria_id) ?? null,
-        supportsCamera: sign.soporta_camara === true,
+        supportsCamera: cameraAllowed,
         cameraGlosa: (rawGlosa || labelPair.glosaUpper).toUpperCase(),
       });
     } else {
@@ -119,6 +130,29 @@ export function buildResultsReviewItems(
   }
 
   return items;
+}
+
+/**
+ * Construye la lista única de señas para repasar a partir de los intentos
+ * fallidos o con tiempo agotado, reutilizando los datos del catálogo local.
+ */
+export function buildResultsReviewItems(
+  attempts: readonly RoundAttemptRecord[],
+  senas: readonly Sena[],
+  categorias: readonly Categoria[],
+): ResultsReviewSignItem[] {
+  return buildResultsSignItems(attempts, senas, categorias, 'REVIEW');
+}
+
+/**
+ * Señas acertadas de la ronda, para reforzar cuando no hubo fallos.
+ */
+export function buildResultsCorrectItems(
+  attempts: readonly RoundAttemptRecord[],
+  senas: readonly Sena[],
+  categorias: readonly Categoria[],
+): ResultsReviewSignItem[] {
+  return buildResultsSignItems(attempts, senas, categorias, 'CORRECT');
 }
 
 interface RevealSectionProps {
@@ -176,9 +210,13 @@ const RevealSection = memo(function RevealSection({
 
 interface ReviewSignRowProps {
   item: ResultsReviewSignItem;
+  cameraCategoryId?: string | null;
 }
 
-const ReviewSignRow = memo(function ReviewSignRow({ item }: ReviewSignRowProps) {
+const ReviewSignRow = memo(function ReviewSignRow({
+  item,
+  cameraCategoryId,
+}: ReviewSignRowProps) {
   const {
     colors,
     borderWidth,
@@ -206,11 +244,13 @@ const ReviewSignRow = memo(function ReviewSignRow({ item }: ReviewSignRowProps) 
     router.push(
       buildCameraHref({
         mode: 'sign',
+        categoryId: cameraCategoryId ?? undefined,
         senaId: item.senaId,
         glosa: item.cameraGlosa,
       }) as Href,
     );
   }, [
+    cameraCategoryId,
     item.cameraGlosa,
     item.senaId,
     item.supportsCamera,
@@ -377,13 +417,31 @@ export const ResultsSummaryView = memo(function ResultsSummaryView({
     () => buildResultsReviewItems(attempts, senas, categorias),
     [attempts, categorias, senas],
   );
+  const correctItems = useMemo(
+    () => buildResultsCorrectItems(attempts, senas, categorias),
+    [attempts, categorias, senas],
+  );
+  const cameraCategoryIdBySena = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const sign of senas) {
+      if (sign && typeof sign.id === 'string' && typeof sign.categoria_id === 'string') {
+        map.set(sign.id, sign.categoria_id);
+      }
+    }
+    return map;
+  }, [senas]);
 
   const stackMetrics = windowWidth < 340 || textScale === 'EXTRA_GRANDE';
   const isWideLayout =
     windowWidth >= 600 || (windowWidth > windowHeight && windowWidth >= 480);
   const hasFallbackNotice = Boolean(usedLocalFallback);
+  const showReinforcement = correctItems.length > 0;
   const reviewDelayStep = hasFallbackNotice ? 2 : 1;
-  const actionsDelayStep = reviewDelayStep + Math.min(4, reviewItems.length) + 1;
+  const actionsDelayStep =
+    reviewDelayStep +
+    Math.min(4, reviewItems.length) +
+    (showReinforcement ? Math.min(4, correctItems.length) + 1 : 0) +
+    1;
 
   return (
     <SafeAreaView
@@ -622,12 +680,60 @@ export const ResultsSummaryView = memo(function ResultsSummaryView({
                     key={item.senaId}
                     delayStep={reviewDelayStep + Math.min(index + 1, 5)}
                   >
-                    <ReviewSignRow item={item} />
+                    <ReviewSignRow
+                      item={item}
+                      cameraCategoryId={cameraCategoryIdBySena.get(item.senaId)}
+                    />
                   </RevealSection>
                 ))}
               </View>
             )}
           </RevealSection>
+
+          {showReinforcement ? (
+            <RevealSection
+              delayStep={reviewDelayStep + 1}
+              style={styles.reviewSection}
+            >
+              <Text
+                accessibilityRole="header"
+                style={[
+                  styles.sectionTitle,
+                  {
+                    color: colors.textPrimary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
+                  },
+                ]}
+              >
+                Refuerza lo que acertaste
+              </Text>
+              <Text
+                style={[
+                  styles.reinforcementLead,
+                  {
+                    color: colors.textSecondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                  },
+                ]}
+              >
+                Identificaste estas señas correctamente. Puedes revisitarlas en
+                el Diccionario o practicarlas de nuevo.
+              </Text>
+              <View style={styles.reviewList}>
+                {correctItems.map((item, index) => (
+                  <RevealSection
+                    key={`correct-${item.senaId}`}
+                    delayStep={reviewDelayStep + 2 + Math.min(index + 1, 5)}
+                  >
+                    <ReviewSignRow
+                      item={item}
+                      cameraCategoryId={cameraCategoryIdBySena.get(item.senaId)}
+                    />
+                  </RevealSection>
+                ))}
+              </View>
+            </RevealSection>
+          ) : null}
 
           <RevealSection delayStep={actionsDelayStep} style={styles.actions}>
             <PrimaryButton
@@ -744,6 +850,10 @@ const styles = StyleSheet.create({
   },
   reviewList: {
     gap: SPACING.sm,
+  },
+  reinforcementLead: {
+    fontFamily: FONT_FAMILY.regular,
+    lineHeight: LINE_HEIGHTS.body,
   },
   reviewRow: {
     borderRadius: RADII.card,

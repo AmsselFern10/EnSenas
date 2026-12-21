@@ -1,4 +1,4 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import {
   Image,
   Modal,
@@ -40,12 +40,13 @@ interface SignFullscreenModalProps {
 
 const SPEED_OPTIONS: readonly { value: VideoPlaybackSpeed; label: string }[] = [
   { value: VIDEO_PLAYBACK_SPEEDS.normal, label: '1.0x Normal' },
+  { value: VIDEO_PLAYBACK_SPEEDS.medium, label: '0.75x Media' },
   { value: VIDEO_PLAYBACK_SPEEDS.slow, label: '0.5x Lenta' },
 ];
 
 /**
  * Visor inmersivo 1.3B en pantalla completa sobre superficie oscura (colors.cameraBackground).
- * Conserva controles de reproducción y cámara lenta (1.0× / 0.5×) >= 48 × 48 dp.
+ * Conserva controles de reproducción y velocidad (1.0× / 0.75× / 0.5×) >= 48 × 48 dp.
  */
 export const SignFullscreenModal = memo(function SignFullscreenModal({
   visible,
@@ -66,6 +67,11 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
     null,
   );
   const [exitFocused, setExitFocused] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [resolvedUri]);
 
   const isVideoTab = activeTab?.kind === 'video' || activeTab?.kind === 'avatar';
   const isImageTab = activeTab?.kind === 'image';
@@ -73,7 +79,7 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
     visible && isVideoTab && resolvedUri && player && mediaStatus === 'ready',
   );
   const hasReadyImage = Boolean(
-    visible && isImageTab && resolvedUri && mediaStatus === 'ready',
+    visible && isImageTab && resolvedUri && mediaStatus === 'ready' && !imageFailed,
   );
 
   return (
@@ -151,6 +157,7 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
               source={{ uri: resolvedUri }}
               style={styles.mediaCanvas}
               resizeMode="contain"
+              onError={() => setImageFailed(true)}
               accessibilityLabel={`Ilustración ampliada de ${sena.glosa}`}
             />
           ) : (
@@ -209,7 +216,11 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
                 <ArrowCounterClockwise size={20} color={colors.onHeader} weight="bold" />
               </IconButton>
 
-              <View style={styles.speedRow}>
+              <View
+                style={styles.speedRow}
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Velocidad de reproducción"
+              >
                 {SPEED_OPTIONS.map((opt) => {
                   const active = playbackSpeed === opt.value;
                   const focused = focusedSpeed === opt.value;
@@ -251,7 +262,7 @@ export const SignFullscreenModal = memo(function SignFullscreenModal({
                             color: active
                               ? colors.invertedButtonText
                               : colors.onHeader,
-                            fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                            fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
                           },
                         ]}
                       >
@@ -328,7 +339,6 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     borderRadius: RADII.pill,
-    borderWidth: 1,
   },
   stage: {
     flex: 1,
@@ -346,26 +356,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
   },
   bottomBar: {
-    paddingHorizontal: SPACING.lg,
+    paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.lg,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   bottomActionBtn: {
     borderRadius: RADII.pill,
-    borderWidth: 1,
   },
   speedRow: {
     flexDirection: 'row',
-    gap: SPACING.sm,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: SPACING.xs,
   },
   speedPill: {
     minHeight: TOUCH_TARGET.minSize,
-    paddingHorizontal: SPACING.lg,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -377,7 +388,6 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET.minSize,
     paddingHorizontal: SPACING.xxl,
     borderRadius: RADII.pill,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

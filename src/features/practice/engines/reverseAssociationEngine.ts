@@ -57,7 +57,7 @@ function buildHintData(target: Sena): ReverseAssociationHintData {
       ? 'Seña estática (postura sostenida)'
       : 'Seña dinámica (con movimiento)',
     suggestion:
-      'Observa la postura general de los dedos y la dirección del gesto antes de elegir.',
+      'Observa la postura general de los dedos y la dirección de la seña antes de elegir.',
   };
 }
 

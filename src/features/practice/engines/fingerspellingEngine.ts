@@ -1,5 +1,4 @@
 import type { Sena } from '@/data/supabase/types';
-import { normalizeSearchText } from '@/utils/text';
 import type { EngineBuildConfig, EngineBuildResult, RoundAttemptRecord } from './types';
 import {
   buildSequenceWithoutConsecutiveRepeats,
@@ -103,13 +102,18 @@ function buildAlphabetSignMap(signs: readonly Sena[]): Map<string, string> {
   const map = new Map<string, string>();
   for (const sena of signs) {
     if (!sena.activo) continue;
-    const norm = normalizeSearchText(sena.glosa);
-    if (norm.length === 1) {
-      map.set(norm.toUpperCase(), sena.id);
+    const raw = typeof sena.glosa === 'string' ? sena.glosa.trim() : '';
+    const norm = normalizeFingerspellingWord(raw);
+    if (norm.length === 1 && !/\d/.test(norm)) {
+      map.set(norm, sena.id);
       continue;
     }
-    if (norm.startsWith('letra ') && norm.length === 7) {
-      map.set(norm.slice(6).toUpperCase(), sena.id);
+    const lowerRaw = raw.toLowerCase();
+    if (lowerRaw.startsWith('letra ')) {
+      const letterNorm = normalizeFingerspellingWord(raw.slice(6));
+      if (letterNorm.length === 1 && !/\d/.test(letterNorm)) {
+        map.set(letterNorm, sena.id);
+      }
     }
   }
   return map;
@@ -120,17 +124,24 @@ interface CandidateWordEntry {
   word: string;
 }
 
+function isAlphabetLetterEntry(sena: Sena): boolean {
+  const raw = typeof sena.glosa === 'string' ? sena.glosa.trim().toLowerCase() : '';
+  return /^letra\s+[a-zñ]$/i.test(raw);
+}
+
 function extractEligibleWordEntries(pool: readonly Sena[]): CandidateWordEntry[] {
   const seenWords = new Set<string>();
   const entries: CandidateWordEntry[] = [];
 
   for (const sena of pool) {
+    if (isAlphabetLetterEntry(sena)) continue;
     const fromGlosa = normalizeFingerspellingWord(sena.glosa);
     const word =
       fromGlosa.length > 0
         ? fromGlosa
         : normalizeFingerspellingWord(resolveReadableSignLabel(sena));
-    if (word.length === 0 || seenWords.has(word)) continue;
+    // Excluir letras sueltas (< 2) y palabras con dígitos en dactilología
+    if (word.length < 2 || /\d/.test(word) || seenWords.has(word)) continue;
     seenWords.add(word);
     entries.push({ sign: sena, word });
   }
@@ -258,13 +269,22 @@ export function buildFingerspellingDeck(
 
   const poolSelection = selectSignPool(sanitizedConfig);
   const primaryPool = sanitizeUniqueSigns(poolSelection.pool);
-  const allEntries = extractEligibleWordEntries(primaryPool);
+  let allEntries = extractEligibleWordEntries(primaryPool);
+  let usedGlobalWordFallback = false;
+
+  if (allEntries.length === 0 && sanitizedConfig.allSigns.length > 0) {
+    const globalEntries = extractEligibleWordEntries(sanitizedConfig.allSigns);
+    if (globalEntries.length > 0) {
+      allEntries = globalEntries;
+      usedGlobalWordFallback = true;
+    }
+  }
 
   if (allEntries.length === 0) {
     return {
       questions: [],
       usedDifficultyFallback: false,
-      usedPoolFallback: poolSelection.usedPoolFallback,
+      usedPoolFallback: true,
       fallbackReason: poolSelection.fallbackReason,
     };
   }
@@ -323,7 +343,7 @@ export function buildFingerspellingDeck(
     const questionId = `spell-q${index + 1}`;
     const matchedEntry = entryBySignId.get(sign.id);
     const targetWord =
-      matchedEntry?.word ?? normalizeFingerspellingWord(sign.glosa) ?? 'SENA';
+      matchedEntry?.word || normalizeFingerspellingWord(sign.glosa);
     const expectedSequence = Array.from(targetWord);
 
     const distractorCount = getDistractorTargetCount(
@@ -381,7 +401,9 @@ export function buildFingerspellingDeck(
   });
 
   const usedPoolFallback =
-    poolSelection.usedPoolFallback || allEntries.length < targetCount;
+    poolSelection.usedPoolFallback ||
+    usedGlobalWordFallback ||
+    allEntries.length < targetCount;
 
   return {
     questions,

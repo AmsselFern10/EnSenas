@@ -719,7 +719,6 @@ export const TrueFalseBoard = memo(function TrueFalseBoard({
                 ? [styles.choicesColumn, { gap: viewport.gap }]
                 : [styles.choicesRow, { gap: viewport.gap }]
             }
-            accessibilityRole="radiogroup"
             accessibilityLabel="Elige Verdadero o Falso"
           >
             <TrueFalseChoiceButton

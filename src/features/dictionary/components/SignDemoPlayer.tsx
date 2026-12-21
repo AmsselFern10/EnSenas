@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   AppState,
   Image,
   Pressable,
@@ -9,9 +10,11 @@ import {
 } from 'react-native';
 import { type VideoPlayer, VideoView } from 'expo-video';
 import {
+  ArrowClockwise,
   ArrowsOut,
   Pause,
   Play,
+  WifiHigh,
 } from 'phosphor-react-native';
 import {
   VIDEO_PLAYBACK_SPEEDS,
@@ -30,38 +33,64 @@ interface SignDemoPlayerProps {
   sena: Sena;
   activeTab: SignMediaTab | null;
   resolvedUri: string | null;
+  posterUri?: string | null;
   mediaStatus: MediaResolutionStatus;
+  mediaError?: string | null;
   player: VideoPlayer | null;
   isFullscreen: boolean;
+  isScreenFocused?: boolean;
   playbackSpeed: VideoPlaybackSpeed;
   isPlaying: boolean;
   onTogglePlayPause: () => void;
   onChangeSpeed: (speed: VideoPlaybackSpeed) => void;
   onOpenFullscreen: () => void;
+  onRetryMedia?: () => void;
+  onAllowCellular?: () => void;
 }
 
-const SPEED_OPTIONS: readonly { value: VideoPlaybackSpeed; label: string; a11y: string }[] = [
-  { value: VIDEO_PLAYBACK_SPEEDS.normal, label: '1.0x', a11y: 'Velocidad normal 1.0x' },
-  { value: VIDEO_PLAYBACK_SPEEDS.slow, label: '0.5x', a11y: 'Cámara lenta 0.5x' },
+const SPEED_OPTIONS: readonly {
+  value: VideoPlaybackSpeed;
+  label: string;
+  a11y: string;
+}[] = [
+  {
+    value: VIDEO_PLAYBACK_SPEEDS.normal,
+    label: '1.0x',
+    a11y: 'Velocidad normal 1.0x',
+  },
+  {
+    value: VIDEO_PLAYBACK_SPEEDS.medium,
+    label: '0.75x',
+    a11y: 'Velocidad intermedia 0.75x',
+  },
+  {
+    value: VIDEO_PLAYBACK_SPEEDS.slow,
+    label: '0.5x',
+    a11y: 'Cámara lenta 0.5x',
+  },
 ];
 
 /**
- * Visor demostrativo minimalista en bucle continuo sin textos técnicos ni superposiciones,
- * con barra inferior limpia de 3 controles esenciales (>= 48 dp):
- * Pausar/Reproducir, selector 1.0x / 0.5x y Pantalla completa.
+ * Visor demostrativo minimalista en bucle continuo con vista previa, carga sutil,
+ * manejo de errores con reintento, respeto a solo Wi-Fi y pausa automática al salir.
  */
 export const SignDemoPlayer = memo(function SignDemoPlayer({
   sena,
   activeTab,
   resolvedUri,
+  posterUri = null,
   mediaStatus,
+  mediaError = null,
   player,
   isFullscreen,
+  isScreenFocused = true,
   playbackSpeed,
   isPlaying,
   onTogglePlayPause,
   onChangeSpeed,
   onOpenFullscreen,
+  onRetryMedia,
+  onAllowCellular,
 }: SignDemoPlayerProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
   const [isAppForeground, setIsAppForeground] = useState(
@@ -70,6 +99,19 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
   const [focusedSpeed, setFocusedSpeed] = useState<VideoPlaybackSpeed | null>(
     null,
   );
+  const [imageFailed, setImageFailed] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
+  const [playerReady, setPlayerReady] = useState(false);
+  const [playerFailed, setPlayerFailed] = useState(false);
+  const [progressRatio, setProgressRatio] = useState(0);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [resolvedUri]);
+
+  useEffect(() => {
+    setPosterFailed(false);
+  }, [posterUri]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
@@ -80,20 +122,69 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
 
   const isVideoTab = activeTab?.kind === 'video' || activeTab?.kind === 'avatar';
   const isImageTab = activeTab?.kind === 'image';
-  const hasReadyVideo = Boolean(isVideoTab && resolvedUri && player && mediaStatus === 'ready');
-  const hasReadyImage = Boolean(isImageTab && resolvedUri && mediaStatus === 'ready');
+  const hasReadyVideo = Boolean(
+    isVideoTab && resolvedUri && player && mediaStatus === 'ready' && !playerFailed,
+  );
+  const hasReadyImage = Boolean(
+    isImageTab && resolvedUri && mediaStatus === 'ready' && !imageFailed,
+  );
+  const showPoster = Boolean(posterUri && !posterFailed);
 
+  // Escuchar estado real y progreso del reproductor nativo
+  useEffect(() => {
+    setPlayerReady(false);
+    setPlayerFailed(false);
+    setProgressRatio(0);
+
+    if (!player) return;
+
+    player.timeUpdateEventInterval = 0.25;
+    if (player.status === 'readyToPlay') {
+      setPlayerReady(true);
+    } else if (player.status === 'error') {
+      setPlayerFailed(true);
+    }
+
+    const statusSub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'readyToPlay') {
+        setPlayerReady(true);
+        setPlayerFailed(false);
+      } else if (status === 'error') {
+        setPlayerFailed(true);
+        setPlayerReady(false);
+      }
+    });
+
+    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      const duration = player.duration;
+      if (typeof duration === 'number' && duration > 0 && Number.isFinite(duration)) {
+        const clamped = Math.max(0, Math.min(1, currentTime / duration));
+        setProgressRatio(clamped);
+      }
+    });
+
+    return () => {
+      statusSub.remove();
+      timeSub.remove();
+    };
+  }, [player]);
+
+  // Controlar reproducción respetando foco de pantalla y segundo plano
   useEffect(() => {
     if (!player || !hasReadyVideo) return;
     player.loop = true;
     player.muted = true;
     player.playbackRate = playbackSpeed;
-    if (isPlaying && isAppForeground) {
+    if (isPlaying && isAppForeground && isScreenFocused) {
       player.play();
     } else {
       player.pause();
     }
-  }, [hasReadyVideo, isAppForeground, isPlaying, playbackSpeed, player]);
+  }, [hasReadyVideo, isAppForeground, isPlaying, isScreenFocused, playbackSpeed, player]);
+
+  const showErrorState = mediaStatus === 'error' || playerFailed;
+  const showWifiBlocked = mediaStatus === 'wifi_blocked';
+  const showLoading = mediaStatus === 'loading';
 
   return (
     <View
@@ -117,25 +208,182 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
         ]}
       >
         {hasReadyVideo && !isFullscreen ? (
-          <VideoView
-            player={player}
-            style={styles.mediaCanvas}
-            contentFit="contain"
-            nativeControls={false}
-            surfaceType="textureView"
-          />
+          <>
+            <VideoView
+              player={player}
+              style={styles.mediaCanvas}
+              contentFit="contain"
+              nativeControls={false}
+              surfaceType="textureView"
+            />
+            {!playerReady && showPoster && posterUri ? (
+              <Image
+                source={{ uri: posterUri }}
+                style={StyleSheet.absoluteFill}
+                resizeMode="contain"
+                onError={() => setPosterFailed(true)}
+                accessibilityLabel={`Vista previa de ${sena.glosa}`}
+              />
+            ) : null}
+          </>
         ) : hasReadyImage && resolvedUri ? (
           <Image
             source={{ uri: resolvedUri }}
             style={styles.mediaCanvas}
             resizeMode="contain"
+            onError={() => setImageFailed(true)}
             accessibilityLabel={`Demostración visual de ${sena.glosa}`}
+          />
+        ) : showLoading ? (
+          <View style={styles.centeredVisual}>
+            {showPoster && posterUri ? (
+              <Image
+                source={{ uri: posterUri }}
+                style={styles.posterPreview}
+                resizeMode="contain"
+                onError={() => setPosterFailed(true)}
+              />
+            ) : (
+              <HandSignIcon size={76} tone="secondary" />
+            )}
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text
+              style={[
+                styles.stateMessage,
+                {
+                  color: colors.textSecondary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              Cargando demostración...
+            </Text>
+          </View>
+        ) : showWifiBlocked ? (
+          <View style={styles.centeredVisual}>
+            <WifiHigh size={44} color={colors.primary} weight="duotone" />
+            <Text
+              style={[
+                styles.stateMessage,
+                {
+                  color: colors.textPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                },
+              ]}
+            >
+              {mediaError ??
+                'Solo con Wi-Fi está activo. Conéctate a Wi-Fi o descarga con datos móviles.'}
+            </Text>
+            {onAllowCellular ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Descargar esta demostración con datos móviles"
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  onAllowCellular();
+                }}
+                style={({ pressed }) => [
+                  styles.inlineActionBtn,
+                  {
+                    backgroundColor: colors.primarySoft,
+                    borderColor: colors.primary,
+                    borderWidth,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.inlineActionText,
+                    {
+                      color: colors.primary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    },
+                  ]}
+                >
+                  Usar datos móviles
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : showErrorState ? (
+          <View style={styles.centeredVisual}>
+            <HandSignIcon size={72} tone="secondary" />
+            <Text
+              style={[
+                styles.stateMessage,
+                {
+                  color: colors.textSecondary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                },
+              ]}
+            >
+              {mediaError ?? 'No se pudo reproducir esta demostración ahora.'}
+            </Text>
+            {onRetryMedia ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Reintentar carga de demostración"
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  onRetryMedia();
+                }}
+                style={({ pressed }) => [
+                  styles.inlineActionBtn,
+                  {
+                    backgroundColor: colors.chipNeutral,
+                    borderColor: colors.border,
+                    borderWidth,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <ArrowClockwise size={16} color={colors.textPrimary} weight="bold" />
+                <Text
+                  style={[
+                    styles.inlineActionText,
+                    {
+                      color: colors.textPrimary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    },
+                  ]}
+                >
+                  Reintentar
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : showPoster && posterUri ? (
+          <Image
+            source={{ uri: posterUri }}
+            style={styles.mediaCanvas}
+            resizeMode="contain"
+            onError={() => setPosterFailed(true)}
+            accessibilityLabel={`Vista previa referencial de ${sena.glosa}`}
           />
         ) : (
           <View style={styles.centeredVisual}>
             <HandSignIcon size={92} tone="secondary" />
           </View>
         )}
+
+        {hasReadyVideo && !isFullscreen ? (
+          <View
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.progressTrack, { backgroundColor: colors.headerGlassBg }]}
+          >
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  backgroundColor: colors.primary,
+                  width: `${Math.round(progressRatio * 100)}%`,
+                },
+              ]}
+            />
+          </View>
+        ) : null}
       </View>
 
       <View
@@ -145,7 +393,9 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
         ]}
       >
         <IconButton
-          accessibilityLabel={isPlaying ? 'Pausar demostración' : 'Reproducir demostración'}
+          accessibilityLabel={
+            isPlaying ? 'Pausar demostración' : 'Reproducir demostración'
+          }
           disabled={!hasReadyVideo}
           onPress={() => {
             if (!hasReadyVideo) return;
@@ -194,7 +444,9 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
                 style={({ pressed }) => [
                   styles.speedPill,
                   {
-                    backgroundColor: active ? colors.secondarySoft : colors.chipNeutral,
+                    backgroundColor: active
+                      ? colors.secondarySoft
+                      : colors.chipNeutral,
                     borderColor: focused
                       ? colors.primary
                       : active
@@ -211,7 +463,7 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
                     {
                       color: active ? colors.secondary : colors.textSecondary,
                       fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.medium,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
                     },
                   ]}
                 >
@@ -251,23 +503,57 @@ const styles = StyleSheet.create({
     minHeight: 196,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   mediaCanvas: {
     width: '100%',
     height: '100%',
   },
+  posterPreview: {
+    width: 112,
+    height: 112,
+  },
   centeredVisual: {
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: SPACING.xl,
+    gap: SPACING.sm,
+  },
+  stateMessage: {
+    fontFamily: FONT_FAMILY.medium,
+    textAlign: 'center',
+  },
+  inlineActionBtn: {
+    minHeight: TOUCH_TARGET.minSize,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADII.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    marginTop: SPACING.xs,
+  },
+  inlineActionText: {
+    fontFamily: FONT_FAMILY.semiBold,
+  },
+  progressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+  },
+  progressFill: {
+    height: '100%',
   },
   controlsBar: {
     minHeight: TOUCH_TARGET.minSize + SPACING.sm,
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: SPACING.sm,
     paddingVertical: SPACING.xs + 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.sm,
+    gap: SPACING.xs,
   },
   controlCircle: {
     borderRadius: RADII.pill,
@@ -275,12 +561,12 @@ const styles = StyleSheet.create({
   speedGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: SPACING.xs,
   },
   speedPill: {
     minHeight: TOUCH_TARGET.minSize,
-    minWidth: 56,
-    paddingHorizontal: SPACING.md,
+    minWidth: 48,
+    paddingHorizontal: SPACING.sm + 2,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',

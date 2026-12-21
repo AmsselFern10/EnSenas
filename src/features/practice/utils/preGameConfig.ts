@@ -1,4 +1,9 @@
-import type { Categoria, Sena } from '@/data/supabase/types';
+import {
+  isCameraEnabledCategoryName,
+  type CameraPracticeMode,
+} from '@/ai/contract';
+import type { Categoria, MultimediaSena, Sena } from '@/data/supabase/types';
+import { normalizeSearchText } from '@/utils/text';
 import {
   DEFAULT_GAME_DIFFICULTY,
   DEFAULT_QUESTION_COUNT,
@@ -28,6 +33,7 @@ export interface EvaluatePreGamePoolInput {
   senas: readonly Sena[];
   categorias: readonly Categoria[];
   favorites: readonly string[];
+  multimedia?: readonly MultimediaSena[];
 }
 
 export interface PreGamePoolEvaluation {
@@ -38,6 +44,8 @@ export interface PreGamePoolEvaluation {
   allAvailableCount: number;
   canFillWithAll: boolean;
   poolSigns: Sena[];
+  mediaReadyCount?: number;
+  hasUsableMedia?: boolean;
 }
 
 export interface CameraRouteConfig {
@@ -125,8 +133,9 @@ export function getRequiredSignCount(
 }
 
 /**
- * Filtra únicamente categorías activas que poseen al menos una seña activa
- * con `soporta_camara === true` para la hoja 2.0C (sin Modo Libre).
+ * Filtra únicamente categorías activas de la lista oficial de 5 categorías
+ * que poseen al menos una seña activa con `soporta_camara === true` para la
+ * hoja 2.0C (sin Modo Libre).
  */
 export function getCameraEligibleCategories(
   categorias: readonly Categoria[],
@@ -135,7 +144,7 @@ export function getCameraEligibleCategories(
   const countByCategory = new Map<string, number>();
 
   for (const sena of senas) {
-    if (!sena.activo || !sena.soporta_camara) continue;
+    if (sena.activo !== true || sena.soporta_camara !== true) continue;
     countByCategory.set(
       sena.categoria_id,
       (countByCategory.get(sena.categoria_id) ?? 0) + 1,
@@ -143,13 +152,201 @@ export function getCameraEligibleCategories(
   }
 
   return categorias
-    .filter((cat) => cat.activo && (countByCategory.get(cat.id) ?? 0) > 0)
+    .filter(
+      (cat) =>
+        cat.activo === true &&
+        isCameraEnabledCategoryName(cat.nombre) &&
+        (countByCategory.get(cat.id) ?? 0) > 0,
+    )
     .slice()
     .sort((a, b) => a.orden - b.orden)
     .map((category) => ({
       category,
       signCount: countByCategory.get(category.id) ?? 0,
     }));
+}
+
+export function isCameraCategoryEligible(
+  category: Categoria,
+  senas: readonly Sena[],
+): boolean {
+  if (category.activo !== true || !isCameraEnabledCategoryName(category.nombre)) {
+    return false;
+  }
+  return senas.some(
+    (sena) =>
+      sena.activo === true &&
+      sena.categoria_id === category.id &&
+      sena.soporta_camara === true,
+  );
+}
+
+export function isCameraSignEligible(
+  sena: Sena,
+  categorias: readonly Categoria[],
+): boolean {
+  if (sena.activo !== true || sena.soporta_camara !== true) return false;
+  const category = categorias.find(
+    (cat) => cat.id === sena.categoria_id && cat.activo === true,
+  );
+  return Boolean(
+    category &&
+      isCameraEnabledCategoryName(category.nombre) &&
+      isCameraCategoryEligible(category, [sena]),
+  );
+}
+
+export function parseCameraPracticeMode(raw?: unknown): CameraPracticeMode {
+  if (raw === 'category' || raw === 'spelling' || raw === 'sign') {
+    return raw;
+  }
+  return 'sign';
+}
+
+export type CameraAccessBlockReason =
+  | 'loading'
+  | 'category_not_found'
+  | 'category_not_enabled'
+  | 'category_no_camera_signs'
+  | 'sign_not_found'
+  | 'sign_not_enabled';
+
+export type CameraAccessResult =
+  | {
+      allowed: true;
+      mode: CameraPracticeMode;
+      category: Categoria;
+      sign: Sena | null;
+      displayGlosa: string;
+    }
+  | {
+      allowed: false;
+      mode: CameraPracticeMode;
+      reason: CameraAccessBlockReason;
+    };
+
+export interface ResolveCameraAccessInput {
+  mode?: string;
+  categoryId?: string;
+  senaId?: string;
+  glosa?: string;
+  categorias: readonly Categoria[];
+  senas: readonly Sena[];
+  hydrated: boolean;
+}
+
+/**
+ * Valida que una ruta de cámara apunte a una categoría oficial habilitada y,
+ * cuando aplica, a una seña activa con `soporta_camara === true`.
+ */
+export function resolveCameraAccess({
+  mode,
+  categoryId,
+  senaId,
+  glosa,
+  categorias,
+  senas,
+  hydrated,
+}: ResolveCameraAccessInput): CameraAccessResult {
+  const resolvedMode = parseCameraPracticeMode(mode);
+  if (!hydrated) {
+    return { allowed: false, mode: resolvedMode, reason: 'loading' };
+  }
+  const cleanGlosa = typeof glosa === 'string' ? glosa.trim().toUpperCase() : '';
+
+  if (resolvedMode === 'sign') {
+    const cleanSignId = typeof senaId === 'string' ? senaId.trim() : '';
+    const sign = cleanSignId
+      ? senas.find((item) => item.id === cleanSignId && item.activo === true) ??
+        null
+      : null;
+    if (!sign) {
+      return { allowed: false, mode: resolvedMode, reason: 'sign_not_found' };
+    }
+    const category = categorias.find(
+      (cat) => cat.id === sign.categoria_id && cat.activo === true,
+    );
+    if (!category) {
+      return { allowed: false, mode: resolvedMode, reason: 'category_not_found' };
+    }
+    if (
+      sign.soporta_camara !== true ||
+      !isCameraCategoryEligible(category, senas)
+    ) {
+      return {
+        allowed: false,
+        mode: resolvedMode,
+        reason: 'sign_not_enabled',
+      };
+    }
+    return {
+      allowed: true,
+      mode: resolvedMode,
+      category,
+      sign,
+      displayGlosa:
+        cleanGlosa || sign.glosa.trim().toUpperCase() || 'PRÁCTICA CON CÁMARA',
+    };
+  }
+
+  if (resolvedMode === 'spelling') {
+    const category = categorias.find(
+      (cat) =>
+        cat.activo === true &&
+        normalizeSearchText(cat.nombre) === 'alfabeto' &&
+        isCameraEnabledCategoryName(cat.nombre),
+    );
+    if (!category) {
+      return {
+        allowed: false,
+        mode: resolvedMode,
+        reason: 'category_not_enabled',
+      };
+    }
+    if (!isCameraCategoryEligible(category, senas)) {
+      return {
+        allowed: false,
+        mode: resolvedMode,
+        reason: 'category_no_camera_signs',
+      };
+    }
+    return {
+      allowed: true,
+      mode: resolvedMode,
+      category,
+      sign: null,
+      displayGlosa: cleanGlosa || 'DELETREO LSN',
+    };
+  }
+
+  const cleanCategoryId = typeof categoryId === 'string' ? categoryId.trim() : '';
+  const category = cleanCategoryId
+    ? categorias.find((cat) => cat.id === cleanCategoryId) ?? null
+    : null;
+  if (!category || category.activo !== true) {
+    return { allowed: false, mode: resolvedMode, reason: 'category_not_found' };
+  }
+  if (!isCameraEnabledCategoryName(category.nombre)) {
+    return {
+      allowed: false,
+      mode: resolvedMode,
+      reason: 'category_not_enabled',
+    };
+  }
+  if (!isCameraCategoryEligible(category, senas)) {
+    return {
+      allowed: false,
+      mode: resolvedMode,
+      reason: 'category_no_camera_signs',
+    };
+  }
+  return {
+    allowed: true,
+    mode: resolvedMode,
+    category,
+    sign: null,
+    displayGlosa: cleanGlosa || category.nombre.toUpperCase(),
+  };
 }
 
 export function evaluatePreGamePool({
@@ -160,6 +357,7 @@ export function evaluatePreGamePool({
   senas,
   categorias,
   favorites,
+  multimedia,
 }: EvaluatePreGamePoolInput): PreGamePoolEvaluation {
   const activeCategoryIds = new Set(
     categorias.filter((cat) => cat.activo).map((cat) => cat.id),
@@ -187,6 +385,18 @@ export function evaluatePreGamePool({
   const missingCount = Math.max(0, requiredCount - availableCount);
   const canFillWithAll = allAvailableCount >= requiredCount;
 
+  let mediaReadyCount = 0;
+  if (Array.isArray(multimedia) && multimedia.length > 0) {
+    const activeMediaSignIds = new Set(
+      multimedia
+        .filter((item) => item.activo && !item.es_referencial)
+        .map((item) => item.sena_id),
+    );
+    mediaReadyCount = poolSigns.filter((sena) =>
+      activeMediaSignIds.has(sena.id),
+    ).length;
+  }
+
   return {
     availableCount,
     requiredCount,
@@ -195,6 +405,12 @@ export function evaluatePreGamePool({
     allAvailableCount,
     canFillWithAll,
     poolSigns,
+    ...(Array.isArray(multimedia)
+      ? {
+          mediaReadyCount,
+          hasUsableMedia: mediaReadyCount > 0,
+        }
+      : {}),
   };
 }
 

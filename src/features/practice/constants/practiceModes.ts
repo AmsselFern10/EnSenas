@@ -39,12 +39,6 @@ export const DEFAULT_QUESTION_COUNT: QuestionCount = 3;
 export const QUESTION_COUNT_OPTIONS: readonly QuestionCount[] = [3, 6, 10];
 export const FILTERED_QUESTION_COUNT_OPTIONS: readonly QuestionCount[] = [3, 6];
 
-export const PRACTICE_HUB_CONSTANTS = {
-  timezone: TIMEZONE_IANA,
-  defaultTimerSeconds: 15 as TimerSeconds,
-  cameraMinAccuracyPercent: 85,
-} as const;
-
 /**
  * 6 minijuegos sin cámara del Primer MVP en orden canónico.
  */

@@ -63,7 +63,7 @@ export function buildCompletedPracticeEvent(
   const rawDuration = Number(input.durationSeconds);
   const durationSeconds =
     Number.isFinite(rawDuration) && rawDuration >= 0
-      ? Math.round(rawDuration)
+      ? Math.min(7200, Math.round(rawDuration))
       : 0;
 
   const categoriaId =
@@ -336,9 +336,9 @@ export function useGamePersistence({
           typeof durationSeconds === 'number' &&
           Number.isFinite(durationSeconds) &&
           durationSeconds >= 0
-            ? durationSeconds
+            ? Math.min(7200, durationSeconds)
             : Number.isFinite(startedAtMs) && startedAtMs > 0
-              ? Math.max(0, (nowMs - startedAtMs) / 1000)
+              ? Math.min(7200, Math.max(0, (nowMs - startedAtMs) / 1000))
               : 0;
 
         if (mountedRef.current) {

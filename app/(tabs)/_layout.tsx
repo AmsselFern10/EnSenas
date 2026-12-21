@@ -1,9 +1,9 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import { Text, useWindowDimensions } from 'react-native';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookOpen, Camera, House, User, UsersThree } from 'phosphor-react-native';
-import { NAVIGATION_TIMINGS } from '@/core/constants';
+import { useTabPressDebounce } from '@/core/navigation/useTabPressDebounce';
 import { useTabsBackNavigation } from '@/features/home/hooks/useTabsBackNavigation';
 import { TabIconPill } from '@/ui/components/TabIconPill';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
@@ -14,7 +14,9 @@ export default function TabsLayout() {
   const { colors, borderWidth, triggerSelectionHaptic } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const lastTabPressRef = useRef<number>(0);
+  const handleTabPress = useTabPressDebounce({
+    onAccepted: triggerSelectionHaptic,
+  });
 
   useTabsBackNavigation();
 
@@ -58,15 +60,7 @@ export default function TabsLayout() {
         ),
       }}
       screenListeners={{
-        tabPress: (e) => {
-          const now = Date.now();
-          if (now - lastTabPressRef.current < NAVIGATION_TIMINGS.tabPressDebounceMs) {
-            e.preventDefault();
-            return;
-          }
-          lastTabPressRef.current = now;
-          triggerSelectionHaptic();
-        },
+        tabPress: handleTabPress,
       }}
     >
       <Tabs.Screen

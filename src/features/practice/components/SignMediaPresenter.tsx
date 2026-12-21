@@ -1,33 +1,63 @@
-import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { type VideoPlayer, VideoView, useVideoPlayer } from 'expo-video';
-import { ArrowCounterClockwise } from 'phosphor-react-native';
+import {
+  ArrowCounterClockwise,
+  Pause,
+  Play,
+  WifiSlash,
+} from 'phosphor-react-native';
 import {
   VIDEO_PLAYBACK_SPEEDS,
   type VideoPlaybackSpeed,
 } from '@/core/constants';
-import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
+import {
+  dictionaryRepository,
+  type ResolveMediaResult,
+} from '@/data/repositories/dictionaryRepository';
 import type { MultimediaSena, Sena } from '@/data/supabase/types';
-import { useDictionaryStore } from '@/store/useDictionaryStore';
-import { useSyncStore } from '@/store/useSyncStore';
 import { HandSignIcon } from '@/ui/components/HandSignIcon';
 import { IconButton } from '@/ui/components/IconButton';
 import { MetaChip } from '@/ui/components/MetaChip';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { MOTION_DURATION, MOTION_EASING, MOTION_SCALE } from '@/ui/tokens/motion';
+import { MOTION_DURATION, MOTION_EASING } from '@/ui/tokens/motion';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import { useGamePlayback } from '../hooks/GamePlaybackContext';
+import {
+  PresenterVideoHost,
+  SpeedTogglePill,
+} from './SignMediaControls';
+import {
+  buildMediaFallbackChain,
+  type ResolvedMediaCandidate,
+  type SignMediaLoadState,
+  type SignPresenterMediaMode,
+} from './signMediaFallback';
 
-export type SignPresenterMediaMode = 'video' | 'image' | 'auto';
+export {
+  buildMediaFallbackChain,
+  type ResolvedMediaCandidate,
+  type SignMediaLoadState,
+  type SignPresenterMediaMode,
+};
 
-interface SignMediaPresenterProps {
+export interface SignMediaPresenterProps {
   sena: Sena;
   multimedia?: readonly MultimediaSena[];
+  isOnline?: boolean;
+  wifiOnly?: boolean;
   mediaMode?: SignPresenterMediaMode;
   /**
    * Regla anti-spoiler obligatoria: cuando es true (default), oculta glosa,
@@ -39,185 +69,39 @@ interface SignMediaPresenterProps {
   showReplayButton?: boolean;
   defaultPlaybackRate?: VideoPlaybackSpeed;
   compact?: boolean;
+  paused?: boolean;
+  onReadyStateChange?: (state: SignMediaLoadState) => void;
 }
+
+const EMPTY_MULTIMEDIA: readonly MultimediaSena[] = [];
 
 const SPEED_OPTIONS: readonly { value: VideoPlaybackSpeed; label: string; a11y: string }[] = [
   { value: VIDEO_PLAYBACK_SPEEDS.normal, label: '1.0×', a11y: 'Velocidad normal 1.0x' },
   { value: VIDEO_PLAYBACK_SPEEDS.slow, label: '0.5×', a11y: 'Cámara lenta 0.5x' },
 ];
 
-function pickCandidateMedia(
-  senaId: string,
-  allMedia: readonly MultimediaSena[],
-  mediaMode: SignPresenterMediaMode,
-): MultimediaSena | null {
-  const active = allMedia
-    .filter((m) => m.activo && m.sena_id === senaId)
-    .slice()
-    .sort((a, b) => {
-      if (a.es_principal !== b.es_principal) return a.es_principal ? -1 : 1;
-      if (a.orden !== b.orden) return a.orden - b.orden;
-      return a.id.localeCompare(b.id);
-    });
 
-  if (mediaMode === 'image') {
-    return active.find((m) => m.tipo_recurso === 'IMAGEN') ?? null;
-  }
-
-  if (mediaMode === 'video') {
-    return (
-      active.find((m) => m.tipo_recurso === 'VIDEO') ??
-      active.find((m) => m.tipo_recurso === 'AVATAR') ??
-      null
-    );
-  }
-
-  return (
-    active.find((m) => m.tipo_recurso === 'VIDEO') ??
-    active.find((m) => m.tipo_recurso === 'AVATAR') ??
-    active.find((m) => m.tipo_recurso === 'IMAGEN') ??
-    null
-  );
+interface KeyedMediaState {
+  scopeKey: string;
+  candidate: ResolvedMediaCandidate | null;
+  status: SignMediaLoadState;
+  uri: string | null;
+  error: string | null;
 }
-
-interface PresenterVideoHostProps {
-  uri: string;
-  playbackSpeed: VideoPlaybackSpeed;
-  replayNonce: number;
-  isAppForeground: boolean;
-}
-
-function PresenterVideoHost({
-  uri,
-  playbackSpeed,
-  replayNonce,
-  isAppForeground,
-}: PresenterVideoHostProps) {
-  const player: VideoPlayer = useVideoPlayer(uri, (instance) => {
-    instance.loop = true;
-    instance.muted = true;
-    instance.playbackRate = playbackSpeed;
-    instance.play();
-  });
-
-  useEffect(() => {
-    player.loop = true;
-    player.muted = true;
-    player.playbackRate = playbackSpeed;
-    if (isAppForeground) {
-      player.play();
-    } else {
-      player.pause();
-    }
-  }, [isAppForeground, playbackSpeed, player]);
-
-  useEffect(() => {
-    if (replayNonce > 0 && isAppForeground) {
-      player.currentTime = 0;
-      player.play();
-    }
-  }, [isAppForeground, player, replayNonce]);
-
-  return (
-    <VideoView
-      player={player}
-      style={styles.mediaCanvas}
-      contentFit="contain"
-      nativeControls={false}
-      surfaceType="textureView"
-    />
-  );
-}
-
-interface SpeedTogglePillProps {
-  option: { value: VideoPlaybackSpeed; label: string; a11y: string };
-  active: boolean;
-  onPress: (speed: VideoPlaybackSpeed) => void;
-}
-
-const SpeedTogglePill = memo(function SpeedTogglePill({
-  option,
-  active,
-  onPress,
-}: SpeedTogglePillProps) {
-  const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
-    useAppTheme();
-  const scale = useSharedValue(1);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  const handlePressIn = () => {
-    if (reducedMotion) return;
-    scale.value = withTiming(MOTION_SCALE.pressed, {
-      duration: MOTION_DURATION.press,
-      easing: MOTION_EASING.easeOut,
-    });
-  };
-
-  const handlePressOut = () => {
-    if (reducedMotion) {
-      scale.value = 1;
-      return;
-    }
-    scale.value = withTiming(1, {
-      duration: MOTION_DURATION.togglePill,
-      easing: MOTION_EASING.easeInOut,
-    });
-  };
-
-  return (
-    <Animated.View style={animatedStyle}>
-      <Pressable
-        accessibilityRole="radio"
-        accessibilityState={{ checked: active }}
-        accessibilityLabel={option.a11y}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={() => {
-          if (!active) {
-            triggerSelectionHaptic();
-            onPress(option.value);
-          }
-        }}
-        style={({ pressed }) => [
-          styles.speedPill,
-          {
-            backgroundColor: active ? colors.secondarySoft : colors.chipNeutral,
-            borderColor: active ? colors.secondary : colors.border,
-            borderWidth,
-            opacity: pressed && reducedMotion ? 0.78 : 1,
-          },
-        ]}
-      >
-        <Text
-          style={[
-            styles.speedText,
-            {
-              color: active ? colors.secondary : colors.textSecondary,
-              fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.medium,
-              fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-            },
-          ]}
-        >
-          {option.label}
-        </Text>
-      </Pressable>
-    </Animated.View>
-  );
-});
 
 /**
- * Puente multimedia desacoplado para minijuegos (2.2):
- * - Resuelve video/avatar/imagen desde caché local / repositorio sin usar supabase directo.
- * - Si aún no hay archivo real o falla en modo avión, muestra «Ilustración referencial».
- * - Aplica regla anti-spoiler (`hideTextLabels = true`) sin filtrar glosa ni nombre común.
- * - Cuando `mediaMode === 'image'` nunca monta <VideoView> para mantener 60 FPS en pares.
+ * Puente multimedia desacoplado y blindado para minijuegos (2.2):
+ * - Estado clave-valor ligado a `sena.id + mediaMode + cadena`: elimina ventanas
+ *   de URI obsoleta de la pregunta anterior (anti-spoiler estricto).
+ * - Cadena de respaldo ordenada (`VIDEO -> AVATAR -> IMAGEN -> poster_path -> referencial`).
+ * - Cancelación real con `AbortController`, respeto a `wifi_only_downloads`, pausa
+ *   manual / `reducedMotion` / confirmación de salida y manejo de error con reintento.
  */
 export const SignMediaPresenter = memo(function SignMediaPresenter({
   sena,
   multimedia,
+  isOnline: isOnlineProp,
+  wifiOnly: wifiOnlyProp,
   mediaMode = 'auto',
   hideTextLabels = true,
   showTypeHint = false,
@@ -225,64 +109,185 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
   showReplayButton = false,
   defaultPlaybackRate = VIDEO_PLAYBACK_SPEEDS.normal,
   compact = false,
+  paused = false,
+  onReadyStateChange,
 }: SignMediaPresenterProps) {
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
-  const storeMedia = useDictionaryStore((s) => s.multimedia);
-  const isOnline = useSyncStore((s) => s.isOnline);
+  const playbackCtx = useGamePlayback();
+  const isOnline = isOnlineProp ?? playbackCtx.isOnline ?? false;
+  const wifiOnly = wifiOnlyProp ?? playbackCtx.wifiOnly ?? true;
 
-  const sourceMediaList = multimedia ?? storeMedia;
-  const candidate = useMemo(
-    () => pickCandidateMedia(sena.id, sourceMediaList, mediaMode),
+  const sourceMediaList = multimedia ?? playbackCtx.multimedia ?? EMPTY_MULTIMEDIA;
+  const fallbackChain = useMemo(
+    () => buildMediaFallbackChain(sena.id, sourceMediaList, mediaMode),
     [mediaMode, sena.id, sourceMediaList],
   );
+  const scopeKey = useMemo(
+    () => `${sena.id}|${mediaMode}|${fallbackChain.map((c) => c.key).join(',')}`,
+    [fallbackChain, mediaMode, sena.id],
+  );
 
-  const [resolvedUri, setResolvedUri] = useState<string | null>(null);
+  const [mediaState, setMediaState] = useState<KeyedMediaState>({
+    scopeKey,
+    candidate: null,
+    status: fallbackChain.length > 0 ? 'loading' : 'fallback',
+    uri: null,
+    error: null,
+  });
+  const [allowCellularScopeKey, setAllowCellularScopeKey] = useState<string | null>(
+    null,
+  );
+  const [retryTick, setRetryTick] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] =
     useState<VideoPlaybackSpeed>(defaultPlaybackRate);
+  const [isPlaying, setIsPlaying] = useState(!reducedMotion);
   const [replayNonce, setReplayNonce] = useState(0);
-  const [isAppForeground, setIsAppForeground] = useState(
-    AppState.currentState === 'active',
-  );
+  const [focusedControl, setFocusedControl] = useState<string | null>(null);
+
+  const allowCellularOverride = allowCellularScopeKey === scopeKey;
+  const isExternallyPaused = paused || playbackCtx.paused;
 
   useEffect(() => {
     setPlaybackSpeed(defaultPlaybackRate);
-  }, [defaultPlaybackRate, sena.id]);
+    setIsPlaying(!reducedMotion);
+  }, [defaultPlaybackRate, reducedMotion, sena.id]);
 
+  // Resolver la cadena de respaldo con cancelación real al cambiar pregunta o desmontar
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => {
-      setIsAppForeground(next === 'active');
-    });
-    return () => sub.remove();
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    setResolvedUri(null);
-
-    if (!candidate) {
-      return () => {
-        cancelled = true;
-      };
+    if (fallbackChain.length === 0) {
+      setMediaState({
+        scopeKey,
+        candidate: null,
+        status: 'fallback',
+        uri: null,
+        error: null,
+      });
+      return;
     }
 
-    void dictionaryRepository
-      .resolveMediaUri(candidate, { allowNetwork: isOnline })
-      .then((uri) => {
-        if (!cancelled) {
-          setResolvedUri(uri);
+    const controller = new AbortController();
+    setMediaState({
+      scopeKey,
+      candidate: null,
+      status: 'loading',
+      uri: null,
+      error: null,
+    });
+
+    void (async () => {
+      let lastBlockedError: string | null = null;
+      let sawWifiBlocked = false;
+      let lastError: string | null = null;
+
+      for (const candidate of fallbackChain) {
+        if (controller.signal.aborted) return;
+
+        let result: ResolveMediaResult;
+        try {
+          if (candidate.kind === 'poster') {
+            result = await dictionaryRepository.resolveStoragePathResource(
+              candidate.storagePath,
+              {
+                updatedAt: candidate.updatedAt,
+                allowNetwork: isOnline,
+                wifiOnly,
+                allowCellularOverride,
+                signal: controller.signal,
+              },
+            );
+          } else {
+            result = await dictionaryRepository.resolveMediaResource(
+              candidate.media,
+              {
+                allowNetwork: isOnline,
+                wifiOnly,
+                allowCellularOverride,
+                signal: controller.signal,
+              },
+            );
+          }
+        } catch {
+          result = {
+            status: 'error',
+            uri: null,
+            error: 'No se pudo cargar esta demostración en este momento.',
+          };
         }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setResolvedUri(null);
+
+        if (controller.signal.aborted) return;
+
+        if (result.status === 'ready' && result.uri) {
+          setMediaState({
+            scopeKey,
+            candidate,
+            status: 'ready',
+            uri: result.uri,
+            error: null,
+          });
+          return;
         }
-      });
+
+        if (result.status === 'wifi_blocked') {
+          sawWifiBlocked = true;
+          lastBlockedError =
+            result.error ??
+            'Solo con Wi-Fi está activo. Puedes descargar usando datos móviles.';
+        } else if (result.status === 'error') {
+          lastError =
+            result.error ??
+            'No se pudo cargar esta demostración en este momento.';
+        }
+      }
+
+      if (controller.signal.aborted) return;
+
+      if (sawWifiBlocked) {
+        setMediaState({
+          scopeKey,
+          candidate: null,
+          status: 'wifi_blocked',
+          uri: null,
+          error: lastBlockedError,
+        });
+      } else if (lastError) {
+        setMediaState({
+          scopeKey,
+          candidate: null,
+          status: 'error',
+          uri: null,
+          error: lastError,
+        });
+      } else {
+        setMediaState({
+          scopeKey,
+          candidate: null,
+          status: 'fallback',
+          uri: null,
+          error: null,
+        });
+      }
+    })();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [candidate, isOnline]);
+  }, [allowCellularOverride, fallbackChain, isOnline, retryTick, scopeKey, wifiOnly]);
+
+  // CR-02: nunca exponer URI ni candidato de una seña distinta a `scopeKey`
+  const isCurrentScope = mediaState.scopeKey === scopeKey;
+  const effectiveStatus: SignMediaLoadState = isCurrentScope
+    ? mediaState.status
+    : fallbackChain.length > 0
+      ? 'loading'
+      : 'fallback';
+  const activeCandidate = isCurrentScope ? mediaState.candidate : null;
+  const activeUri =
+    isCurrentScope && mediaState.status === 'ready' ? mediaState.uri : null;
+
+  useEffect(() => {
+    onReadyStateChange?.(effectiveStatus);
+  }, [effectiveStatus, onReadyStateChange]);
 
   const replayOpacity = useSharedValue(1);
   const replayStyle = useAnimatedStyle(() => ({
@@ -292,6 +297,7 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
   const handleReplay = useCallback(() => {
     triggerSelectionHaptic();
     setReplayNonce((prev) => prev + 1);
+    setIsPlaying(true);
     if (!reducedMotion) {
       replayOpacity.value = 0.65;
       replayOpacity.value = withTiming(1, {
@@ -301,21 +307,48 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
     }
   }, [reducedMotion, replayOpacity, triggerSelectionHaptic]);
 
-  const isVideoCandidate =
-    mediaMode !== 'image' &&
-    Boolean(
-      candidate &&
-        (candidate.tipo_recurso === 'VIDEO' || candidate.tipo_recurso === 'AVATAR'),
-    );
-  const hasReadyVideo = Boolean(isVideoCandidate && resolvedUri);
-  const hasReadyImage = Boolean(
-    candidate && candidate.tipo_recurso === 'IMAGEN' && resolvedUri,
+  const handleTogglePlay = useCallback(() => {
+    triggerSelectionHaptic();
+    setIsPlaying((prev) => !prev);
+  }, [triggerSelectionHaptic]);
+
+  const handleRetry = useCallback(() => {
+    triggerSelectionHaptic();
+    setRetryTick((prev) => prev + 1);
+  }, [triggerSelectionHaptic]);
+
+  const handleAllowCellular = useCallback(() => {
+    triggerSelectionHaptic();
+    setAllowCellularScopeKey(scopeKey);
+    setRetryTick((prev) => prev + 1);
+  }, [scopeKey, triggerSelectionHaptic]);
+
+  const handleMediaError = useCallback(() => {
+    setMediaState({
+      scopeKey,
+      candidate: null,
+      status: 'error',
+      uri: null,
+      error: 'No se pudo reproducir este archivo. Puedes reintentar.',
+    });
+  }, [scopeKey]);
+
+  const isVideoReady = Boolean(
+    activeUri &&
+      activeCandidate &&
+      (activeCandidate.kind === 'video' || activeCandidate.kind === 'avatar'),
+  );
+  const isImageReady = Boolean(
+    activeUri &&
+      activeCandidate &&
+      (activeCandidate.kind === 'image' || activeCandidate.kind === 'poster'),
   );
   const showReferentialChip =
-    (!hasReadyVideo && !hasReadyImage) || Boolean(candidate?.es_referencial);
+    (!isVideoReady && !isImageReady) || Boolean(activeCandidate?.esReferencial);
 
   const shouldShowControlsBar =
-    (showSpeedToggle || showReplayButton) && mediaMode !== 'image' && !compact;
+    !compact &&
+    (isVideoReady || ((showSpeedToggle || showReplayButton) && mediaMode !== 'image'));
 
   return (
     <View
@@ -333,36 +366,170 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
           styles.stage,
           compact && styles.stageCompact,
           {
-            backgroundColor: hasReadyVideo
+            backgroundColor: isVideoReady
               ? colors.cameraBackground
               : colors.background,
           },
         ]}
       >
-        {hasReadyVideo && resolvedUri ? (
+        {isVideoReady && activeUri ? (
           <PresenterVideoHost
-            key={`${sena.id}:${resolvedUri}`}
-            uri={resolvedUri}
+            key={`${scopeKey}:${activeUri}`}
+            uri={activeUri}
             playbackSpeed={playbackSpeed}
             replayNonce={replayNonce}
-            isAppForeground={isAppForeground}
+            isPlaying={isPlaying}
+            isExternallyPaused={isExternallyPaused}
+            onPlaybackError={handleMediaError}
           />
-        ) : hasReadyImage && resolvedUri ? (
+        ) : isImageReady && activeUri ? (
           <Image
-            source={{ uri: resolvedUri }}
+            key={`${scopeKey}:${activeUri}`}
+            source={{ uri: activeUri }}
             style={styles.mediaCanvas}
             resizeMode="contain"
+            onError={handleMediaError}
             accessibilityLabel={
               hideTextLabels
                 ? 'Ilustración referencial de seña LSN'
                 : `Ilustración referencial de ${sena.nombre_comun}`
             }
           />
+        ) : effectiveStatus === 'loading' ? (
+          <View
+            accessibilityLabel="Cargando demostración"
+            style={styles.referentialFallback}
+          >
+            <ActivityIndicator size="small" color={colors.secondary} />
+            {!compact ? (
+              <Text
+                maxFontSizeMultiplier={1.35}
+                style={[
+                  styles.statusNote,
+                  {
+                    color: colors.textSecondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                  },
+                ]}
+              >
+                Cargando demostración...
+              </Text>
+            ) : null}
+          </View>
+        ) : effectiveStatus === 'wifi_blocked' ? (
+          <View style={styles.referentialFallback}>
+            <WifiSlash size={compact ? 26 : 34} color={colors.secondary} weight="duotone" />
+            {!compact ? (
+              <>
+                <Text
+                  maxFontSizeMultiplier={1.35}
+                  style={[
+                    styles.statusNote,
+                    {
+                      color: colors.textSecondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    },
+                  ]}
+                >
+                  Solo con Wi-Fi está activo
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Usar datos móviles para cargar esta demostración"
+                  onFocus={() => setFocusedControl('cellular')}
+                  onBlur={() => setFocusedControl(null)}
+                  onPress={handleAllowCellular}
+                  style={({ pressed }) => [
+                    styles.inlineActionBtn,
+                    {
+                      backgroundColor: colors.secondarySoft,
+                      borderColor:
+                        focusedControl === 'cellular'
+                          ? colors.primary
+                          : colors.secondaryBorder,
+                      borderWidth:
+                        focusedControl === 'cellular'
+                          ? Math.max(borderWidth, 2)
+                          : borderWidth,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.35}
+                    style={[
+                      styles.inlineActionText,
+                      {
+                        color: colors.secondary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      },
+                    ]}
+                  >
+                    Usar datos móviles
+                  </Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        ) : effectiveStatus === 'error' ? (
+          <View style={styles.referentialFallback}>
+            <HandSignIcon size={compact ? 46 : 68} tone="secondary" />
+            {!compact ? (
+              <>
+                <Text
+                  maxFontSizeMultiplier={1.35}
+                  style={[
+                    styles.statusNote,
+                    {
+                      color: colors.textSecondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    },
+                  ]}
+                >
+                  No se pudo cargar la demostración
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Reintentar carga de demostración"
+                  onFocus={() => setFocusedControl('retry')}
+                  onBlur={() => setFocusedControl(null)}
+                  onPress={handleRetry}
+                  style={({ pressed }) => [
+                    styles.inlineActionBtn,
+                    {
+                      backgroundColor: colors.chipNeutral,
+                      borderColor:
+                        focusedControl === 'retry' ? colors.primary : colors.border,
+                      borderWidth:
+                        focusedControl === 'retry'
+                          ? Math.max(borderWidth, 2)
+                          : borderWidth,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.35}
+                    style={[
+                      styles.inlineActionText,
+                      {
+                        color: colors.textPrimary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      },
+                    ]}
+                  >
+                    Reintentar
+                  </Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
         ) : (
           <Animated.View style={[styles.referentialFallback, replayStyle]}>
             <HandSignIcon size={compact ? 56 : 84} tone="secondary" />
             {!hideTextLabels ? (
               <Text
+                maxFontSizeMultiplier={1.35}
                 numberOfLines={1}
                 style={[
                   styles.revealedLabel,
@@ -421,22 +588,51 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
             <View />
           )}
 
-          {showReplayButton ? (
-            <IconButton
-              accessibilityLabel="Repetir demostración"
-              onPress={handleReplay}
-              style={[
-                styles.replayButton,
-                {
-                  backgroundColor: colors.chipNeutral,
-                  borderColor: colors.border,
-                  borderWidth,
-                },
-              ]}
-            >
-              <ArrowCounterClockwise size={18} color={colors.textPrimary} weight="bold" />
-            </IconButton>
-          ) : null}
+          <View style={styles.rightControls}>
+            {isVideoReady ? (
+              <IconButton
+                accessibilityLabel={
+                  isPlaying ? 'Pausar demostración' : 'Reproducir demostración'
+                }
+                onPress={handleTogglePlay}
+                style={[
+                  styles.replayButton,
+                  {
+                    backgroundColor: colors.chipNeutral,
+                    borderColor: colors.border,
+                    borderWidth,
+                  },
+                ]}
+              >
+                {isPlaying ? (
+                  <Pause size={18} color={colors.textPrimary} weight="fill" />
+                ) : (
+                  <Play size={18} color={colors.textPrimary} weight="fill" />
+                )}
+              </IconButton>
+            ) : null}
+
+            {showReplayButton ? (
+              <IconButton
+                accessibilityLabel="Repetir demostración"
+                onPress={handleReplay}
+                style={[
+                  styles.replayButton,
+                  {
+                    backgroundColor: colors.chipNeutral,
+                    borderColor: colors.border,
+                    borderWidth,
+                  },
+                ]}
+              >
+                <ArrowCounterClockwise
+                  size={18}
+                  color={colors.textPrimary}
+                  weight="bold"
+                />
+              </IconButton>
+            ) : null}
+          </View>
         </View>
       ) : null}
     </View>
@@ -468,8 +664,22 @@ const styles = StyleSheet.create({
   referentialFallback: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SPACING.xs,
+    gap: SPACING.xs + 2,
     paddingHorizontal: SPACING.md,
+  },
+  statusNote: {
+    fontFamily: FONT_FAMILY.medium,
+    textAlign: 'center',
+  },
+  inlineActionBtn: {
+    minHeight: TOUCH_TARGET.minSize,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineActionText: {
+    fontFamily: FONT_FAMILY.semiBold,
   },
   revealedLabel: {
     fontFamily: FONT_FAMILY.bold,
@@ -497,6 +707,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
   },
+  rightControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
   speedPill: {
     minHeight: TOUCH_TARGET.minSize,
     minWidth: 64,
@@ -512,3 +727,4 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
   },
 });
+

@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Star, Timer } from 'phosphor-react-native';
-import type { Categoria, Sena } from '@/data/supabase/types';
+import type { Categoria, MultimediaSena, Sena } from '@/data/supabase/types';
 import { BottomSheetModal } from '@/ui/components/BottomSheetModal';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
@@ -35,6 +35,7 @@ interface PreGameSheetProps {
   categorias: readonly Categoria[];
   senas: readonly Sena[];
   favorites: readonly string[];
+  multimedia?: readonly MultimediaSena[];
   onClose: () => void;
   onStartGame: (config: GameRouteConfig) => void;
 }
@@ -56,6 +57,7 @@ export const PreGameSheet = memo(function PreGameSheet({
   categorias,
   senas,
   favorites,
+  multimedia,
   onClose,
   onStartGame,
 }: PreGameSheetProps) {
@@ -105,8 +107,18 @@ export const PreGameSheet = memo(function PreGameSheet({
         senas,
         categorias,
         favorites,
+        multimedia,
       }),
-    [activeMode, categorias, difficulty, favorites, filterScope, selectedCategoryId, senas],
+    [
+      activeMode,
+      categorias,
+      difficulty,
+      favorites,
+      filterScope,
+      multimedia,
+      selectedCategoryId,
+      senas,
+    ],
   );
 
   const timerSeconds = getTimerSecondsForDifficulty(difficulty);
@@ -151,6 +163,7 @@ export const PreGameSheet = memo(function PreGameSheet({
       visible={visible && mode !== null}
       onClose={onClose}
       title={definition.title}
+      scrollable={false}
       footer={
         <PrimaryButton
           label="Jugar ronda rápida"
@@ -175,6 +188,13 @@ export const PreGameSheet = memo(function PreGameSheet({
         >
           {definition.subtitle}
         </Text>
+
+        {evaluation.hasUsableMedia === false ? (
+          <MultichannelFeedback
+            tone="info"
+            message="Mientras se publican los videos e imágenes de estas señas, verás una ilustración referencial."
+          />
+        ) : null}
 
         <View style={styles.block}>
           <Text

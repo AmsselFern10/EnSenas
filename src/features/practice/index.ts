@@ -9,7 +9,6 @@ export {
   type LessonRoadmapNode,
   MINIGAME_DEFINITIONS,
   type MinigameDefinition,
-  PRACTICE_HUB_CONSTANTS,
   type PracticeActivityMode,
   QUESTION_COUNT_OPTIONS,
   type QuestionCount,
@@ -22,6 +21,7 @@ export {
   ConstructiveFeedbackFooter,
 } from './components/ConstructiveFeedbackFooter';
 export {
+  buildResultsCorrectItems,
   buildResultsReviewItems,
   ResultsSummaryView,
   type ResultsReviewSignItem,
@@ -33,7 +33,11 @@ export {
 } from './components/GameBoardDispatcher';
 export { GameHeaderBar } from './components/GameHeaderBar';
 export {
+  buildMediaFallbackChain,
   SignMediaPresenter,
+  type ResolvedMediaCandidate,
+  type SignMediaLoadState,
+  type SignMediaPresenterProps,
   type SignPresenterMediaMode,
 } from './components/SignMediaPresenter';
 export {
@@ -173,14 +177,21 @@ export {
   getMinigameDefinition,
   getRequiredSignCount,
   getTimerSecondsForDifficulty,
+  isCameraCategoryEligible,
+  isCameraSignEligible,
   isPracticeActivityMode,
   parseBooleanFlag,
+  parseCameraPracticeMode,
   parseDifficulty,
   parseFilterScope,
   parseGameRouteParams,
   parseQuestionCount,
   type PreGameFilterScope,
   type PreGamePoolEvaluation,
+  resolveCameraAccess,
+  type CameraAccessBlockReason,
+  type CameraAccessResult,
+  type ResolveCameraAccessInput,
 } from './utils/preGameConfig';
 export {
   type ResolveStreakStatusInput,

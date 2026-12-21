@@ -6,12 +6,17 @@ import {
 import { normalizeSearchText } from '@/utils/text';
 import type { EngineBuildConfig, EngineBuildResult, RoundAttemptRecord } from './types';
 import {
+  buildSequenceWithoutConsecutiveRepeats,
   createSeededRng,
   pickDistractorsSameOrAny,
   resolveEngineRoundCount,
+  resolveReadableSignLabel,
+  sanitizeUniqueSigns,
   selectSignPool,
   shuffleItems,
 } from './utils';
+
+export { resolveReadableSignLabel };
 
 export interface GuessSignOption {
   id: string;
@@ -36,43 +41,6 @@ export interface GuessSignQuestion {
   defaultPlaybackRate: VideoPlaybackSpeed;
 }
 
-const INVALID_LABEL_TOKENS = new Set(['null', 'undefined', 'nan']);
-
-/**
- * Devuelve una etiqueta legible garantizada a partir de `nombre_comun` con
- * respaldo seguro en `glosa` (nunca `"undefined"`, `"null"` o cadena vacía).
- */
-export function resolveReadableSignLabel(sena: Sena): string {
-  const rawCommon =
-    typeof sena.nombre_comun === 'string' ? sena.nombre_comun.trim() : '';
-  if (rawCommon && !INVALID_LABEL_TOKENS.has(rawCommon.toLowerCase())) {
-    return rawCommon;
-  }
-
-  const rawGlosa = typeof sena.glosa === 'string' ? sena.glosa.trim() : '';
-  if (rawGlosa && !INVALID_LABEL_TOKENS.has(rawGlosa.toLowerCase())) {
-    return rawGlosa;
-  }
-
-  return 'Seña LSN';
-}
-
-function sanitizeUniqueSigns(signs: readonly Sena[]): Sena[] {
-  const seenIds = new Set<string>();
-  const clean: Sena[] = [];
-
-  for (const sena of signs) {
-    if (!sena || !sena.activo) continue;
-    const id = typeof sena.id === 'string' ? sena.id.trim() : '';
-    const glosa = typeof sena.glosa === 'string' ? sena.glosa.trim() : '';
-    if (!id || !glosa || seenIds.has(id)) continue;
-    seenIds.add(id);
-    clean.push(sena);
-  }
-
-  return clean;
-}
-
 function buildHintData(target: Sena): GuessSignHintData {
   const isStatic = target.tipo === 'ESTATICA';
   return {
@@ -83,35 +51,6 @@ function buildHintData(target: Sena): GuessSignHintData {
     suggestion:
       'Observa la configuración de la mano y prueba la velocidad 0.5× si necesitas ver el detalle.',
   };
-}
-
-function buildSequenceWithoutConsecutiveRepeats(
-  pool: readonly Sena[],
-  questionCount: number,
-  rng: () => number,
-): Sena[] {
-  if (pool.length === 0 || questionCount <= 0) return [];
-
-  const result: Sena[] = [];
-  let lastId: string | null = null;
-
-  while (result.length < questionCount) {
-    const batch = shuffleItems(pool, rng);
-    if (batch.length > 1 && lastId && batch[0].id === lastId) {
-      const swapIdx = 1;
-      const tmp = batch[0];
-      batch[0] = batch[swapIdx];
-      batch[swapIdx] = tmp;
-    }
-
-    for (const item of batch) {
-      if (result.length >= questionCount) break;
-      result.push(item);
-      lastId = item.id;
-    }
-  }
-
-  return result;
 }
 
 function buildUniqueOptions(

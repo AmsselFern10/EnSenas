@@ -156,7 +156,7 @@ export function resolveStreakStatus(
     status,
     imageFileName: STREAK_IMAGE_BY_STATUS[status],
     imageAlt: STREAK_IMAGE_ALT_BY_STATUS[status],
-    actual,
+    actual: status === 'apagada' ? 0 : actual,
     maxima,
     todayKey,
     lastPracticeDateKey,

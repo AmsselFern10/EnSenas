@@ -9,6 +9,13 @@ export {
   type OnboardingSlideItem,
 } from './onboardingSlides';
 export { useAuthActions } from './useAuthActions';
+export { usePasswordRecovery } from './usePasswordRecovery';
+export {
+  buildAuthAccessHref,
+  buildEmailAuthHref,
+  resolvePostAuthRoute,
+  sanitizeReturnTo,
+} from './authNavigation';
 export {
   ALIAS_MAX_LENGTH,
   ALIAS_MIN_LENGTH,

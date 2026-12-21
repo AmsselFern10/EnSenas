@@ -32,7 +32,8 @@ export const ConstructiveFeedbackFooter = memo(function ConstructiveFeedbackFoot
   isLastRound,
   onContinue,
 }: ConstructiveFeedbackFooterProps) {
-  const { colors, borderWidth, hapticsEnabled, scaleFont } = useAppTheme();
+  const { colors, borderWidth, hapticsEnabled, scaleFont, triggerSoundCue } =
+    useAppTheme();
   const insets = useSafeAreaInsets();
   const lastFeedbackTriggerRef = useRef<string | null>(null);
 
@@ -45,8 +46,9 @@ export const ConstructiveFeedbackFooter = memo(function ConstructiveFeedbackFoot
     if (outcome === 'ACIERTO' && lastFeedbackTriggerRef.current !== key) {
       lastFeedbackTriggerRef.current = key;
       triggerSuccessHaptic(hapticsEnabled);
+      triggerSoundCue('success');
     }
-  }, [correctAnswerLabel, hapticsEnabled, outcome, visible]);
+  }, [correctAnswerLabel, hapticsEnabled, outcome, triggerSoundCue, visible]);
 
   if (!visible) {
     return null;

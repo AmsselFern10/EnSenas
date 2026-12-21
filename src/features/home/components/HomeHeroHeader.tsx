@@ -270,8 +270,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   streakPill: {
-    height: 34,
+    minHeight: 34,
     paddingHorizontal: SPACING.md,
+    paddingVertical: 4,
     borderRadius: RADII.pill,
     borderWidth: 1,
     flexDirection: 'row',

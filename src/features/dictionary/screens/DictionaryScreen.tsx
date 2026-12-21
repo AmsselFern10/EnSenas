@@ -1,5 +1,11 @@
-import React, { useCallback } from 'react';
-import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
+import React, { memo, useCallback } from 'react';
+import {
+  FlatList,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,17 +18,27 @@ import { DictionaryHeader } from '../components/DictionaryHeader';
 import { EmptySearchState } from '../components/EmptySearchState';
 import { SignCatalogCard } from '../components/SignCatalogCard';
 import { useDictionaryCatalog } from '../hooks/useDictionaryCatalog';
+import { buildSignDetailHref } from '../utils/dictionaryLinks';
 import { countSignsByCategory } from '../utils/searchSigns';
+import { buildCameraHref } from '@/features/practice';
 
 export interface DictionaryScreenProps {
   initialGroup?: string;
   initialQuery?: string;
 }
 
+const SignListSeparator = memo(function SignListSeparator() {
+  return <View style={styles.listGap} />;
+});
+
+const CategoryGridSeparator = memo(function CategoryGridSeparator() {
+  return <View style={styles.gridGap} />;
+});
+
 /**
  * Pantalla 1.1 Índice de Categorías, Búsqueda y Favoritas (Módulo 2).
- * - Sin consulta de texto: cuadrícula simétrica de 2 columnas con las 11 categorías oficiales (7 base + 4 complementarias).
- * - Con búsqueda, Favoritas o Con cámara: listado directo de señas coincidentes insensible a tildes (< 100 ms).
+ * - Sin consulta de texto: cuadrícula simétrica de 2 columnas (3 en pantallas anchas).
+ * - Con búsqueda, Favoritas o Con cámara: listado directo de señas coincidentes insensible a tildes.
  */
 export function DictionaryScreen({
   initialGroup,
@@ -46,6 +62,7 @@ export function DictionaryScreen({
     searchQuery,
     setSearchQuery,
     isSearching,
+    effectiveQuery,
     clearFilters,
     toggleFavorite,
   } = useDictionaryCatalog({ initialGroup, initialQuery });
@@ -54,15 +71,34 @@ export function DictionaryScreen({
     router.push(`/dictionary/${encodeURIComponent(categoryId)}` as Href);
   }, []);
 
-  const handleOpenSign = useCallback((signId: string) => {
-    router.push(`/dictionary/sign/${encodeURIComponent(signId)}` as Href);
-  }, []);
+  const handleOpenSign = useCallback(
+    (signId: string) => {
+      router.push(
+        buildSignDetailHref(signId, {
+          group: selectedGroup,
+          query: effectiveQuery,
+        }) as Href,
+      );
+    },
+    [effectiveQuery, selectedGroup],
+  );
 
-  const handlePressCamera = useCallback((sena: Sena) => {
-    if (!sena.soporta_camara) return;
-    const target = `/practice/camera?mode=sign&senaId=${encodeURIComponent(sena.id)}&categoryId=${encodeURIComponent(sena.categoria_id)}&glosa=${encodeURIComponent(sena.glosa.trim().toUpperCase())}`;
-    router.push(target as Href);
-  }, []);
+  const handlePressCamera = useCallback(
+    (sena: Sena) => {
+      if (sena.soporta_camara !== true || !cameraCategoryIds.has(sena.categoria_id)) {
+        return;
+      }
+      router.push(
+        buildCameraHref({
+          mode: 'sign',
+          senaId: sena.id,
+          categoryId: sena.categoria_id,
+          glosa: sena.glosa.trim().toUpperCase(),
+        }) as Href,
+      );
+    },
+    [cameraCategoryIds],
+  );
 
   const showSignList =
     isSearching ||
@@ -103,12 +139,23 @@ export function DictionaryScreen({
         categoryName={categoryMap.get(item.categoria_id)?.nombre}
         showCategoryBadge
         isFavorite={favoritesSet.has(item.id)}
+        supportsCamera={
+          item.soporta_camara === true &&
+          cameraCategoryIds.has(item.categoria_id)
+        }
         onPress={handleOpenSign}
         onToggleFavorite={(id) => void toggleFavorite(id)}
         onPressCamera={handlePressCamera}
       />
     ),
-    [categoryMap, favoritesSet, handleOpenSign, handlePressCamera, toggleFavorite],
+    [
+      cameraCategoryIds,
+      categoryMap,
+      favoritesSet,
+      handleOpenSign,
+      handlePressCamera,
+      toggleFavorite,
+    ],
   );
 
   const emptyMode =
@@ -145,8 +192,12 @@ export function DictionaryScreen({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
-          ItemSeparatorComponent={() => <View style={styles.listGap} />}
+          ItemSeparatorComponent={SignListSeparator}
           ListEmptyComponent={
             <EmptySearchState
               mode={emptyMode}
@@ -165,9 +216,13 @@ export function DictionaryScreen({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
           columnWrapperStyle={styles.gridRow}
           contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
-          ItemSeparatorComponent={() => <View style={styles.gridGap} />}
+          ItemSeparatorComponent={CategoryGridSeparator}
           ListEmptyComponent={
             <EmptySearchState
               mode={emptyMode}

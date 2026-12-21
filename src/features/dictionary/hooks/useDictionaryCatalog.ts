@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { isCameraEnabledCategoryName } from '@/ai/contract';
 import { useDictionaryStore } from '@/store/useDictionaryStore';
 import { useSessionStore } from '@/store/useSessionStore';
 import {
   buildCategoryMap,
+  buildSignSearchIndex,
   categorySupportsCamera,
+  countActiveFavorites,
   type DictionaryFilterGroup,
   filterCategories,
   filterSigns,
   isValidDictionaryGroup,
 } from '../utils/searchSigns';
+
+export const DICTIONARY_SEARCH_DEBOUNCE_MS = 150;
 
 export interface UseDictionaryCatalogOptions {
   categoryId?: string;
@@ -33,18 +38,38 @@ export function useDictionaryCatalog({
     initialGroup && isValidDictionaryGroup(initialGroup) ? initialGroup : 'TODAS',
   );
   const [searchQuery, setSearchQuery] = useState<string>(() => initialQuery ?? '');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>(
+    () => initialQuery ?? '',
+  );
 
   useEffect(() => {
     if (initialGroup && isValidDictionaryGroup(initialGroup)) {
       setSelectedGroup(initialGroup);
+    } else if (initialGroup === undefined) {
+      setSelectedGroup('TODAS');
     }
   }, [initialGroup]);
 
   useEffect(() => {
-    if (typeof initialQuery === 'string') {
+    if (typeof initialQuery === 'string' && initialQuery.trim().length > 0) {
       setSearchQuery(initialQuery);
+      setDebouncedQuery(initialQuery);
+    } else if (initialQuery === undefined) {
+      setSearchQuery('');
+      setDebouncedQuery('');
     }
   }, [initialQuery]);
+
+  useEffect(() => {
+    if (searchQuery.trim().length === 0) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, DICTIONARY_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     if (!hydrated) {
@@ -54,7 +79,17 @@ export function useDictionaryCatalog({
 
   const categoryMap = useMemo(() => buildCategoryMap(categorias), [categorias]);
 
+  const searchIndex = useMemo(
+    () => buildSignSearchIndex(senas, categorias),
+    [categorias, senas],
+  );
+
   const favoritesSet = useMemo(() => new Set(favorites), [favorites]);
+
+  const favoritesCount = useMemo(
+    () => countActiveFavorites(favorites, senas),
+    [favorites, senas],
+  );
 
   const activeCategory = useMemo(
     () => (categoryId ? categoryMap.get(categoryId) ?? null : null),
@@ -64,23 +99,46 @@ export function useDictionaryCatalog({
   const cameraCategoryIds = useMemo(() => {
     const ids = new Set<string>();
     for (const cat of categorias) {
-      if (categorySupportsCamera(cat.id, senas)) {
+      if (
+        cat.activo === true &&
+        isCameraEnabledCategoryName(cat.nombre) &&
+        categorySupportsCamera(cat.id, senas)
+      ) {
         ids.add(cat.id);
       }
     }
     return ids;
   }, [categorias, senas]);
 
+  const isSearching = debouncedQuery.trim().length > 0;
+  const shouldComputeCategories =
+    !categoryId &&
+    !isSearching &&
+    selectedGroup !== 'FAVORITAS' &&
+    selectedGroup !== 'CON_CAMARA';
+
   const filteredCategories = useMemo(
     () =>
-      filterCategories({
-        categorias,
-        senas,
-        favorites,
-        group: selectedGroup,
-        query: searchQuery,
-      }),
-    [categorias, senas, favorites, selectedGroup, searchQuery],
+      shouldComputeCategories
+        ? filterCategories({
+            categorias,
+            senas,
+            favorites,
+            group: selectedGroup,
+            query: debouncedQuery,
+            searchIndex,
+            isCameraCategory: isCameraEnabledCategoryName,
+          })
+        : [],
+    [
+      shouldComputeCategories,
+      categorias,
+      senas,
+      favorites,
+      selectedGroup,
+      debouncedQuery,
+      searchIndex,
+    ],
   );
 
   const filteredSigns = useMemo(
@@ -91,9 +149,19 @@ export function useDictionaryCatalog({
         favorites,
         categoryId,
         group: categoryId ? 'TODAS' : selectedGroup,
-        query: searchQuery,
+        query: debouncedQuery,
+        searchIndex,
+        isCameraCategory: isCameraEnabledCategoryName,
       }),
-    [senas, categorias, favorites, categoryId, selectedGroup, searchQuery],
+    [
+      senas,
+      categorias,
+      favorites,
+      categoryId,
+      selectedGroup,
+      debouncedQuery,
+      searchIndex,
+    ],
   );
 
   const toggleFavorite = useCallback(
@@ -106,10 +174,9 @@ export function useDictionaryCatalog({
 
   const clearFilters = useCallback(() => {
     setSearchQuery('');
+    setDebouncedQuery('');
     setSelectedGroup('TODAS');
   }, []);
-
-  const isSearching = searchQuery.trim().length > 0;
 
   return {
     hydrated,
@@ -117,7 +184,7 @@ export function useDictionaryCatalog({
     senas,
     favorites,
     favoritesSet,
-    favoritesCount: favorites.length,
+    favoritesCount,
     categoryMap,
     activeCategory,
     cameraCategoryIds,
@@ -128,6 +195,7 @@ export function useDictionaryCatalog({
     searchQuery,
     setSearchQuery,
     isSearching,
+    effectiveQuery: debouncedQuery,
     clearFilters,
     toggleFavorite,
   };

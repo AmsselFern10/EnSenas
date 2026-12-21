@@ -119,13 +119,23 @@ export function HomeScreen() {
   const handlePracticeNow = useCallback(() => {
     const item = activeSheetItem;
     setDemoMode(null);
-    if (item?.soportaCamara && item.sena.id) {
-      const target = `/practice/camera?mode=sign&senaId=${encodeURIComponent(item.sena.id)}&categoryId=${encodeURIComponent(item.categoryId)}&glosa=${encodeURIComponent(item.glosa)}`;
-      router.push(target as Href);
+    const categoryCameraEnabled = Boolean(
+      item?.categoryId &&
+        cameraCategories.some((entry) => entry.category.id === item.categoryId),
+    );
+    if (item?.soportaCamara && item.sena.id && categoryCameraEnabled) {
+      router.push(
+        buildCameraHref({
+          mode: 'sign',
+          senaId: item.sena.id,
+          categoryId: item.categoryId,
+          glosa: item.glosa,
+        }) as Href,
+      );
       return;
     }
     router.navigate('/(tabs)/practice?mode=games' as Href);
-  }, [activeSheetItem]);
+  }, [activeSheetItem, cameraCategories]);
 
   const handleOpenDictionary = useCallback(() => {
     const targetSignId = activeSheetItem?.sena?.id;

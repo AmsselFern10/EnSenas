@@ -1,7 +1,7 @@
 import React, { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Flame, WifiSlash } from 'phosphor-react-native';
-import { CurvedHeader } from '@/ui/components/CurvedHeader';
+import { CurvedTabBanner } from '@/ui/components/CurvedTabBanner';
 import { SegmentedControl, type SegmentedOption } from '@/ui/components/SegmentedControl';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
@@ -23,7 +23,7 @@ const HUB_SEGMENTS: readonly SegmentedOption<PracticeHubSegment>[] = [
 
 /**
  * Cabecera curva institucional del Hub de Práctica (2.0) con indicador discreto
- * de racha UTC-6 (sin XP ni vidas) y selector segmentado accesible (>= 48 dp).
+ * de racha UTC-6 (sin XP ni vidas) y selector segmentado accesible.
  */
 export const PracticeHeader = memo(function PracticeHeader({
   selectedSegment,
@@ -41,81 +41,90 @@ export const PracticeHeader = memo(function PracticeHeader({
         ? 'Sin racha hoy'
         : 'Sin conexión listo';
 
-  return (
-    <CurvedHeader radius="root">
-      <View style={styles.topRow}>
-        <Text
-          accessibilityRole="header"
+  const row1 = (
+    <View style={styles.topRow}>
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.82}
+        style={[
+          styles.title,
+          {
+            color: colors.onHeader,
+            fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding, 'h1'),
+          },
+        ]}
+      >
+        Practicar
+      </Text>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          streakDays > 0
+            ? `Ver detalle de mi racha: ${streakDays} ${streakDays === 1 ? 'día' : 'días'}`
+            : 'Ver detalle de mi racha'
+        }
+        accessibilityHint="Abre el detalle de tu racha sin salir de esta pantalla"
+        onPress={onStreakPress}
+        style={({ pressed }) => [
+          styles.streakTouchArea,
+          { opacity: pressed ? 0.78 : 1 },
+        ]}
+      >
+        <View
           style={[
-            styles.title,
+            styles.streakPill,
             {
-              color: colors.onHeader,
-              fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding, 'h1'),
+              backgroundColor: colors.headerGlassBg,
+              borderColor: colors.headerGlassBorder,
+              borderWidth,
             },
           ]}
         >
-          Practicar
-        </Text>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            streakDays > 0
-              ? `Ver detalle de mi racha: ${streakDays} ${streakDays === 1 ? 'día' : 'días'}`
-              : 'Ver detalle de mi racha'
-          }
-          accessibilityHint="Abre el detalle de tu racha sin salir de esta pantalla"
-          onPress={onStreakPress}
-          style={({ pressed }) => [
-            styles.streakTouchArea,
-            { opacity: pressed ? 0.78 : 1 },
-          ]}
-        >
-          <View
+          {streakDays > 0 ? (
+            <Flame size={15} color={colors.headerStreakIcon} weight="fill" />
+          ) : isOnline ? (
+            <View
+              style={[styles.dot, { backgroundColor: colors.headerStatusDot }]}
+            />
+          ) : (
+            <WifiSlash
+              size={15}
+              color={colors.headerSubtleText}
+              weight="bold"
+            />
+          )}
+          <Text
+            numberOfLines={1}
             style={[
-              styles.streakPill,
+              styles.streakText,
               {
-                backgroundColor: colors.headerGlassBg,
-                borderColor: colors.headerGlassBorder,
-                borderWidth,
+                color: colors.onHeader,
+                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
               },
             ]}
           >
-            {streakDays > 0 ? (
-              <Flame size={15} color={colors.headerStreakIcon} weight="fill" />
-            ) : isOnline ? (
-              <View
-                style={[styles.dot, { backgroundColor: colors.headerStatusDot }]}
-              />
-            ) : (
-              <WifiSlash
-                size={15}
-                color={colors.headerSubtleText}
-                weight="bold"
-              />
-            )}
-            <Text
-              style={[
-                styles.streakText,
-                {
-                  color: colors.onHeader,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                },
-              ]}
-            >
-              {statusText}
-            </Text>
-          </View>
-        </Pressable>
-      </View>
+            {statusText}
+          </Text>
+        </View>
+      </Pressable>
+    </View>
+  );
 
-      <SegmentedControl
-        variant="onHeader"
-        options={HUB_SEGMENTS}
-        selected={selectedSegment}
-        onSelect={onSelectSegment}
-      />
-    </CurvedHeader>
+  return (
+    <CurvedTabBanner
+      row1={row1}
+      row2={
+        <SegmentedControl
+          variant="onHeader"
+          options={HUB_SEGMENTS}
+          selected={selectedSegment}
+          onSelect={onSelectSegment}
+        />
+      }
+    />
   );
 });
 
@@ -128,6 +137,8 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   title: {
+    flex: 1,
+    minWidth: 0,
     fontFamily: FONT_FAMILY.bold,
     lineHeight: LINE_HEIGHTS.hero,
   },

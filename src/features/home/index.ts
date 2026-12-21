@@ -27,5 +27,5 @@ export {
   type StartupRouteInput,
   type StartupRouteTarget,
   useStartupRoute,
-} from './startupRoute';
+} from '@/core/navigation/startupRoute';
 export { type HomeDashboardData, useHomeDashboard } from './useHomeDashboard';

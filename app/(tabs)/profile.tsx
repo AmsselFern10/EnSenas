@@ -1,12 +1,14 @@
 import React from 'react';
-import { Text, View } from 'react-native';
-import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { Redirect, useLocalSearchParams, type Href } from 'expo-router';
+import { ProfileScreen } from '@/features/profile';
 
-export default function ProfilePlaceholderScreen() {
-  const { colors } = useAppTheme();
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center' }}>
-      <Text style={{ color: colors.textPrimary }}>Perfil — Fase 8</Text>
-    </View>
-  );
+export default function ProfileRoute() {
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  if (typeof section === 'string' && section.trim().length > 0) {
+    const clean = section.trim().toLowerCase();
+    const target =
+      clean === 'videos' ? '/settings?section=videos' : '/settings';
+    return <Redirect href={target as Href} />;
+  }
+  return <ProfileScreen />;
 }

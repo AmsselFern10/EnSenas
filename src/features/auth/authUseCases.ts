@@ -63,16 +63,24 @@ export function createAuthUseCases(deps: AuthUseCaseDeps) {
     async enterAsGuest(): Promise<AuthActionResult> {
       return runSingleAuth(async () => {
         deps.clearError();
-        await deps.completeOnboarding();
-        const session = await deps.enterAsGuest();
-        if (!session) {
+        try {
+          await deps.completeOnboarding().catch(() => {});
+          const session = await deps.enterAsGuest();
+          if (!session) {
+            return {
+              status: 'error',
+              message:
+                'No pudimos preparar tu sesión local de invitado. Intenta de nuevo.',
+            };
+          }
+          return { status: 'guest', session };
+        } catch {
           return {
             status: 'error',
             message:
               'No pudimos preparar tu sesión local de invitado. Intenta de nuevo.',
           };
         }
-        return { status: 'guest', session };
       });
     },
 
@@ -101,7 +109,7 @@ export function createAuthUseCases(deps: AuthUseCaseDeps) {
 
         try {
           await deps.signInWithEmail(email, input.password);
-          await deps.completeOnboarding();
+          await deps.completeOnboarding().catch(() => {});
           return { status: 'authenticated' };
         } catch (err) {
           return {
@@ -143,7 +151,7 @@ export function createAuthUseCases(deps: AuthUseCaseDeps) {
 
         try {
           await deps.signUpWithEmail(alias, email, input.password);
-          await deps.completeOnboarding();
+          await deps.completeOnboarding().catch(() => {});
           return { status: 'authenticated' };
         } catch (err) {
           if (isEmailConfirmationNotice(err)) {
@@ -172,7 +180,7 @@ export function createAuthUseCases(deps: AuthUseCaseDeps) {
 
         try {
           await deps.signInWithGoogle();
-          await deps.completeOnboarding();
+          await deps.completeOnboarding().catch(() => {});
           return { status: 'authenticated' };
         } catch (err) {
           if (isAuthCancelledError(err)) {
