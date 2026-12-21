@@ -12,13 +12,8 @@
 - *.temp
 - ~$*
 
-# --- Incluir únicamente carpetas 01..06 y README.md ---
-+ /01_Base_de_Datos/**
-+ /02_Diseno_de_Pantallas/**
-+ /03_Arquitectura_y_Stack/**
-+ /04_IA_y_Vision/**
-+ /05_Diagramas_UML/**
-+ /06_Identidad_Visual/**
+# --- Incluir únicamente la carpeta Diseños (01..06) y README.md ---
++ /Diseños/**
 + /README.md
 
 # --- Ignorar todo lo demás (código fuente ya respaldado en GitHub) ---

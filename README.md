@@ -6,7 +6,7 @@ Carpeta destinada a la aplicación móvil orientada al estudio del **Lenguaje de
 
 ## Especificación oficial de diseño
 
-Consulta el documento rector completo en [`02_Diseno_de_Pantallas/Diseño_Enseñas_Pantallas.md`](./02_Diseno_de_Pantallas/Diseño_Enseñas_Pantallas.md), alineado con **WCAG 2.2 Nivel AA**, **Mayer**, **DUA**, **m-Learning** e **ISO 9241-11**:
+Consulta el documento rector completo en [`Diseños/02_Diseno_de_Pantallas/Diseño_Enseñas_Pantallas.md`](./Diseños/02_Diseno_de_Pantallas/Diseño_Enseñas_Pantallas.md), alineado con **WCAG 2.2 Nivel AA**, **Mayer**, **DUA**, **m-Learning** e **ISO 9241-11**:
 
 - **Estilo oficial:** *Clean Academic EdTech — Operate Mode* (regla `60–30–10`, tema Claro `#F7F8F6` / `#FFFFFF`, tema Oscuro `#0B1120` / `#162032` y Cámara IA inmersiva fija `#0B1120`).
 - **Paleta cromática:** Primario Turquesa (`#0B6E68` Claro · `#2DD4BF` con tinta `#042F2E` Oscuro), Azul Pacífico puntual (`#0A5894` / `#38BDF8`) y Verde funcional (`#008240` / `#22C55E`), sin amarillo decorativo.
@@ -22,6 +22,6 @@ Consulta el documento rector completo en [`02_Diseno_de_Pantallas/Diseño_Enseñ
 
 ## Migraciones SQL y archivos locales en raíz
 
-- **Fuente oficial de migraciones:** `01_Base_de_Datos/v002_Auditoria_MVP/` (ver [`supabase/README.md`](./supabase/README.md); actualmente hasta `013_multimedia_integridad_y_sync_limites.sql`). No se duplican en `supabase/migrations/`.
+- **Fuente oficial de migraciones:** `supabase/migrations/` (5 migraciones consolidadas `0001`–`0005`; ver [`supabase/README.md`](./supabase/README.md) y [`supabase/CONSOLIDACION_MIGRACIONES.md`](./supabase/CONSOLIDACION_MIGRACIONES.md)). El histórico `001`–`014` se conserva como referencia en `Diseños/01_Base_de_Datos/v002_Auditoria_MVP/` y no debe reaplicarse.
 - **Herramientas y registros locales:** `sync_drive.ps1` (sincronización manual a Drive, ver `README_SINCRONIZACION.md`), `opencode.json` (configuración local de agente), y logs ignorados por `.gitignore` (`dev_log.txt`, `sync_log.txt`).
 

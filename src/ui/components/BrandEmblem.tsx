@@ -10,7 +10,7 @@ interface BrandEmblemProps {
 
 /**
  * Emblema vectorial oficial de EnSeñas con fondo 100 % transparente.
- * Trazos fieles al maestro 06_Identidad_Visual/enseñas_identidad_visual/diseños/icono_azul.svg sin recuadro blanco.
+ * Trazos fieles al maestro Diseños/06_Identidad_Visual/enseñas_identidad_visual/diseños/icono_azul.svg sin recuadro blanco.
  */
 export function BrandEmblem({
   size = 96,

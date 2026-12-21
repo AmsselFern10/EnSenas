@@ -1,6 +1,6 @@
 /**
  * Tipos congelados del esquema PostgreSQL / Supabase v3.1 (18 tablas en 5 dominios).
- * Fuente de verdad: 01_Base_de_Datos/v002_Auditoria_MVP/001_esquema_mvp_up.sql
+ * Fuente de verdad: Diseños/01_Base_de_Datos/v002_Auditoria_MVP/001_esquema_mvp_up.sql
  */
 
 export type Json =
