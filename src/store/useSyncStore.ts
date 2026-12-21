@@ -1,59 +1,135 @@
 import NetInfo, { type NetInfoSubscription } from '@react-native-community/netinfo';
 import { create } from 'zustand';
+import {
+  getActiveSessionOwnerId,
+  getSessionEpoch,
+} from '@/data/local/sessionContext';
+import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
+import { profileRepository } from '@/data/repositories/profileRepository';
 import { syncRepository } from '@/data/repositories/syncRepository';
 import { useDictionaryStore } from './useDictionaryStore';
+
+export const CATALOG_SYNC_TTL_MS = 15 * 60 * 1000;
+
+export interface SyncNowOptions {
+  forceCatalog?: boolean;
+}
 
 interface SyncState {
   isOnline: boolean;
   pendingQueueCount: number;
   isSyncing: boolean;
   lastSyncAt: string | null;
+  lastCatalogSyncAt: number | null;
   lastError: string | null;
   refreshPendingCount: () => Promise<void>;
-  syncNow: (isAuth: boolean) => Promise<void>;
+  syncNow: (isAuth: boolean, options?: SyncNowOptions) => Promise<void>;
+  cancelAndReset: () => void;
   startNetworkListener: (getIsAuth: () => boolean) => () => void;
 }
 
 let activeUnsubscribe: NetInfoSubscription | null = null;
+let activeSyncOwner: string | null = null;
 
 export const useSyncStore = create<SyncState>((set, get) => ({
   isOnline: false,
   pendingQueueCount: 0,
   isSyncing: false,
   lastSyncAt: null,
+  lastCatalogSyncAt: null,
   lastError: null,
 
   refreshPendingCount: async () => {
-    const count = await syncRepository.getPendingQueueCount();
+    const epoch = getSessionEpoch();
+    const ownerId = await getActiveSessionOwnerId();
+    const count = await syncRepository.getPendingQueueCount(ownerId);
+    if (epoch !== getSessionEpoch()) return;
     set({ pendingQueueCount: count });
   },
 
-  syncNow: async (isAuth) => {
-    if (get().isSyncing || !get().isOnline) return;
+  cancelAndReset: () => {
+    activeSyncOwner = null;
+    syncRepository.cancelPendingWork();
+    set({
+      isSyncing: false,
+      pendingQueueCount: 0,
+      lastSyncAt: null,
+      lastError: null,
+    });
+  },
+
+  syncNow: async (isAuth, options) => {
+    if (!get().isOnline) return;
+    const ownerId = await getActiveSessionOwnerId();
+    if (get().isSyncing) {
+      if (activeSyncOwner && activeSyncOwner !== ownerId) {
+        // La sesión cambió mientras una sincronización anterior seguía activa.
+        syncRepository.cancelPendingWork();
+        set({ isSyncing: false });
+      } else {
+        return;
+      }
+    }
+
+    const startEpoch = getSessionEpoch();
+    const isStale = () =>
+      getSessionEpoch() !== startEpoch || activeSyncOwner !== ownerId;
+
+    activeSyncOwner = ownerId;
     set({ isSyncing: true, lastError: null });
 
     try {
-      const catResult = await syncRepository.syncCatalog();
-      if (catResult?.updated) {
-        await useDictionaryStore.getState().hydrateCatalog();
+      const nowMs = Date.now();
+      const lastCatMs = get().lastCatalogSyncAt;
+      const shouldSyncCatalog =
+        Boolean(options?.forceCatalog) ||
+        lastCatMs === null ||
+        nowMs - lastCatMs >= CATALOG_SYNC_TTL_MS;
+
+      if (shouldSyncCatalog) {
+        const catResult = await syncRepository.syncCatalog();
+        if (isStale()) return;
+        if (catResult !== null) {
+          set({ lastCatalogSyncAt: nowMs });
+          if (catResult.updated) {
+            await useDictionaryStore.getState().hydrateCatalog();
+            if (isStale()) return;
+          }
+        }
       }
 
       if (isAuth) {
-        const res = await syncRepository.drainPracticeQueue();
+        const res = await syncRepository.drainPracticeQueue(ownerId);
+        if (isStale()) return;
         set({ pendingQueueCount: res.remainingCount });
+        await profileRepository.syncPendingPreferences().catch(() => false);
+        if (isStale()) return;
+        const syncedFavorites = await dictionaryRepository
+          .syncFavoritesIfAuthenticated()
+          .catch(() => null);
+        if (isStale()) return;
+        if (syncedFavorites) {
+          useDictionaryStore.setState({ favorites: syncedFavorites });
+        }
       } else {
         await get().refreshPendingCount();
       }
 
+      if (isStale()) return;
       set({
         isSyncing: false,
-        lastSyncAt: new Date().toISOString(),
+        lastSyncAt: new Date(nowMs).toISOString(),
       });
     } catch (err) {
+      if (isStale()) return;
       set({
         isSyncing: false,
         lastError: err instanceof Error ? err.message : 'Error de sincronización.',
       });
+    } finally {
+      if (activeSyncOwner === ownerId) {
+        activeSyncOwner = null;
+      }
     }
   },
 

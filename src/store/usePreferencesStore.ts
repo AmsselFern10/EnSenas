@@ -27,12 +27,18 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   },
 
   updatePreference: async (patch, userId, isAuth) => {
+    const previous = get().preferences;
     const next: AppPreferences = {
-      ...get().preferences,
+      ...previous,
       ...patch,
     };
     set({ preferences: next });
-    await profileRepository.savePreferences(next, userId, isAuth);
+    try {
+      await profileRepository.savePreferences(next, userId, isAuth);
+    } catch (err) {
+      set({ preferences: previous });
+      throw err;
+    }
   },
 
   setAllPreferences: (next) => {

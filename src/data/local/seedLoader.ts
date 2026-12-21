@@ -32,17 +32,112 @@ export function getBundledSeed(): FullSeedBundle {
   return seedBundle;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function sanitizeCategoria(raw: unknown): Categoria | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.nombre !== 'string' ||
+    !raw.nombre.trim() ||
+    (raw.grupo !== 'BASICAS' && raw.grupo !== 'INTERACCION' && raw.grupo !== 'ENTORNO') ||
+    typeof raw.icono !== 'string' ||
+    typeof raw.orden !== 'number' ||
+    typeof raw.activo !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw as unknown as Categoria;
+}
+
+function sanitizeSena(raw: unknown): Sena | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.categoria_id !== 'string' ||
+    !raw.categoria_id.trim() ||
+    typeof raw.glosa !== 'string' ||
+    !raw.glosa.trim() ||
+    typeof raw.nombre_comun !== 'string' ||
+    (raw.tipo !== 'ESTATICA' && raw.tipo !== 'DINAMICA') ||
+    typeof raw.configuracion_mano !== 'string' ||
+    typeof raw.punto_articulacion !== 'string' ||
+    typeof raw.orientacion_palma !== 'string' ||
+    typeof raw.movimiento_trazo !== 'string' ||
+    typeof raw.orden_en_categoria !== 'number' ||
+    typeof raw.soporta_camara !== 'boolean' ||
+    typeof raw.activo !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw as unknown as Sena;
+}
+
+function sanitizeMultimedia(raw: unknown): MultimediaSena | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.sena_id !== 'string' ||
+    !raw.sena_id.trim() ||
+    (raw.tipo_recurso !== 'VIDEO' && raw.tipo_recurso !== 'AVATAR' && raw.tipo_recurso !== 'IMAGEN') ||
+    typeof raw.etiqueta !== 'string' ||
+    typeof raw.storage_path !== 'string' ||
+    !raw.storage_path.trim() ||
+    typeof raw.tamano_bytes !== 'number' ||
+    !Number.isFinite(raw.tamano_bytes) ||
+    raw.tamano_bytes <= 0 ||
+    typeof raw.orden !== 'number' ||
+    typeof raw.activo !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw as unknown as MultimediaSena;
+}
+
+function sanitizeRecurso(raw: unknown): Recurso | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.slug !== 'string' ||
+    !raw.slug.trim() ||
+    typeof raw.titulo !== 'string' ||
+    !raw.titulo.trim() ||
+    typeof raw.tipo_recurso !== 'string' ||
+    typeof raw.es_local_bundle !== 'boolean' ||
+    typeof raw.orden !== 'number' ||
+    typeof raw.activo !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw as unknown as Recurso;
+}
+
+function sanitizeArray<T>(raw: unknown, guard: (item: unknown) => T | null): T[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: T[] = [];
+  for (const item of raw) {
+    const clean = guard(item);
+    if (clean) valid.push(clean);
+  }
+  return valid;
+}
+
 function isValidDictionaryCache(data: unknown): data is DictionaryCachePayload {
-  if (!data || typeof data !== 'object') return false;
-  const candidate = data as Partial<DictionaryCachePayload>;
+  if (!isRecord(data)) return false;
+  const categorias = sanitizeArray(data.categorias, sanitizeCategoria);
+  const senas = sanitizeArray(data.senas, sanitizeSena);
   return (
-    Array.isArray(candidate.categorias) &&
-    candidate.categorias.length > 0 &&
-    Array.isArray(candidate.senas) &&
-    candidate.senas.length > 0 &&
-    Array.isArray(candidate.multimedia_senas) &&
-    Array.isArray(candidate.tipos_actividad) &&
-    Array.isArray(candidate.articulos_culturales)
+    categorias.length > 0 &&
+    senas.length > 0 &&
+    Array.isArray(data.multimedia_senas) &&
+    Array.isArray(data.tipos_actividad) &&
+    Array.isArray(data.articulos_culturales)
   );
 }
 
@@ -89,26 +184,44 @@ export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
       articulos_culturales: seedBundle.articulos_culturales,
     };
     tasks.push(writeJsonStorage(STORAGE_KEYS.DICTIONARY_CACHE, dictionaryPayload));
-  } else if (needsSeedVersionUpgrade) {
-    const existingIds = new Set(dict.multimedia_senas.map((m) => m.id));
-    const existingOrderKeys = new Set(
-      dict.multimedia_senas.map((m) => `${m.sena_id}:${m.orden}`),
-    );
-    const missingSeedMedia = seedBundle.multimedia_senas.filter(
-      (item) =>
-        !existingIds.has(item.id) &&
-        !existingOrderKeys.has(`${item.sena_id}:${item.orden}`),
-    );
-    dictionaryPayload = {
-      ...dict,
-      version: seedBundle.version,
-      categorias: mergeSeedRowsById(dict.categorias, seedBundle.categorias),
-      senas: mergeSeedRowsById(dict.senas, seedBundle.senas),
-      multimedia_senas: [...dict.multimedia_senas, ...missingSeedMedia],
-    };
-    tasks.push(writeJsonStorage(STORAGE_KEYS.DICTIONARY_CACHE, dictionaryPayload));
   } else {
-    dictionaryPayload = dict;
+    const cleanCategorias = sanitizeArray(dict.categorias, sanitizeCategoria);
+    const cleanSenas = sanitizeArray(dict.senas, sanitizeSena);
+    const cleanMedia = sanitizeArray(dict.multimedia_senas, sanitizeMultimedia);
+
+    if (needsSeedVersionUpgrade) {
+      const existingIds = new Set(cleanMedia.map((m) => m.id));
+      const existingOrderKeys = new Set(
+        cleanMedia.map((m) => `${m.sena_id}:${m.orden}`),
+      );
+      const missingSeedMedia = seedBundle.multimedia_senas.filter(
+        (item) =>
+          !existingIds.has(item.id) &&
+          !existingOrderKeys.has(`${item.sena_id}:${item.orden}`),
+      );
+      dictionaryPayload = {
+        ...dict,
+        version: seedBundle.version,
+        categorias: mergeSeedRowsById(cleanCategorias, seedBundle.categorias),
+        senas: mergeSeedRowsById(cleanSenas, seedBundle.senas),
+        multimedia_senas: [...cleanMedia, ...missingSeedMedia],
+      };
+      tasks.push(writeJsonStorage(STORAGE_KEYS.DICTIONARY_CACHE, dictionaryPayload));
+    } else {
+      dictionaryPayload = {
+        ...dict,
+        categorias: cleanCategorias,
+        senas: cleanSenas,
+        multimedia_senas: cleanMedia,
+      };
+      if (
+        cleanCategorias.length !== dict.categorias.length ||
+        cleanSenas.length !== dict.senas.length ||
+        cleanMedia.length !== dict.multimedia_senas.length
+      ) {
+        tasks.push(writeJsonStorage(STORAGE_KEYS.DICTIONARY_CACHE, dictionaryPayload));
+      }
+    }
   }
 
   const directoryPayload = Array.isArray(dir) ? (dir as DirectorioApoyo[]) : seedBundle.directorio_apoyo;
@@ -121,9 +234,19 @@ export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
     tasks.push(writeJsonStorage(STORAGE_KEYS.FAQ_LOCAL, faqPayload));
   }
 
-  const recursosPayload = Array.isArray(rec) ? (rec as Recurso[]) : seedBundle.recursos;
+  const cleanRecursos = sanitizeArray(rec, sanitizeRecurso);
+  let recursosPayload: Recurso[];
   if (!Array.isArray(rec)) {
+    recursosPayload = seedBundle.recursos;
     tasks.push(writeJsonStorage(STORAGE_KEYS.RECURSOS_CACHE, recursosPayload));
+  } else if (needsSeedVersionUpgrade) {
+    recursosPayload = mergeSeedRowsById(cleanRecursos, seedBundle.recursos);
+    tasks.push(writeJsonStorage(STORAGE_KEYS.RECURSOS_CACHE, recursosPayload));
+  } else {
+    recursosPayload = cleanRecursos;
+    if (cleanRecursos.length !== rec.length) {
+      tasks.push(writeJsonStorage(STORAGE_KEYS.RECURSOS_CACHE, recursosPayload));
+    }
   }
 
   if (tasks.length > 0) {

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  type AccessibilityState,
   Pressable,
   StyleSheet,
   type StyleProp,
@@ -12,6 +13,7 @@ interface IconButtonProps {
   children: React.ReactNode;
   onPress: () => void;
   accessibilityLabel: string;
+  accessibilityState?: AccessibilityState;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -20,6 +22,7 @@ export function IconButton({
   children,
   onPress,
   accessibilityLabel,
+  accessibilityState,
   disabled = false,
   style,
 }: IconButtonProps) {
@@ -30,7 +33,7 @@ export function IconButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ ...accessibilityState, disabled }}
       disabled={disabled}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}

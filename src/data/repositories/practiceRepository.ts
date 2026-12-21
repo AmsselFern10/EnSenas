@@ -1,9 +1,13 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   readJsonStorage,
+  removeStorageItem,
   STORAGE_KEYS,
   writeJsonStorage,
 } from '@/data/local/asyncStorageKeys';
+import { getSessionEpoch } from '@/data/local/sessionContext';
 import { supabase } from '@/data/supabase/client';
+import { withQueryTimeout } from '@/data/supabase/queryTimeout';
 import {
   enqueuePracticeEvent,
   getOfflineSyncQueue,
@@ -33,14 +37,69 @@ export interface LocalPracticeStats {
   rachaActual: number;
   rachaMaxima: number;
   ultimaFechaLocal: string | null;
+  /**
+   * Ring buffer local (últimos 200 UUID) para idempotencia durable incluso
+   * después de drenar `@offline_sync_queue`.
+   */
+  recordedSessionIds?: string[];
+}
+
+const MAX_RECORDED_SESSION_IDS = 200;
+
+export interface CulturalQuizEntry {
+  score: number;
+  total: number;
+  completedAt: string;
 }
 
 export interface CulturalQuizProgress {
-  [articleSlug: string]: {
-    score: number;
-    total: number;
-    completedAt: string;
-  };
+  [articleSlug: string]: CulturalQuizEntry;
+}
+
+export function getCulturalQuizProgressStorageKey(
+  userId?: string | null,
+): string {
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  return cleanUserId.length > 0
+    ? `${STORAGE_KEYS.CULTURAL_QUIZ_PROGRESS}:${cleanUserId}`
+    : STORAGE_KEYS.CULTURAL_QUIZ_PROGRESS;
+}
+
+export function sanitizeCulturalQuizProgress(
+  raw: unknown,
+): CulturalQuizProgress {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean: CulturalQuizProgress = {};
+  for (const [slug, entry] of Object.entries(
+    raw as Record<string, unknown>,
+  )) {
+    const cleanSlug = typeof slug === 'string' ? slug.trim() : '';
+    if (!cleanSlug) continue;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    const score = record.score;
+    const total = record.total;
+    const completedAt = record.completedAt;
+    if (
+      typeof score !== 'number' ||
+      !Number.isInteger(score) ||
+      score < 0 ||
+      typeof total !== 'number' ||
+      !Number.isInteger(total) ||
+      total <= 0 ||
+      score > total ||
+      typeof completedAt !== 'string' ||
+      completedAt.trim().length === 0
+    ) {
+      continue;
+    }
+    clean[cleanSlug] = {
+      score,
+      total,
+      completedAt: completedAt.trim(),
+    };
+  }
+  return clean;
 }
 
 const DEFAULT_PRACTICE_STATS: LocalPracticeStats = {
@@ -52,6 +111,129 @@ const DEFAULT_PRACTICE_STATS: LocalPracticeStats = {
   rachaMaxima: 0,
   ultimaFechaLocal: null,
 };
+
+function toSafeNonNegativeInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0;
+}
+
+function sanitizeSignStats(
+  raw: unknown,
+): Record<string, LocalSignStat> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean: Record<string, LocalSignStat> = {};
+  for (const [rawId, rawEntry] of Object.entries(raw as Record<string, unknown>)) {
+    const senaId = typeof rawId === 'string' ? rawId.trim() : '';
+    if (!senaId) continue;
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+      continue;
+    }
+    const entry = rawEntry as Record<string, unknown>;
+    const rawAciertos = entry.aciertos;
+    const rawFallos = entry.fallos;
+    const hasAciertos =
+      typeof rawAciertos === 'number' && Number.isFinite(rawAciertos);
+    const hasFallos =
+      typeof rawFallos === 'number' && Number.isFinite(rawFallos);
+    if (!hasAciertos && !hasFallos) continue;
+    clean[senaId] = {
+      aciertos: hasAciertos ? Math.max(0, Math.floor(rawAciertos as number)) : 0,
+      fallos: hasFallos ? Math.max(0, Math.floor(rawFallos as number)) : 0,
+    };
+  }
+  return clean;
+}
+
+/**
+ * Sanea cualquier JSON parcial o legado de `@practice_stats` sin lanzar
+ * excepciones y sin dejar entrar entradas corruptas en `signStats`.
+ */
+export function sanitizeLocalPracticeStats(raw: unknown): LocalPracticeStats {
+  const source =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  const practiceDates = Array.isArray(source.practiceDates)
+    ? Array.from(
+        new Set(
+          source.practiceDates
+            .filter(
+              (date): date is string =>
+                typeof date === 'string' && date.trim().length > 0,
+            )
+            .map((date) => date.trim()),
+        ),
+      )
+    : [];
+  const storedUltimaFechaLocal = isValidDateKey(source.ultimaFechaLocal)
+    ? source.ultimaFechaLocal.trim()
+    : null;
+  const storedRachaActual =
+    typeof source.rachaActual === 'number' &&
+    Number.isFinite(source.rachaActual)
+      ? Math.max(0, Math.floor(source.rachaActual))
+      : null;
+  const storedRachaMaxima =
+    typeof source.rachaMaxima === 'number' &&
+    Number.isFinite(source.rachaMaxima)
+      ? Math.max(0, Math.floor(source.rachaMaxima))
+      : null;
+
+  const legacy =
+    storedUltimaFechaLocal === null ||
+    storedRachaActual === null ||
+    storedRachaMaxima === null
+      ? deriveLegacyStreak(practiceDates)
+      : null;
+
+  const rachaActual = storedRachaActual ?? legacy?.rachaActual ?? 0;
+  const rachaMaxima = Math.max(
+    storedRachaMaxima ?? legacy?.rachaMaxima ?? 0,
+    rachaActual,
+  );
+  const ultimaFechaLocal =
+    storedUltimaFechaLocal ?? legacy?.ultimaFechaLocal ?? null;
+
+  const recordedSessionIds = Array.isArray(source.recordedSessionIds)
+    ? Array.from(
+        new Set(
+          source.recordedSessionIds.filter(
+            (id): id is string => typeof id === 'string' && id.trim().length > 0,
+          ),
+        ),
+      ).slice(-MAX_RECORDED_SESSION_IDS)
+    : [];
+
+  return {
+    practiceDates,
+    totalSeconds:
+      typeof source.totalSeconds === 'number' &&
+      Number.isFinite(source.totalSeconds)
+        ? Math.max(0, source.totalSeconds)
+        : 0,
+    signStats: sanitizeSignStats(source.signStats),
+    lastActiveCategoryId:
+      typeof source.lastActiveCategoryId === 'string'
+        ? source.lastActiveCategoryId
+        : null,
+    rachaActual,
+    rachaMaxima,
+    ultimaFechaLocal,
+    recordedSessionIds,
+  };
+}
+
+async function backupCorruptedPracticeStats(raw: string): Promise<void> {
+  try {
+    await writeJsonStorage(STORAGE_KEYS.PRACTICE_STATS_BACKUP, {
+      corruptedAt: new Date().toISOString(),
+      raw: raw.slice(0, 100_000),
+    });
+  } catch {
+    // La copia de resguardo es best-effort; nunca debe impedir continuar.
+  }
+}
 
 const CALENDAR_DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -100,62 +282,40 @@ function deriveLegacyStreak(practiceDates: readonly string[]): {
 
 export const practiceRepository = {
   async getLocalStats(): Promise<LocalPracticeStats> {
-    const raw = await readJsonStorage<Partial<LocalPracticeStats>>(
-      STORAGE_KEYS.PRACTICE_STATS,
-      DEFAULT_PRACTICE_STATS,
-    );
-    const practiceDates = Array.isArray(raw.practiceDates)
-      ? raw.practiceDates.filter(
-          (date): date is string => typeof date === 'string' && date.trim().length > 0,
-        )
-      : [];
-    const storedUltimaFechaLocal = isValidDateKey(raw.ultimaFechaLocal)
-      ? raw.ultimaFechaLocal.trim()
-      : null;
-    const storedRachaActual =
-      typeof raw.rachaActual === 'number' && Number.isFinite(raw.rachaActual)
-        ? Math.max(0, Math.floor(raw.rachaActual))
-        : null;
-    const storedRachaMaxima =
-      typeof raw.rachaMaxima === 'number' && Number.isFinite(raw.rachaMaxima)
-        ? Math.max(0, Math.floor(raw.rachaMaxima))
-        : null;
-
-    const legacy =
-      storedUltimaFechaLocal === null ||
-      storedRachaActual === null ||
-      storedRachaMaxima === null
-        ? deriveLegacyStreak(practiceDates)
-        : null;
-
-    const rachaActual = storedRachaActual ?? legacy?.rachaActual ?? 0;
-    const rachaMaxima = Math.max(
-      storedRachaMaxima ?? legacy?.rachaMaxima ?? 0,
-      rachaActual,
-    );
-    const ultimaFechaLocal = storedUltimaFechaLocal ?? legacy?.ultimaFechaLocal ?? null;
-
-    return {
-      practiceDates,
-      totalSeconds:
-        typeof raw.totalSeconds === 'number' && Number.isFinite(raw.totalSeconds)
-          ? Math.max(0, raw.totalSeconds)
-          : 0,
-      signStats:
-        raw.signStats && typeof raw.signStats === 'object' && !Array.isArray(raw.signStats)
-          ? raw.signStats
-          : {},
-      lastActiveCategoryId:
-        typeof raw.lastActiveCategoryId === 'string' ? raw.lastActiveCategoryId : null,
-      rachaActual,
-      rachaMaxima,
-      ultimaFechaLocal,
-    };
+    let rawString: string | null = null;
+    try {
+      rawString = await AsyncStorage.getItem(STORAGE_KEYS.PRACTICE_STATS);
+    } catch {
+      return sanitizeLocalPracticeStats(DEFAULT_PRACTICE_STATS);
+    }
+    if (!rawString) {
+      return sanitizeLocalPracticeStats(DEFAULT_PRACTICE_STATS);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawString);
+    } catch {
+      await backupCorruptedPracticeStats(rawString);
+      return sanitizeLocalPracticeStats(DEFAULT_PRACTICE_STATS);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      await backupCorruptedPracticeStats(rawString);
+      return sanitizeLocalPracticeStats(DEFAULT_PRACTICE_STATS);
+    }
+    return sanitizeLocalPracticeStats(parsed);
   },
 
   async getFailedSignsQueue(): Promise<string[]> {
     const raw = await readJsonStorage<unknown>(STORAGE_KEYS.FAILED_SIGNS_QUEUE, []);
-    return Array.isArray(raw) ? (raw as string[]) : [];
+    if (!Array.isArray(raw)) return [];
+    return Array.from(
+      new Set(
+        raw
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter((id) => id.length > 0),
+      ),
+    );
   },
 
   async removeFromFailedSignsQueue(senaId: string): Promise<string[]> {
@@ -165,29 +325,61 @@ export const practiceRepository = {
     return next;
   },
 
-  async recordCompletedSession(event: OfflinePracticeEvent): Promise<LocalPracticeStats> {
-    // Idempotencia por UUID de sesión: un reintento del mismo evento no vuelve a sumar métricas
-    const existingQueue = await getOfflineSyncQueue();
-    if (existingQueue.some((item) => item.id === event.id)) {
-      return this.getLocalStats();
+  async recordCompletedSession(
+    event: OfflinePracticeEvent,
+    ownerId?: string | null,
+  ): Promise<LocalPracticeStats> {
+    const epoch = getSessionEpoch();
+    // Idempotencia durable por UUID de sesión: evita doble conteo tanto mientras
+    // está en cola como después de haber sido drenada.
+    const [existingQueue, currentStats] = await Promise.all([
+      getOfflineSyncQueue(),
+      this.getLocalStats(),
+    ]);
+    if (epoch !== getSessionEpoch()) {
+      return currentStats;
     }
+    const alreadyRecorded =
+      existingQueue.some((item) => item.id === event.id) ||
+      Boolean(currentStats.recordedSessionIds?.includes(event.id));
+    if (alreadyRecorded) {
+      return currentStats;
+    }
+
+    const cleanOwner =
+      typeof ownerId === 'string' && ownerId.trim().length > 0
+        ? ownerId.trim()
+        : typeof event.owner_id === 'string' && event.owner_id.trim().length > 0
+          ? event.owner_id.trim()
+          : null;
+    const ownedEvent: OfflinePracticeEvent = cleanOwner
+      ? { ...event, owner_id: cleanOwner }
+      : event;
 
     // Fallo parcial de la cola offline no debe impedir actualizar progreso local ni lanzar
     try {
-      await enqueuePracticeEvent(event);
+      await enqueuePracticeEvent(ownedEvent, cleanOwner);
     } catch {
       // Se continúa con estadísticas, racha y cola de repaso locales
     }
 
-    const stats = await this.getLocalStats();
+    const stats = currentStats;
     const dateKey = resolveManaguaDateKey(event.ocurrio_en);
     if (!stats.practiceDates.includes(dateKey)) {
       stats.practiceDates.push(dateKey);
     }
     const rawDuration = Number(event.duracion_segundos);
     const safeDuration =
-      Number.isFinite(rawDuration) && rawDuration >= 0 ? rawDuration : 0;
+      Number.isFinite(rawDuration) && rawDuration >= 0
+        ? Math.min(7200, rawDuration)
+        : 0;
     stats.totalSeconds += safeDuration;
+    const prevRecorded = Array.isArray(stats.recordedSessionIds)
+      ? stats.recordedSessionIds
+      : [];
+    stats.recordedSessionIds = [...prevRecorded, event.id].slice(
+      -MAX_RECORDED_SESSION_IDS,
+    );
     if (typeof event.categoria_id === 'string' && event.categoria_id.trim()) {
       stats.lastActiveCategoryId = event.categoria_id;
     }
@@ -234,6 +426,11 @@ export const practiceRepository = {
       stats.signStats[senaId] = prev;
     }
 
+    // La sesión pudo cerrarse durante las lecturas: no escribir datos de la cuenta anterior.
+    if (epoch !== getSessionEpoch()) {
+      return stats;
+    }
+
     // Tolerancia a fallos parciales de almacenamiento: cada escritura se intenta por separado
     await Promise.allSettled([
       writeJsonStorage(STORAGE_KEYS.PRACTICE_STATS, stats),
@@ -243,8 +440,19 @@ export const practiceRepository = {
     return stats;
   },
 
-  computeLocalSummary(stats: LocalPracticeStats): ResumenPerfil {
-    const values = Object.values(stats.signStats);
+  computeLocalSummary(
+    stats: LocalPracticeStats,
+    activeSenaIds?: ReadonlySet<string> | readonly string[] | null,
+  ): ResumenPerfil {
+    const allowedIds =
+      activeSenaIds === undefined || activeSenaIds === null
+        ? null
+        : activeSenaIds instanceof Set
+          ? activeSenaIds
+          : new Set(activeSenaIds);
+    const values = Object.entries(stats.signStats)
+      .filter(([senaId]) => allowedIds === null || allowedIds.has(senaId))
+      .map(([, value]) => value);
     const senas_practicadas = values.filter((v) => v.aciertos >= 1).length;
     const senas_dominadas = values.filter((v) => v.aciertos >= 3).length;
     let racha_actual = 0;
@@ -268,27 +476,38 @@ export const practiceRepository = {
     };
   },
 
-  async fetchProfileSummary(isAuth: boolean): Promise<ResumenPerfil> {
+  async fetchProfileSummary(
+    isAuth: boolean,
+    activeSenaIds?: ReadonlySet<string> | readonly string[] | null,
+  ): Promise<ResumenPerfil> {
     const localStats = await this.getLocalStats();
-    const localSummary = this.computeLocalSummary(localStats);
+    const localSummary = this.computeLocalSummary(localStats, activeSenaIds);
 
     if (!isAuth || !supabase) {
       return localSummary;
     }
 
     try {
-      const { data, error } = await supabase.rpc('resumen_perfil');
+      const { data, error } = await withQueryTimeout(
+        supabase.rpc('resumen_perfil'),
+        8_000,
+      );
       if (error || !data || data.length === 0) {
         return localSummary;
       }
       const row = data[0];
+      // La nube es la fuente autoritativa cuando está disponible. No se mezcla
+      // con Math.max porque ocultaría desincronizaciones reales entre cuentas.
       return {
-        senas_practicadas: Math.max(row.senas_practicadas, localSummary.senas_practicadas),
-        senas_dominadas: Math.max(row.senas_dominadas, localSummary.senas_dominadas),
-        racha_actual: Math.max(row.racha_actual, localSummary.racha_actual),
+        senas_practicadas: Math.max(
+          0,
+          Math.floor(Number(row.senas_practicadas) || 0),
+        ),
+        senas_dominadas: Math.max(0, Math.floor(Number(row.senas_dominadas) || 0)),
+        racha_actual: Math.max(0, Math.floor(Number(row.racha_actual) || 0)),
         tiempo_total_segundos: Math.max(
-          row.tiempo_total_segundos,
-          localSummary.tiempo_total_segundos,
+          0,
+          Math.floor(Number(row.tiempo_total_segundos) || 0),
         ),
       };
     } catch {
@@ -296,28 +515,92 @@ export const practiceRepository = {
     }
   },
 
-  async getCulturalQuizProgress(): Promise<CulturalQuizProgress> {
-    const raw = await readJsonStorage<unknown>(STORAGE_KEYS.CULTURAL_QUIZ_PROGRESS, {});
-    return raw && typeof raw === 'object' && !Array.isArray(raw)
-      ? (raw as CulturalQuizProgress)
-      : {};
+  async getCulturalQuizProgress(
+    userId?: string | null,
+  ): Promise<CulturalQuizProgress> {
+    const key = getCulturalQuizProgressStorageKey(userId);
+    const raw = await readJsonStorage<unknown>(key, {});
+    return sanitizeCulturalQuizProgress(raw);
+  },
+
+  /**
+   * Migra el progreso de quizzes culturales realizado como invitado a la clave
+   * privada `@cultural_quiz_progress:<userId>`, fusionando por fecha más reciente
+   * y limpiando la clave de invitado solo tras escribir correctamente la cuenta.
+   */
+  async migrateGuestCulturalQuizProgress(
+    userId: string,
+  ): Promise<CulturalQuizProgress> {
+    const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+    if (!cleanUserId) return this.getCulturalQuizProgress(null);
+    const guestKey = getCulturalQuizProgressStorageKey(null);
+    const userKey = getCulturalQuizProgressStorageKey(cleanUserId);
+    const [guestRaw, userProg] = await Promise.all([
+      readJsonStorage<unknown>(guestKey, {}),
+      this.getCulturalQuizProgress(cleanUserId),
+    ]);
+    const guestProgress = sanitizeCulturalQuizProgress(guestRaw);
+    if (Object.keys(guestProgress).length === 0) {
+      return userProg;
+    }
+    const merged: CulturalQuizProgress = { ...userProg };
+    for (const [slug, entry] of Object.entries(guestProgress)) {
+      const existing = merged[slug];
+      const existingMs = existing ? Date.parse(existing.completedAt) : Number.NaN;
+      const guestMs = Date.parse(entry.completedAt);
+      if (
+        !existing ||
+        !Number.isFinite(existingMs) ||
+        (Number.isFinite(guestMs) && guestMs >= existingMs)
+      ) {
+        merged[slug] = entry;
+      }
+    }
+    await writeJsonStorage(userKey, merged);
+    await removeStorageItem(guestKey).catch(() => {});
+    return merged;
   },
 
   async saveCulturalQuizResult(
     articleSlug: string,
     score: number,
     total: number,
+    userId?: string | null,
   ): Promise<CulturalQuizProgress> {
-    const current = await this.getCulturalQuizProgress();
+    const epoch = getSessionEpoch();
+    const key = getCulturalQuizProgressStorageKey(userId);
+    const current = await this.getCulturalQuizProgress(userId);
+    if (epoch !== getSessionEpoch()) {
+      return current;
+    }
+    const safeTotal =
+      typeof total === 'number' && Number.isInteger(total) && total > 0
+        ? total
+        : 0;
+    const safeScore =
+      typeof score === 'number' &&
+      Number.isInteger(score) &&
+      score >= 0 &&
+      score <= safeTotal
+        ? score
+        : 0;
+    if (safeTotal === 0) {
+      return current;
+    }
+    const cleanSlug = typeof articleSlug === 'string' ? articleSlug.trim() : '';
+    if (!cleanSlug) return current;
     const next: CulturalQuizProgress = {
       ...current,
-      [articleSlug]: {
-        score,
-        total,
+      [cleanSlug]: {
+        score: safeScore,
+        total: safeTotal,
         completedAt: new Date().toISOString(),
       },
     };
-    await writeJsonStorage(STORAGE_KEYS.CULTURAL_QUIZ_PROGRESS, next);
+    if (epoch !== getSessionEpoch()) {
+      return current;
+    }
+    await writeJsonStorage(key, next);
     return next;
   },
 };

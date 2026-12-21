@@ -58,6 +58,24 @@ export function getScaledFontSize(
   return Math.round(baseSize * cappedFactor * 10) / 10;
 }
 
+export const EDITORIAL_LINE_HEIGHT_RATIO = 1.52;
+export const UI_TITLE_LINE_HEIGHT_RATIO = 1.35;
+
+export function getLineHeightForFontSize(
+  fontSize: number,
+  ratio: number = EDITORIAL_LINE_HEIGHT_RATIO,
+): number {
+  const safeFontSize =
+    typeof fontSize === 'number' && Number.isFinite(fontSize) && fontSize > 0
+      ? fontSize
+      : 14;
+  const safeRatio =
+    typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0
+      ? ratio
+      : EDITORIAL_LINE_HEIGHT_RATIO;
+  return Math.round(safeFontSize * safeRatio);
+}
+
 export const BASE_FONT_SIZES = {
   splashWordmark: 22,
   h1Onboarding: 19,

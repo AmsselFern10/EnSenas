@@ -8,8 +8,8 @@ export const MANAGUA_OFFSET_MS = MANAGUA_UTC_OFFSET_HOURS * 60 * 60 * 1000;
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export const SPLASH_TIMINGS = {
-  holdMs: 3000,
-  reducedHoldMs: 450,
+  holdMs: 1700,
+  reducedHoldMs: 300,
   hydrationFailsafeMs: 5000,
 } as const;
 
@@ -30,6 +30,7 @@ export const NAVIGATION_TIMINGS = {
 
 export const VIDEO_PLAYBACK_SPEEDS = {
   normal: 1.0,
+  medium: 0.75,
   slow: 0.5,
 } as const;
 

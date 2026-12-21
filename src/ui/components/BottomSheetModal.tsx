@@ -1,7 +1,10 @@
 import React from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -19,6 +22,7 @@ interface BottomSheetModalProps {
   title: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  scrollable?: boolean;
 }
 
 export function BottomSheetModal({
@@ -27,6 +31,7 @@ export function BottomSheetModal({
   title,
   children,
   footer,
+  scrollable = true,
 }: BottomSheetModalProps) {
   const { colors, borderWidth, reducedMotion, scaleFont } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -39,7 +44,10 @@ export function BottomSheetModal({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <View style={[styles.overlay, { backgroundColor: colors.modalBackdrop }]}>
+      <KeyboardAvoidingView
+        style={[styles.overlay, { backgroundColor: colors.modalBackdrop }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <Pressable
           accessibilityLabel="Cerrar panel"
           style={StyleSheet.absoluteFill}
@@ -60,6 +68,7 @@ export function BottomSheetModal({
           <View style={[styles.handle, { backgroundColor: colors.border }]} />
           <View style={styles.header}>
             <Text
+              maxFontSizeMultiplier={1.35}
               style={[
                 styles.title,
                 {
@@ -74,10 +83,21 @@ export function BottomSheetModal({
               <X size={20} color={colors.textSecondary} weight="bold" />
             </IconButton>
           </View>
-          <View style={styles.body}>{children}</View>
+          {scrollable ? (
+            <ScrollView
+              style={styles.scrollBody}
+              contentContainerStyle={styles.scrollBodyContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={styles.body}>{children}</View>
+          )}
           {footer ? <View style={styles.footer}>{footer}</View> : null}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -86,8 +106,11 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   sheet: {
+    width: '100%',
+    maxWidth: 560,
     borderTopLeftRadius: RADII.sheet,
     borderTopRightRadius: RADII.sheet,
     paddingHorizontal: SPACING.lg,
@@ -114,6 +137,13 @@ const styles = StyleSheet.create({
   body: {
     flexShrink: 1,
     gap: SPACING.md,
+  },
+  scrollBody: {
+    flexShrink: 1,
+  },
+  scrollBodyContent: {
+    gap: SPACING.md,
+    paddingBottom: SPACING.xs,
   },
   footer: {
     paddingTop: SPACING.md,

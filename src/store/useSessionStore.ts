@@ -3,12 +3,30 @@ import {
   authRepository,
   type LocalUserSession,
 } from '@/data/repositories/authRepository';
+import { communityRepository } from '@/data/repositories/communityRepository';
 import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
+import { practiceRepository } from '@/data/repositories/practiceRepository';
 import { profileRepository } from '@/data/repositories/profileRepository';
 import { syncRepository } from '@/data/repositories/syncRepository';
+import { clearPrivateUserLocalData } from '@/data/local/privateUserData';
+import {
+  STORAGE_KEYS,
+  writeJsonStorage,
+} from '@/data/local/asyncStorageKeys';
+import {
+  buildSessionOwnerId,
+  bumpSessionEpoch,
+  getSessionEpoch,
+  onSessionNeedsReauth,
+} from '@/data/local/sessionContext';
+import {
+  hydratePracticeFromSession,
+  isPracticeHydratedFromSession,
+  registerSessionSnapshotProvider,
+  resetPracticeFromSession,
+} from './sessionBridge';
 import { usePreferencesStore } from './usePreferencesStore';
 import { useDictionaryStore } from './useDictionaryStore';
-import { usePracticeStore } from './usePracticeStore';
 import { useSyncStore } from './useSyncStore';
 
 interface SessionState {
@@ -24,36 +42,107 @@ interface SessionState {
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (alias: string, email: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
+  completeOAuthCallback: (callbackUrl: string) => Promise<boolean>;
   sendPasswordReset: (email: string) => Promise<void>;
   migrateGuestProgress: () => Promise<boolean>;
+  updateAlias: (alias: string) => Promise<void>;
   signOut: () => Promise<void>;
   clearError: () => void;
 }
 
 let migrationInFlight: Promise<boolean> | null = null;
 
-async function migrateGuestProgressToAccount(userId: string): Promise<boolean> {
+async function purgePreviousAccountLocalData(
+  previousSession: LocalUserSession | null,
+  nextUserId: string,
+): Promise<void> {
+  if (
+    !previousSession ||
+    previousSession.mode !== 'auth' ||
+    previousSession.userId === nextUserId
+  ) {
+    return;
+  }
+  // Cuenta A → Cuenta B sin signOut previo: nunca migrar ni reutilizar datos de A.
+  useSyncStore.getState().cancelAndReset();
+  syncRepository.cancelPendingWork();
+  await clearPrivateUserLocalData().catch(() => {});
+  await communityRepository.clearPrivateForumCache().catch(() => {});
+  resetPracticeFromSession();
+  useDictionaryStore.getState().resetPrivateState();
+}
+
+async function migrateGuestProgressToAccount(
+  userId: string,
+  previousGuestUserId?: string | null,
+  expectedEpoch?: number,
+): Promise<boolean> {
   if (!userId) return false;
   if (migrationInFlight) {
     return migrationInFlight;
   }
 
-  migrationInFlight = (async () => {
-    try {
-      const drainResult = await syncRepository.drainPracticeQueue();
-      await useSyncStore.getState().refreshPendingCount();
+  const startEpoch = expectedEpoch ?? getSessionEpoch();
+  const isCurrent = () => startEpoch === getSessionEpoch();
 
-      const [syncedFavs, syncedPrefs] = await Promise.all([
+  migrationInFlight = (async () => {
+    const targetOwner = buildSessionOwnerId('auth', userId);
+    let migrationComplete = false;
+    try {
+      if (previousGuestUserId) {
+        const guestOwner = buildSessionOwnerId('guest', previousGuestUserId);
+        await syncRepository
+          .adoptPracticeQueueOwner(guestOwner, targetOwner)
+          .catch(() => 0);
+      }
+      if (!isCurrent()) return false;
+
+      let drainRemaining = 1;
+      try {
+        const drainResult = await syncRepository.drainPracticeQueue(targetOwner);
+        drainRemaining = drainResult.remainingCount;
+      } catch {
+        drainRemaining = 1;
+      }
+      if (!isCurrent()) return false;
+
+      try {
+        await practiceRepository.migrateGuestCulturalQuizProgress(userId);
+      } catch {
+        // El quiz de invitado se conserva para reintento, sin bloquear el login.
+      }
+      if (!isCurrent()) return false;
+
+      const [favResult, prefResult] = await Promise.allSettled([
         dictionaryRepository.syncFavoritesFromCloud(userId),
         profileRepository.syncPreferencesFromCloud(userId),
       ]);
+      if (!isCurrent()) return false;
+      if (favResult.status === 'fulfilled') {
+        useDictionaryStore.setState({ favorites: favResult.value });
+      }
+      if (prefResult.status === 'fulfilled') {
+        usePreferencesStore.getState().setAllPreferences(prefResult.value);
+      }
 
-      useDictionaryStore.setState({ favorites: syncedFavs });
-      usePreferencesStore.getState().setAllPreferences(syncedPrefs);
-      await usePracticeStore.getState().refreshSummary(true);
-      return drainResult.remainingCount === 0;
+      // Rehidrata stats, cola de repaso y quiz cultural bajo la cuenta nueva.
+      await hydratePracticeFromSession(true, userId).catch(() => {});
+      if (!isCurrent()) return false;
+      await useSyncStore
+        .getState()
+        .refreshPendingCount()
+        .catch(() => {});
+      migrationComplete = drainRemaining === 0 && isCurrent();
+      return migrationComplete;
     } catch {
-      // Si falla la red durante la migración, @offline_sync_queue conserva todo intacto para reintento
+      // Si falla la red o una parte, la cola local se conserva para reintento.
+      if (isCurrent()) {
+        try {
+          await hydratePracticeFromSession(true, userId).catch(() => {});
+        } catch {
+          // Sin cambios adicionales
+        }
+      }
       return false;
     } finally {
       migrationInFlight = null;
@@ -62,6 +151,14 @@ async function migrateGuestProgressToAccount(userId: string): Promise<boolean> {
 
   return migrationInFlight;
 }
+
+onSessionNeedsReauth(() => {
+  const current = useSessionStore.getState().session;
+  if (!current || current.mode !== 'auth' || current.needsReauth) return;
+  const degraded: LocalUserSession = { ...current, needsReauth: true };
+  useSessionStore.setState({ session: degraded });
+  void writeJsonStorage(STORAGE_KEYS.USER_SESSION, degraded).catch(() => {});
+});
 
 export const useSessionStore = create<SessionState>((set, get) => ({
   session: null,
@@ -74,6 +171,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   clearError: () => set({ error: null }),
 
   hydrateSession: async () => {
+    bumpSessionEpoch();
     try {
       const [seen, current] = await Promise.all([
         authRepository.getOnboardingSeen(),
@@ -99,10 +197,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   enterAsGuest: async () => {
+    bumpSessionEpoch();
     set({ loading: true, error: null });
     try {
       const guest = await authRepository.startGuestSession();
       set({ session: guest, loading: false });
+      if (!isPracticeHydratedFromSession()) {
+        await hydratePracticeFromSession(false, guest.userId).catch(() => {});
+      }
+      await useSyncStore
+        .getState()
+        .refreshPendingCount()
+        .catch(() => {});
       return guest;
     } catch (err) {
       set({
@@ -114,12 +220,22 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   signInWithEmail: async (email, password) => {
+    const epoch = bumpSessionEpoch();
+    const previousSession = get().session;
     set({ loading: true, migrating: true, error: null });
     try {
       const session = await authRepository.signInWithEmail(email, password);
-      await migrateGuestProgressToAccount(session.userId);
+      if (epoch !== getSessionEpoch()) return;
+      await purgePreviousAccountLocalData(previousSession, session.userId);
+      await migrateGuestProgressToAccount(
+        session.userId,
+        previousSession?.mode === 'guest' ? previousSession.userId : null,
+        epoch,
+      );
+      if (epoch !== getSessionEpoch()) return;
       set({ session, loading: false, migrating: false });
     } catch (err) {
+      if (epoch !== getSessionEpoch()) return;
       set({
         loading: false,
         migrating: false,
@@ -130,12 +246,22 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   signUpWithEmail: async (alias, email, password) => {
+    const epoch = bumpSessionEpoch();
+    const previousSession = get().session;
     set({ loading: true, migrating: true, error: null });
     try {
       const session = await authRepository.signUpWithEmail(alias, email, password);
-      await migrateGuestProgressToAccount(session.userId);
+      if (epoch !== getSessionEpoch()) return;
+      await purgePreviousAccountLocalData(previousSession, session.userId);
+      await migrateGuestProgressToAccount(
+        session.userId,
+        previousSession?.mode === 'guest' ? previousSession.userId : null,
+        epoch,
+      );
+      if (epoch !== getSessionEpoch()) return;
       set({ session, loading: false, migrating: false });
     } catch (err) {
+      if (epoch !== getSessionEpoch()) return;
       set({
         loading: false,
         migrating: false,
@@ -146,12 +272,22 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   signInWithGoogle: async () => {
+    const epoch = bumpSessionEpoch();
+    const previousSession = get().session;
     set({ loading: true, migrating: true, error: null });
     try {
       const session = await authRepository.signInWithGoogleOAuth();
-      await migrateGuestProgressToAccount(session.userId);
+      if (epoch !== getSessionEpoch()) return;
+      await purgePreviousAccountLocalData(previousSession, session.userId);
+      await migrateGuestProgressToAccount(
+        session.userId,
+        previousSession?.mode === 'guest' ? previousSession.userId : null,
+        epoch,
+      );
+      if (epoch !== getSessionEpoch()) return;
       set({ session, loading: false, migrating: false });
     } catch (err) {
+      if (epoch !== getSessionEpoch()) return;
       set({
         loading: false,
         migrating: false,
@@ -159,6 +295,43 @@ export const useSessionStore = create<SessionState>((set, get) => ({
           err instanceof Error ? err.message : 'No fue posible continuar con Google.',
       });
       throw err;
+    }
+  },
+
+  completeOAuthCallback: async (callbackUrl) => {
+    const epoch = bumpSessionEpoch();
+    const previousSession = get().session;
+    set({ loading: true, migrating: true, error: null });
+    try {
+      const session = await authRepository.completeOAuthCallbackUrl(callbackUrl);
+      if (!session) {
+        if (epoch === getSessionEpoch()) {
+          set({ loading: false, migrating: false });
+        }
+        return false;
+      }
+      if (epoch !== getSessionEpoch()) return false;
+      await purgePreviousAccountLocalData(previousSession, session.userId);
+      await migrateGuestProgressToAccount(
+        session.userId,
+        previousSession?.mode === 'guest' ? previousSession.userId : null,
+        epoch,
+      );
+      if (epoch !== getSessionEpoch()) return false;
+      set({ session, loading: false, migrating: false });
+      return true;
+    } catch (err) {
+      if (epoch === getSessionEpoch()) {
+        set({
+          loading: false,
+          migrating: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'No fue posible completar el acceso con Google.',
+        });
+      }
+      return false;
     }
   },
 
@@ -186,16 +359,42 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
     set({ migrating: true });
     try {
-      return await migrateGuestProgressToAccount(current.userId);
+      return await migrateGuestProgressToAccount(
+        current.userId,
+        null,
+        getSessionEpoch(),
+      );
     } finally {
       set({ migrating: false });
     }
   },
 
+  updateAlias: async (alias) => {
+    const current = get().session;
+    if (!current || current.mode !== 'auth') return;
+    const cleanAlias = await profileRepository.updateAlias(current.userId, alias);
+    if (get().session?.userId !== current.userId) return;
+    const updated = await authRepository.updateLocalAlias(
+      cleanAlias,
+      current.userId,
+    );
+    if (get().session?.userId !== current.userId) return;
+    set({
+      session: updated ?? { ...current, alias: cleanAlias },
+    });
+  },
+
   signOut: async () => {
+    bumpSessionEpoch();
     set({ loading: true, error: null });
+    useSyncStore.getState().cancelAndReset();
+    syncRepository.cancelPendingWork();
     await authRepository.signOut();
-    const guest = await authRepository.getLocalSession();
-    set({ session: guest, loading: false, migrating: false });
+    resetPracticeFromSession();
+    useDictionaryStore.getState().resetPrivateState();
+    useSyncStore.getState().cancelAndReset();
+    set({ session: null, loading: false, migrating: false, error: null });
   },
 }));
+
+registerSessionSnapshotProvider(() => useSessionStore.getState().session);

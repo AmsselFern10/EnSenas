@@ -222,6 +222,8 @@ export interface Database {
           tipo_recurso: TipoRecursoMedia;
           etiqueta: string;
           storage_path: string;
+          poster_path?: string | null;
+          mime_type?: string | null;
           duracion_ms: number | null;
           tamano_bytes: number;
           es_referencial: boolean;
@@ -237,6 +239,8 @@ export interface Database {
           tipo_recurso: TipoRecursoMedia;
           etiqueta: string;
           storage_path: string;
+          poster_path?: string | null;
+          mime_type?: string | null;
           duracion_ms?: number | null;
           tamano_bytes: number;
           es_referencial?: boolean;
@@ -455,6 +459,7 @@ export interface Database {
           hilo_id: string | null;
           comentario_id: string | null;
           motivo: MotivoReporte;
+          detalle: string | null;
           created_at: string;
         };
         Insert: {
@@ -463,6 +468,7 @@ export interface Database {
           hilo_id?: string | null;
           comentario_id?: string | null;
           motivo: MotivoReporte;
+          detalle?: string | null;
         };
         Update: never;
         Relationships: [];
@@ -572,6 +578,8 @@ export interface Database {
           tipo_recurso: string;
           storage_path: string | null;
           url_externa: string | null;
+          mime_type?: string | null;
+          thumbnail_path?: string | null;
           es_local_bundle: boolean;
           tamano_bytes: number | null;
           orden: number;
@@ -587,6 +595,8 @@ export interface Database {
           tipo_recurso?: string;
           storage_path?: string | null;
           url_externa?: string | null;
+          mime_type?: string | null;
+          thumbnail_path?: string | null;
           es_local_bundle?: boolean;
           tamano_bytes?: number | null;
           orden?: number;
@@ -634,13 +644,91 @@ export interface Database {
         };
         Returns: void;
       };
+      obtener_tombstones_catalogo: {
+        Args: { p_desde: string };
+        Returns: {
+          tabla: string;
+          id: string;
+          updated_at: string;
+        }[];
+      };
+      editar_propio_hilo: {
+        Args: {
+          p_id: string;
+          p_titulo: string;
+          p_cuerpo: string;
+          p_etiqueta: EtiquetaForo;
+        };
+        Returns: Database['public']['Tables']['hilos_foro']['Row'];
+      };
+      editar_propio_comentario: {
+        Args: {
+          p_id: string;
+          p_contenido: string;
+        };
+        Returns: Database['public']['Tables']['comentarios_foro']['Row'];
+      };
       eliminar_propio_hilo: {
         Args: { p_id: string };
-        Returns: void;
+        Returns: boolean;
       };
       eliminar_propio_comentario: {
         Args: { p_id: string };
-        Returns: void;
+        Returns: boolean;
+      };
+      votar_contenido_foro: {
+        Args: {
+          p_hilo_id?: string | null;
+          p_comentario_id?: string | null;
+          p_tipo_voto?: TipoVoto;
+        };
+        Returns: {
+          next_vote: TipoVoto | null;
+          votos_count: number;
+        }[];
+      };
+      reportar_contenido_foro: {
+        Args: {
+          p_hilo_id?: string | null;
+          p_comentario_id?: string | null;
+          p_motivo?: MotivoReporte;
+          p_detalle?: string | null;
+        };
+        Returns: {
+          ocultado_preventivo: boolean;
+          estado_actual: EstadoContenidoForo;
+        }[];
+      };
+      buscar_hilos_foro: {
+        Args: {
+          p_query?: string | null;
+          p_etiqueta?: EtiquetaForo | null;
+          p_solo_mis_hilos?: boolean;
+          p_solo_me_gusta?: boolean;
+          p_con_votos_positivos?: boolean;
+          p_fecha_desde?: string | null;
+          p_fecha_hasta?: string | null;
+          p_orden?: 'RECIENTES' | 'ANTIGUOS' | 'MAS_VOTADOS';
+          p_cursor_created_at?: string | null;
+          p_cursor_votos?: number | null;
+          p_cursor_id?: string | null;
+          p_limit?: number;
+        };
+        Returns: {
+          id: string;
+          usuario_id: string;
+          autor_alias: string;
+          titulo: string;
+          extracto: string;
+          etiqueta: EtiquetaForo;
+          votos_count: number;
+          respuestas_count: number;
+          estado: EstadoContenidoForo;
+          created_at: string;
+          updated_at: string;
+          mi_voto: TipoVoto | null;
+          ya_reporte: boolean;
+        }[];
       };
     };
     Enums: Record<string, never>;
@@ -669,3 +757,5 @@ export type Recurso = Database['public']['Tables']['recursos']['Row'];
 export type HiloForoConConteo = Database['public']['Views']['v_hilos_foro']['Row'];
 export type ProgresoSena = Database['public']['Views']['v_progreso_senas']['Row'];
 export type ResumenPerfil = Database['public']['Functions']['resumen_perfil']['Returns'][number];
+export type OrdenForo = 'RECIENTES' | 'ANTIGUOS' | 'MAS_VOTADOS';
+export type HiloForoBuscado = Database['public']['Functions']['buscar_hilos_foro']['Returns'][number];

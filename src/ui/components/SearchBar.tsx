@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { MagnifyingGlass, X } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
+import { SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import { TAB_BANNER_CONTROL_RADIUS } from './CurvedTabBanner';
 import { IconButton } from './IconButton';
 
 interface SearchBarProps {
@@ -17,7 +18,8 @@ export function SearchBar({
   onChangeText,
   placeholder = 'Buscar seña o glosa...',
 }: SearchBarProps) {
-  const { colors, borderWidth } = useAppTheme();
+  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const [focused, setFocused] = useState(false);
 
   return (
     <View
@@ -25,8 +27,8 @@ export function SearchBar({
         styles.container,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth,
+          borderColor: focused ? colors.primary : colors.border,
+          borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
         },
       ]}
     >
@@ -34,16 +36,20 @@ export function SearchBar({
       <TextInput
         value={value}
         onChangeText={onChangeText}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         placeholder={placeholder}
         placeholderTextColor={colors.textSecondary}
         accessibilityLabel={placeholder}
         returnKeyType="search"
         autoCorrect={false}
         autoCapitalize="none"
+        maxFontSizeMultiplier={1.35}
         style={[
           styles.input,
           {
             color: colors.textPrimary,
+            fontSize: scaleFont(BASE_FONT_SIZES.inputMin, 'body'),
           },
         ]}
       />
@@ -62,7 +68,7 @@ export function SearchBar({
 const styles = StyleSheet.create({
   container: {
     minHeight: TOUCH_TARGET.secondaryButtonHeight,
-    borderRadius: RADII.button,
+    borderRadius: TAB_BANNER_CONTROL_RADIUS,
     paddingLeft: SPACING.md,
     paddingRight: SPACING.xs,
     flexDirection: 'row',
@@ -71,8 +77,8 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     fontFamily: FONT_FAMILY.regular,
-    fontSize: BASE_FONT_SIZES.inputMin,
     paddingVertical: SPACING.sm,
   },
 });
