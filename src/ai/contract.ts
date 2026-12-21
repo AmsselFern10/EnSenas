@@ -1,3 +1,5 @@
+import { normalizeSearchText } from '@/utils/text';
+
 /**
  * Contrato técnico congelado para Edge AI (MediaPipe Hands + TensorFlow Lite).
  * Paridad matemática estricta (< 1e-5) con Dataset_LSN/ y Contrato_Landmarks_y_Datos_IA.md.
@@ -38,3 +40,16 @@ export const CAMERA_ENABLED_CATEGORY_NAMES = [
   'Estados de ánimo',
   'Saludos y normas de cortesía',
 ] as const;
+
+const CAMERA_ENABLED_CATEGORY_KEYS = new Set(
+  CAMERA_ENABLED_CATEGORY_NAMES.map((name) => normalizeSearchText(name)),
+);
+
+/**
+ * Única fuente de verdad para la lista oficial de 5 categorías habilitadas
+ * para práctica con cámara. Compara sin distinguir tildes ni mayúsculas.
+ */
+export function isCameraEnabledCategoryName(name: string): boolean {
+  if (typeof name !== 'string' || name.trim().length === 0) return false;
+  return CAMERA_ENABLED_CATEGORY_KEYS.has(normalizeSearchText(name));
+}
