@@ -1,0 +1,4 @@
+project_id = "hybxbsvboterhjsjxzdx"
+
+[functions.tutor-lsn]
+verify_jwt = true

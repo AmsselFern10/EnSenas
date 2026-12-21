@@ -1,25 +1,10 @@
 # ============================================================
 # .rcloneignore — Exclusiones de sync para Google Drive
 # Proyecto: EnSeñas / App_EnSeñas
-# Formato: rclone filter rules (NO es .gitignore)
+# Formato: rclone filter rules (primera coincidencia gana)
 # ============================================================
 
-# --- Dependencias, builds y cachés de desarrollo (uso futuro) ---
-- node_modules/**
-- .expo/**
-- .expo-shared/**
-- android/build/**
-- android/.gradle/**
-- ios/build/**
-- dist/**
-- build/**
-- .git/**
-
-# --- Variables de entorno locales (no subir secretos) ---
-- .env.local
-- .env.*.local
-
-# --- Archivos del sistema y basura ---
+# --- Archivos del sistema y basura (en cualquier carpeta) ---
 - .DS_Store
 - Thumbs.db
 - desktop.ini
@@ -27,11 +12,14 @@
 - *.temp
 - ~$*
 
-# --- Logs y caché de herramientas ---
-- *.log
-- sync_log.txt
-- __pycache__/**
-- *.pyc
+# --- Incluir únicamente carpetas 01..06 y README.md ---
++ /01_Base_de_Datos/**
++ /02_Diseno_de_Pantallas/**
++ /03_Arquitectura_y_Stack/**
++ /04_IA_y_Vision/**
++ /05_Diagramas_UML/**
++ /06_Identidad_Visual/**
++ /README.md
 
-# --- Incluir todo lo demás ---
-+ **
+# --- Ignorar todo lo demás (código fuente ya respaldado en GitHub) ---
+- **
