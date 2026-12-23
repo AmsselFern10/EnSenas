@@ -26,6 +26,10 @@ Diseños/
 # Bitácora local de cambios de la IA (no subir a GitHub)
 dev_log.txt
 
+# Configuración local de herramientas de desarrollo / CLI (no subir a GitHub)
+opencode.json
+supabase/.temp/
+
 # Logs y sistema
 npm-debug.*
 yarn-debug.*
