@@ -5,6 +5,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Animated, {
@@ -114,6 +115,8 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
 }: SignMediaPresenterProps) {
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const isCompactHeight = windowHeight < 680;
   const playbackCtx = useGamePlayback();
   const isOnline = isOnlineProp ?? playbackCtx.isOnline ?? false;
   const wifiOnly = wifiOnlyProp ?? playbackCtx.wifiOnly ?? true;
@@ -364,7 +367,7 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
       <View
         style={[
           styles.stage,
-          compact && styles.stageCompact,
+          compact ? styles.stageCompact : isCompactHeight ? styles.stageShortScreen : null,
           {
             backgroundColor: isVideoReady
               ? colors.cameraBackground
@@ -651,6 +654,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  stageShortScreen: {
+    aspectRatio: 16 / 8,
+    minHeight: 128,
   },
   stageCompact: {
     aspectRatio: 1,

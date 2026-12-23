@@ -357,10 +357,15 @@ export const practiceRepository = {
       : event;
 
     // Fallo parcial de la cola offline no debe impedir actualizar progreso local ni lanzar
+    let enqueueSucceeded = false;
     try {
       await enqueuePracticeEvent(ownedEvent, cleanOwner);
+      enqueueSucceeded = true;
     } catch {
       // Se continúa con estadísticas, racha y cola de repaso locales
+    }
+    if (!enqueueSucceeded) {
+      return currentStats;
     }
 
     const stats = currentStats;

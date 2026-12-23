@@ -513,12 +513,8 @@ export function createLruVideoCache(
           }
         }
 
-        await withIndexLock(async () => {
-          const index = await readIndex();
-          const trimmed = await evictUntilFits(index, expectedSizeBytes);
-          await writeIndex(trimmed);
-        });
-
+        // La evicción se aplica solo después de descargar y validar el nuevo
+        // archivo; así una descarga fallida no destruye entradas válidas.
         const downloaded = await fsAdapter.downloadToCache(remoteUrl, safePath, {
           signal,
           timeoutMs,
@@ -643,6 +639,7 @@ export function createLruVideoCache(
 
   async function getCacheStats(): Promise<LruCacheStats> {
     const index = await readIndex();
+    applyPendingAccessTimestamps(index);
     const entries = Object.values(index);
     return {
       usedBytes: computeTotalBytes(index),

@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,6 +36,8 @@ export function BottomSheetModal({
 }: BottomSheetModalProps) {
   const { colors, borderWidth, reducedMotion, scaleFont } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const isCompactHeight = windowHeight < 680;
 
   return (
     <Modal
@@ -57,16 +60,30 @@ export function BottomSheetModal({
           accessibilityViewIsModal
           style={[
             styles.sheet,
+            isCompactHeight ? styles.sheetCompact : null,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
               borderWidth,
-              paddingBottom: Math.max(insets.bottom, SPACING.lg) + SPACING.sm,
+              paddingBottom:
+                Math.max(insets.bottom, isCompactHeight ? SPACING.sm : SPACING.lg) +
+                (isCompactHeight ? 2 : SPACING.sm),
             },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          <View style={styles.header}>
+          <View
+            style={[
+              styles.handle,
+              isCompactHeight ? styles.handleCompact : null,
+              { backgroundColor: colors.border },
+            ]}
+          />
+          <View
+            style={[
+              styles.header,
+              isCompactHeight ? styles.headerCompact : null,
+            ]}
+          >
             <Text
               maxFontSizeMultiplier={1.35}
               style={[
@@ -86,16 +103,30 @@ export function BottomSheetModal({
           {scrollable ? (
             <ScrollView
               style={styles.scrollBody}
-              contentContainerStyle={styles.scrollBodyContent}
+              contentContainerStyle={[
+                styles.scrollBodyContent,
+                isCompactHeight ? styles.scrollBodyContentCompact : null,
+              ]}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
               {children}
             </ScrollView>
           ) : (
-            <View style={styles.body}>{children}</View>
+            <View style={[styles.body, isCompactHeight ? styles.bodyCompact : null]}>
+              {children}
+            </View>
           )}
-          {footer ? <View style={styles.footer}>{footer}</View> : null}
+          {footer ? (
+            <View
+              style={[
+                styles.footer,
+                isCompactHeight ? styles.footerCompact : null,
+              ]}
+            >
+              {footer}
+            </View>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -117,6 +148,11 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.sm,
     maxHeight: '85%',
   },
+  sheetCompact: {
+    maxHeight: '92%',
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.xs + 2,
+  },
   handle: {
     width: 40,
     height: 4,
@@ -124,11 +160,17 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: SPACING.sm,
   },
+  handleCompact: {
+    marginBottom: SPACING.xs,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: SPACING.sm,
+  },
+  headerCompact: {
+    marginBottom: SPACING.xs,
   },
   title: {
     fontFamily: FONT_FAMILY.bold,
@@ -138,6 +180,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     gap: SPACING.md,
   },
+  bodyCompact: {
+    gap: SPACING.sm,
+  },
   scrollBody: {
     flexShrink: 1,
   },
@@ -145,7 +190,14 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     paddingBottom: SPACING.xs,
   },
+  scrollBodyContentCompact: {
+    gap: SPACING.sm,
+    paddingBottom: 2,
+  },
   footer: {
     paddingTop: SPACING.md,
+  },
+  footerCompact: {
+    paddingTop: SPACING.sm,
   },
 });

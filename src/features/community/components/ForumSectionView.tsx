@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type ListRenderItemInfo,
   type NativeScrollEvent,
@@ -66,6 +67,8 @@ export const ForumSectionView = memo(function ForumSectionView({
       const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
         useAppTheme();
       const insets = useSafeAreaInsets();
+      const { width: windowWidth } = useWindowDimensions();
+      const isCompactWidth = windowWidth <= 380;
       const feed = useForumFeed(true);
       const {
         threads,
@@ -514,7 +517,11 @@ export const ForumSectionView = memo(function ForumSectionView({
               <SearchBar
                 value={searchQuery}
                 onChangeText={handleSearchChange}
-                placeholder="Buscar por tema, título o autor..."
+                placeholder={
+                  isCompactWidth
+                    ? 'Buscar...'
+                    : 'Buscar por tema, título o autor...'
+                }
               />
             </View>
 
@@ -527,7 +534,7 @@ export const ForumSectionView = memo(function ForumSectionView({
                 handleOpenNewThread();
               }}
               style={({ pressed }) => [
-                styles.newButton,
+                isCompactWidth ? styles.newButtonCompact : styles.newButton,
                 {
                   backgroundColor: colors.primary,
                   borderColor: colors.primary,
@@ -536,19 +543,21 @@ export const ForumSectionView = memo(function ForumSectionView({
                 },
               ]}
             >
-              <Plus size={16} color={colors.onPrimary} weight="bold" />
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.newButtonText,
-                  {
-                    color: colors.onPrimary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                Nuevo
-              </Text>
+              <Plus size={18} color={colors.onPrimary} weight="bold" />
+              {!isCompactWidth ? (
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.newButtonText,
+                    {
+                      color: colors.onPrimary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    },
+                  ]}
+                >
+                  Nuevo
+                </Text>
+              ) : null}
             </Pressable>
 
             <Pressable
@@ -764,6 +773,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: SPACING.xs,
+    flexShrink: 0,
+  },
+  newButtonCompact: {
+    width: 44,
+    height: 44,
+    borderRadius: RADII.button,
+    alignItems: 'center',
+    justifyContent: 'center',
     flexShrink: 0,
   },
   newButtonText: {

@@ -400,7 +400,7 @@ export function ProfileScreen() {
                 {displayName}
               </Text>
               <Text maxFontSizeMultiplier={1.35}
-                numberOfLines={1}
+                numberOfLines={2}
                 style={[
                   styles.headerSecondary,
                   {

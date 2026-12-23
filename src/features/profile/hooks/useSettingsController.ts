@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, type LayoutChangeEvent } from 'react-native';
 import Constants from 'expo-constants';
 import { checkIsWifiConnection } from '@/data/local/networkAdapter';
+import { resourceDownloads } from '@/data/local/resourceDownloads';
 import {
   type AppPreferences,
   DEFAULT_APP_PREFERENCES,
@@ -13,7 +14,7 @@ import { useSyncStore } from '@/store/useSyncStore';
 import type { FeedbackTone } from '@/ui/components/MultichannelFeedback';
 import { SETTINGS_COPY } from '../constants/profileCopy';
 import { openValidatedHttpsUrl, PRIVACY_POLICY_URL } from '../utils/externalLinks';
-import { buildStorageUsageSummary } from '../utils/profileMetrics';
+import { buildStorageUsageSummary, formatMegabytes } from '../utils/profileMetrics';
 import {
   cancelDailyStreakReminder,
   getReminderActualStatus,
@@ -96,6 +97,7 @@ export function useSettingsController() {
   );
   const [syncNotice, setSyncNotice] = useState<NoticeState | null>(null);
   const [privacyNotice, setPrivacyNotice] = useState<NoticeState | null>(null);
+  const [downloadedResourcesBytes, setDownloadedResourcesBytes] = useState(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -112,6 +114,12 @@ export function useSettingsController() {
       void hydrateCatalog().catch(() => {});
     }
     void refreshCacheStats().catch(() => {});
+    void resourceDownloads
+      .getDownloadedResourcesTotalBytes()
+      .then((bytes) => {
+        if (mountedRef.current) setDownloadedResourcesBytes(bytes);
+      })
+      .catch(() => {});
   }, [
     dictionaryHydrated,
     hydrateCatalog,
@@ -236,6 +244,7 @@ export function useSettingsController() {
         isOnline,
         isWifi,
         wifiOnly: preferences.wifi_only_downloads ?? true,
+        checkWifi: checkIsWifiConnection,
       });
       if (mountedRef.current) {
         setDownloadNotice({
@@ -244,6 +253,10 @@ export function useSettingsController() {
         });
       }
       await refreshCacheStats().catch(() => {});
+      const resourceBytes = await resourceDownloads
+        .getDownloadedResourcesTotalBytes()
+        .catch(() => 0);
+      if (mountedRef.current) setDownloadedResourcesBytes(resourceBytes);
     } catch {
       if (mountedRef.current) {
         setDownloadNotice({
@@ -303,6 +316,27 @@ export function useSettingsController() {
       }
     }
   }, [clearVideoCache, clearing, refreshCacheStats]);
+
+  const handleClearDownloadedResources = useCallback(async () => {
+    setDownloadNotice(null);
+    try {
+      await resourceDownloads.clearAllDownloadedResources();
+      if (mountedRef.current) setDownloadedResourcesBytes(0);
+      if (mountedRef.current) {
+        setDownloadNotice({
+          tone: 'success',
+          message: SETTINGS_COPY.clearResources.success,
+        });
+      }
+    } catch {
+      if (mountedRef.current) {
+        setDownloadNotice({
+          tone: 'warning',
+          message: SETTINGS_COPY.clearResources.error,
+        });
+      }
+    }
+  }, []);
 
   const handleSelectTheme = useCallback(
     (value: string) => {
@@ -493,6 +527,8 @@ export function useSettingsController() {
     pendingQueueCount,
     isSyncing,
     storageUsage,
+    downloadedResourcesLabel: formatMegabytes(downloadedResourcesBytes),
+    downloadedResourcesBytes,
     appVersion,
     syncStatusText,
     handleToggleReminder,
@@ -501,6 +537,7 @@ export function useSettingsController() {
     handleRequestClearVideos,
     handleCancelClearVideos,
     handleConfirmClearVideos,
+    handleClearDownloadedResources,
     handleSelectTheme,
     handleSelectTextScale,
     handleSelectHoldTime,

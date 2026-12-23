@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
 import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
+import { resourceDownloads } from '@/data/local/resourceDownloads';
 import { configureReminderNotificationHandler } from '@/features/profile/utils/reminderNotifications';
 import { useDictionaryStore } from '@/store/useDictionaryStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
@@ -65,6 +66,7 @@ export function useAppBootstrap({
         currentSession?.userId,
       ).catch(() => {});
       void dictionaryRepository.reconcileVideoCache().catch(() => {});
+      void resourceDownloads.reconcileDownloadedResources().catch(() => {});
     })();
 
     const stopNetListener = startNetworkListener(() => {

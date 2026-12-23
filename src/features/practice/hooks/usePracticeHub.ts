@@ -68,10 +68,14 @@ export function usePracticeHub(initialMode?: string) {
     [categorias],
   );
 
-  const activeSenas = useMemo(
-    () => senas.filter((sena) => sena.activo),
-    [senas],
-  );
+  const activeSenas = useMemo(() => {
+    const activeCategoryIds = new Set(
+      categorias.filter((cat) => cat.activo).map((cat) => cat.id),
+    );
+    return senas.filter(
+      (sena) => sena.activo && activeCategoryIds.has(sena.categoria_id),
+    );
+  }, [categorias, senas]);
 
   const cameraCategories = useMemo(
     () => getCameraEligibleCategories(sortedCategories, activeSenas),

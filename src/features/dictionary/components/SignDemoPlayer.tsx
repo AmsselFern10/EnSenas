@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { type VideoPlayer, VideoView } from 'expo-video';
@@ -93,6 +94,8 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
   onAllowCellular,
 }: SignDemoPlayerProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const isCompactHeight = windowHeight < 680;
   const [isAppForeground, setIsAppForeground] = useState(
     AppState.currentState === 'active',
   );
@@ -200,6 +203,7 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
       <View
         style={[
           styles.stage,
+          isCompactHeight ? styles.stageCompactHeight : null,
           {
             backgroundColor: hasReadyVideo
               ? colors.cameraBackground
@@ -504,6 +508,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  stageCompactHeight: {
+    aspectRatio: 16 / 9,
+    minHeight: 156,
   },
   mediaCanvas: {
     width: '100%',

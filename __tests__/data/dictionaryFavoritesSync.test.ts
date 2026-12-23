@@ -55,13 +55,6 @@ jest.mock('@/data/supabase/client', () => ({
         }),
       }),
     })),
-    storage: {
-      from: () => ({
-        getPublicUrl: (path: string) => ({
-          data: { publicUrl: `https://cdn.example.com/${path}` },
-        }),
-      }),
-    },
   },
 }));
 

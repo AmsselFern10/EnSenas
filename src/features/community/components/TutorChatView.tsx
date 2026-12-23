@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type ScrollViewInstance,
 } from 'react-native';
@@ -76,6 +77,8 @@ export const TutorChatView = memo(function TutorChatView({
 }: TutorChatViewProps) {
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const isCompactHeight = windowHeight < 680;
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const focusRingWidth = Math.max(borderWidth, 2);
@@ -368,11 +371,18 @@ export const TutorChatView = memo(function TutorChatView({
       ) : (
         <ScrollView
           style={styles.initialScroll}
-          contentContainerStyle={styles.initialContent}
+          contentContainerStyle={[
+            styles.initialContent,
+            isCompactHeight ? styles.initialContentCompact : null,
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Sparkles size={28} color={colors.primary} weight="duotone" />
+          <Sparkles
+            size={isCompactHeight ? 22 : 28}
+            color={colors.primary}
+            weight="duotone"
+          />
           <Text
             accessibilityRole="header"
             style={[
@@ -472,7 +482,12 @@ export const TutorChatView = memo(function TutorChatView({
             </Text>
           )}
 
-          <View style={styles.suggestionsList}>
+          <View
+            style={[
+              styles.suggestionsList,
+              isCompactHeight ? styles.suggestionsListCompact : null,
+            ]}
+          >
             {TUTOR_SUGGESTIONS.map((suggestion) => (
               <Pressable
                 key={suggestion.id}
@@ -483,6 +498,7 @@ export const TutorChatView = memo(function TutorChatView({
                 onPress={() => handleSuggestionPress(suggestion)}
                 style={({ pressed }) => [
                   styles.suggestion,
+                  isCompactHeight ? styles.suggestionCompact : null,
                   {
                     backgroundColor: colors.surface,
                     borderColor:
@@ -636,6 +652,12 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.xl,
     gap: SPACING.sm,
   },
+  initialContentCompact: {
+    justifyContent: 'flex-start',
+    paddingVertical: SPACING.md,
+    paddingBottom: SPACING.xxl,
+    gap: SPACING.xs + 2,
+  },
   initialTitle: {
     fontFamily: FONT_FAMILY.bold,
     textAlign: 'center',
@@ -665,6 +687,10 @@ const styles = StyleSheet.create({
     marginTop: SPACING.lg,
     gap: SPACING.sm,
   },
+  suggestionsListCompact: {
+    marginTop: SPACING.sm,
+    gap: SPACING.xs + 2,
+  },
   suggestion: {
     minHeight: TOUCH_TARGET.minSize,
     borderRadius: RADII.button,
@@ -672,6 +698,10 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  suggestionCompact: {
+    minHeight: 42,
+    paddingVertical: SPACING.xs + 2,
   },
   suggestionText: {
     textAlign: 'center',

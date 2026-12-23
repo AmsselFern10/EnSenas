@@ -447,6 +447,20 @@ export function SettingsScreen({ initialSection }: SettingsScreenProps) {
                   ]}
                 />
               </View>
+              {controller.downloadedResourcesBytes > 0 ? (
+                <Text
+                  maxFontSizeMultiplier={1.35}
+                  style={[
+                    styles.storageHint,
+                    {
+                      color: colors.textSecondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    },
+                  ]}
+                >
+                  {`Guías y recursos descargados: ${controller.downloadedResourcesLabel}`}
+                </Text>
+              ) : null}
             </View>
 
             <View style={[styles.divider, { backgroundColor: colors.border }]} />
@@ -543,6 +557,16 @@ export function SettingsScreen({ initialSection }: SettingsScreenProps) {
                 style={styles.blockActionButton}
                 icon={<Trash size={18} color={colors.error} weight="regular" />}
               />
+              {controller.downloadedResourcesBytes > 0 ? (
+                <SecondaryButton
+                  label={SETTINGS_COPY.clearResources.button}
+                  onPress={() => {
+                    void controller.handleClearDownloadedResources();
+                  }}
+                  style={styles.blockActionButton}
+                  icon={<Trash size={18} color={colors.error} weight="regular" />}
+                />
+              ) : null}
               {clearExpanded ? (
                 <View
                   style={[
@@ -849,6 +873,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xs,
     paddingVertical: SPACING.xs + 2,
     gap: SPACING.sm,
+  },
+  storageHint: {
+    fontFamily: FONT_FAMILY.regular,
+    lineHeight: LINE_HEIGHTS.compact,
   },
   storageLabelRow: {
     flexDirection: 'row',

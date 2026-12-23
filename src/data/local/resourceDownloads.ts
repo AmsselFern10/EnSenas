@@ -2,7 +2,7 @@ import { Linking } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import { readJsonStorage, STORAGE_KEYS, writeJsonStorage } from './asyncStorageKeys';
 import { MIN_FREE_DISK_RESERVE_BYTES } from './lruVideoCache';
-import { supabase } from '@/data/supabase/client';
+import { buildR2PublicUrl } from './r2PublicUrl';
 import type { Recurso } from '@/data/supabase/types';
 
 export const DEFAULT_RESOURCE_DOWNLOAD_TIMEOUT_MS = 25_000;
@@ -188,17 +188,9 @@ export function sanitizeDownloadedResourceEntry(
 }
 
 export function resolveResourceRemoteUrl(resource: Recurso): string | null {
-  const storagePath =
-    typeof resource.storage_path === 'string' ? resource.storage_path.trim().replace(/^\/+/, '') : '';
-
-  if (storagePath && !storagePath.includes('..') && !storagePath.includes('\\') && supabase) {
-    const { data } = supabase.storage.from('recursos').getPublicUrl(storagePath);
-    if (data?.publicUrl && isSafeResourceHttpsUrl(data.publicUrl)) {
-      const separator = data.publicUrl.includes('?') ? '&' : '?';
-      return resource.updated_at
-        ? `${data.publicUrl}${separator}v=${encodeURIComponent(resource.updated_at)}`
-        : data.publicUrl;
-    }
+  const r2Url = buildR2PublicUrl('recursos', resource.storage_path, resource.updated_at);
+  if (r2Url && isSafeResourceHttpsUrl(r2Url)) {
+    return r2Url;
   }
 
   if (isSafeResourceHttpsUrl(resource.url_externa)) {
@@ -563,6 +555,11 @@ export function createResourceDownloadsManager(
     return task;
   }
 
+  async function getDownloadedResourcesTotalBytes(): Promise<number> {
+    const index = await listDownloadedResources();
+    return Object.values(index).reduce((total, entry) => total + entry.sizeBytes, 0);
+  }
+
   async function deleteDownloadedResource(resourceId: string): Promise<void> {
     await withIndexLock(async () => {
       const index = await readIndex();
@@ -572,6 +569,21 @@ export function createResourceDownloadsManager(
         delete index[resourceId];
         await writeIndex(index);
       }
+    });
+  }
+
+  async function clearAllDownloadedResources(): Promise<number> {
+    return withIndexLock(async () => {
+      const index = await readIndex();
+      let removed = 0;
+      for (const entry of Object.values(index)) {
+        await fsAdapter.deleteFile(entry.localUri);
+        removed += 1;
+      }
+      if (removed > 0) {
+        await writeIndex({});
+      }
+      return removed;
     });
   }
 
@@ -634,9 +646,11 @@ export function createResourceDownloadsManager(
 
   return {
     listDownloadedResources,
+    getDownloadedResourcesTotalBytes,
     getDownloadedResource,
     downloadResource,
     deleteDownloadedResource,
+    clearAllDownloadedResources,
     openDownloadedResource,
     openExternalResource,
     reconcileDownloadedResources,

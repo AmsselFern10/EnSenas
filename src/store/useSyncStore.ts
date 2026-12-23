@@ -101,6 +101,16 @@ export const useSyncStore = create<SyncState>((set, get) => ({
       if (isAuth) {
         const res = await syncRepository.drainPracticeQueue(ownerId);
         if (isStale()) return;
+        if (res.authExpired || res.stoppedByNetworkOrAuth) {
+          set({
+            pendingQueueCount: res.remainingCount,
+            isSyncing: false,
+            lastError: res.authExpired
+              ? 'Tu sesión expiró. Vuelve a iniciar sesión para continuar la sincronización.'
+              : 'La sincronización se detuvo por un problema de conexión. Se reintentará al recuperar la red.',
+          });
+          return;
+        }
         set({ pendingQueueCount: res.remainingCount });
         await profileRepository.syncPendingPreferences().catch(() => false);
         if (isStale()) return;

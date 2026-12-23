@@ -1,4 +1,5 @@
 import { MAX_LRU_CACHE_BYTES } from '@/data/local/lruVideoCache';
+import { checkIsWifiConnection } from '@/data/local/networkAdapter';
 import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
 import type { MultimediaSena } from '@/data/supabase/types';
 
@@ -61,6 +62,7 @@ export function selectDownloadableVideos(
 export interface DownloadAllVideosInput extends VideoDownloadEligibilityInput {
   multimedia: readonly MultimediaSena[];
   resolveMediaUri?: (media: MultimediaSena) => Promise<string | null>;
+  checkWifi?: () => Promise<boolean | null>;
 }
 
 export interface DownloadAllVideosResult {
@@ -102,9 +104,17 @@ export async function downloadAllVideos(
     ((media: MultimediaSena) =>
       dictionaryRepository.resolveMediaUri(media, { allowNetwork: true }));
 
+  const checkWifi = input.checkWifi;
   let downloaded = 0;
   let failed = 0;
   for (const media of candidates) {
+    if (input.wifiOnly && checkWifi) {
+      const isWifiNow = await checkWifi().catch(() => null);
+      if (isWifiNow !== true) {
+        failed += candidates.length - downloaded - failed;
+        break;
+      }
+    }
     try {
       const resolved = await resolver(media);
       if (resolved) {

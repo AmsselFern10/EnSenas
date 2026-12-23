@@ -43,6 +43,7 @@ interface OptionButtonProps {
   isFeedbackPhase: boolean;
   outcome: AttemptOutcome | null;
   disabled: boolean;
+  compact?: boolean;
   onPressOption: (signId: string) => void;
 }
 
@@ -55,6 +56,7 @@ const GuessSignOptionButton = memo(function GuessSignOptionButton({
   isFeedbackPhase,
   outcome,
   disabled,
+  compact = false,
   onPressOption,
 }: OptionButtonProps) {
   const { colors, borderWidth, hapticsEnabled, reducedMotion, scaleFont, triggerSelectionHaptic } =
@@ -294,6 +296,7 @@ const GuessSignOptionButton = memo(function GuessSignOptionButton({
         }}
         style={({ pressed }) => [
           styles.optionButton,
+          compact ? styles.optionButtonCompact : null,
           {
             backgroundColor: bg,
             borderColor: border,
@@ -585,7 +588,13 @@ export const GuessSignBoard = memo(function GuessSignBoard({
             </View>
           ) : null}
 
-          <View style={[styles.optionsList, { gap: viewport.gap }]}>
+          <View
+            style={[
+              styles.optionsList,
+              viewport.isCompactHeight ? styles.optionsListCompact : null,
+              { gap: viewport.gap },
+            ]}
+          >
             {question.options.map((option, optionIndex) => (
               <GuessSignOptionButton
                 key={`${question.index}:${option.id}`}
@@ -597,6 +606,7 @@ export const GuessSignBoard = memo(function GuessSignBoard({
                 isFeedbackPhase={isFeedbackPhase}
                 outcome={outcome}
                 disabled={isFeedbackPhase}
+                compact={viewport.isCompactHeight}
                 onPressOption={handleOptionPress}
               />
             ))}
@@ -665,6 +675,9 @@ const styles = StyleSheet.create({
   optionsList: {
     gap: SPACING.sm + 2,
   },
+  optionsListCompact: {
+    gap: SPACING.xs + 2,
+  },
   optionButton: {
     minHeight: TOUCH_TARGET.primaryButtonHeight,
     borderRadius: RADII.card,
@@ -675,6 +688,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: SPACING.md,
     overflow: 'hidden',
+  },
+  optionButtonCompact: {
+    minHeight: TOUCH_TARGET.minSize,
+    paddingVertical: SPACING.xs + 2,
   },
   optionTextWrap: {
     flex: 1,

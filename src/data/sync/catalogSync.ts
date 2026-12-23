@@ -30,7 +30,8 @@ export type CatalogTombstoneTable =
   | 'multimedia_senas'
   | 'recursos'
   | 'articulos_culturales'
-  | 'directorio_apoyo';
+  | 'directorio_apoyo'
+  | 'preguntas_frecuentes';
 
 export interface CatalogTombstone {
   tabla: CatalogTombstoneTable;
@@ -62,12 +63,13 @@ const VALID_TOMBSTONE_TABLES = new Set<CatalogTombstoneTable>([
   'recursos',
   'articulos_culturales',
   'directorio_apoyo',
+  'preguntas_frecuentes',
 ]);
 
 async function fetchCatalogTombstones(
   ultimaSyncIso: string,
-): Promise<CatalogTombstone[]> {
-  if (!supabase) return [];
+): Promise<CatalogTombstone[] | null> {
+  if (!supabase) return null;
   try {
     const rpcClient = supabase as unknown as {
       rpc: (
@@ -75,14 +77,14 @@ async function fetchCatalogTombstones(
         args: Record<string, unknown>,
       ) => Promise<{ data: unknown; error: unknown }>;
     };
-    if (typeof rpcClient.rpc !== 'function') return [];
+    if (typeof rpcClient.rpc !== 'function') return null;
     const result = await withQueryTimeout(
       rpcClient.rpc('obtener_tombstones_catalogo', {
         p_desde: ultimaSyncIso,
       }),
       CATALOG_SYNC_TIMEOUT_MS,
     );
-    if (result.error || !Array.isArray(result.data)) return [];
+    if (result.error || !Array.isArray(result.data)) return null;
     const tombstones: CatalogTombstone[] = [];
     for (const row of result.data) {
       if (!row || typeof row !== 'object') continue;
@@ -107,7 +109,7 @@ async function fetchCatalogTombstones(
     }
     return tombstones;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -247,6 +249,11 @@ function createSupabaseCatalogSource(): CatalogRemoteSource {
       }
 
       const tombstones = await fetchCatalogTombstones(ultimaSyncIso);
+      if (tombstones === null) {
+        throw new Error(
+          'No se pudieron consultar las bajas del catálogo; se reintentará en la próxima sincronización.',
+        );
+      }
 
       return {
         categorias,
@@ -334,6 +341,9 @@ export async function syncCatalogWithTombstones(
   const directoryTombstones = tombstones.filter(
     (item) => item.tabla === 'directorio_apoyo',
   );
+  const faqTombstones = tombstones.filter(
+    (item) => item.tabla === 'preguntas_frecuentes',
+  );
 
   // Invalidar caché local si un medio se desactivó (delta o tombstone) O si se reemplazó el archivo (updated_at mayor)
   const existingMediaById = new Map(hydrated.multimedia_senas.map((m) => [m.id, m]));
@@ -386,8 +396,7 @@ export async function syncCatalogWithTombstones(
     categorias: applyCatalogTombstones(mergedCategorias, categoriaTombstones),
     senas: applyCatalogTombstones(mergedSenas, senaTombstones),
     multimedia_senas: applyCatalogTombstones(mergedMedia, mediaTombstones),
-    tipos_actividad:
-      delta.tipos_actividad.length > 0 ? delta.tipos_actividad : hydrated.tipos_actividad,
+    tipos_actividad: delta.tipos_actividad,
     articulos_culturales: applyCatalogTombstones(
       mergedArticles,
       articleTombstones,
@@ -398,7 +407,10 @@ export async function syncCatalogWithTombstones(
     mergedDirectory,
     directoryTombstones,
   );
-  const nextFaq = mergeById(hydrated.preguntas_frecuentes, delta.preguntas_frecuentes);
+  const nextFaq = applyCatalogTombstones(
+    mergeById(hydrated.preguntas_frecuentes, delta.preguntas_frecuentes),
+    faqTombstones,
+  );
   const nextRec = applyCatalogTombstones(mergedRecursos, recursoTombstones);
 
   const nextUltimaSync = maxIsoTimestamp(ultimaSync, [

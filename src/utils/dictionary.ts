@@ -164,7 +164,7 @@ export function filterSigns({
       if (categoryId && sena.categoria_id !== categoryId) return false;
 
       const cat = categoryMap.get(sena.categoria_id);
-      if (cat && !cat.activo) return false;
+      if (!cat || !cat.activo) return false;
 
       if (group === 'FAVORITAS') {
         if (!favoritesSet.has(sena.id)) return false;

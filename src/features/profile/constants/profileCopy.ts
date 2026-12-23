@@ -133,6 +133,13 @@ export const SETTINGS_COPY = {
       'Listo. Se liberó el espacio de los videos guardados sin cambiar tu avance ni tus favoritas.',
     error: 'No pudimos borrar los videos en este momento. Inténtalo de nuevo.',
   },
+  clearResources: {
+    title: 'Borrar guías descargadas',
+    help: 'Los recursos descargados ocupan espacio aparte de los videos.',
+    button: 'Borrar guías descargadas',
+    success: 'Listo. Se borraron las guías descargadas de este teléfono.',
+    error: 'No pudimos borrar las guías descargadas en este momento.',
+  },
   appearanceReset: {
     label: 'Restablecer apariencia',
     done: 'Apariencia restablecida.',

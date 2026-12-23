@@ -425,8 +425,33 @@ async function readInteractionsSafe(): Promise<ForumInteractionsState> {
   return { votesByUser, reportersByTarget };
 }
 
+const FORUM_MAX_INTERACTION_USERS = 20;
+const FORUM_MAX_INTERACTION_TARGETS = 300;
+
+function keepLastEntries<T>(
+  source: Record<string, T>,
+  maxEntries: number,
+): Record<string, T> {
+  const entries = Object.entries(source);
+  if (entries.length <= maxEntries) return source;
+  return Object.fromEntries(entries.slice(-maxEntries));
+}
+
 async function writeInteractionsSafe(state: ForumInteractionsState): Promise<void> {
-  await writeJsonStorage(STORAGE_KEYS.FORUM_INTERACTIONS_CACHE, state);
+  const boundedVotes: Record<string, Record<string, TipoVoto>> = {};
+  for (const [userId, votes] of Object.entries(
+    keepLastEntries(state.votesByUser, FORUM_MAX_INTERACTION_USERS),
+  )) {
+    boundedVotes[userId] = keepLastEntries(votes, FORUM_MAX_INTERACTION_TARGETS);
+  }
+  const boundedReports = keepLastEntries(
+    state.reportersByTarget,
+    FORUM_MAX_INTERACTION_TARGETS,
+  );
+  await writeJsonStorage(STORAGE_KEYS.FORUM_INTERACTIONS_CACHE, {
+    votesByUser: boundedVotes,
+    reportersByTarget: boundedReports,
+  });
 }
 
 interface ForumServerErrorLike {

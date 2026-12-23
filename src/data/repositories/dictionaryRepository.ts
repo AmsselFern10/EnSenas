@@ -9,7 +9,12 @@ import {
   MAX_LRU_CACHE_BYTES,
 } from '@/data/local/lruVideoCache';
 import { checkIsWifiConnection } from '@/data/local/networkAdapter';
+import { buildR2PublicUrl } from '@/data/local/r2PublicUrl';
 import { ensureSeedHydrated } from '@/data/local/seedLoader';
+import {
+  buildSessionOwnerId,
+  getSessionEpoch,
+} from '@/data/local/sessionContext';
 import { supabase } from '@/data/supabase/client';
 import { withQueryTimeout } from '@/data/supabase/queryTimeout';
 import type {
@@ -34,6 +39,8 @@ export interface FavoritePendingOp {
   senaId: string;
   op: FavoritePendingOperation;
   updatedAt: string;
+  /** Dueño local (`auth:<uuid>`). Ausente solo en colas legadas. */
+  ownerId?: string | null;
 }
 
 export type MediaResourceStatus = 'ready' | 'offline' | 'wifi_blocked' | 'error';
@@ -88,22 +95,21 @@ function sanitizePendingOpsArray(raw: unknown): FavoritePendingOp[] {
       continue;
     }
     const senaId = candidate.senaId.trim();
-    const prev = map.get(senaId);
+    const rawOwner =
+      typeof candidate.ownerId === 'string' ? candidate.ownerId.trim() : '';
+    const ownerId = rawOwner.length > 0 ? rawOwner : null;
+    const mapKey = `${ownerId ?? 'legacy'}::${senaId}`;
+    const prev = map.get(mapKey);
     if (!prev || Date.parse(candidate.updatedAt) >= Date.parse(prev.updatedAt)) {
-      map.set(senaId, {
+      map.set(mapKey, {
         senaId,
         op: candidate.op,
         updatedAt: candidate.updatedAt,
+        ...(ownerId ? { ownerId } : {}),
       });
     }
   }
   return Array.from(map.values()).slice(-MAX_PENDING_FAVORITE_OPS);
-}
-
-function buildVersionedPublicUrl(baseUrl: string, updatedAt?: string): string {
-  if (!updatedAt || updatedAt.trim().length === 0) return baseUrl;
-  const separator = baseUrl.includes('?') ? '&' : '?';
-  return `${baseUrl}${separator}v=${encodeURIComponent(updatedAt.trim())}`;
 }
 
 function toFriendlyMediaError(err: unknown): string {
@@ -141,20 +147,35 @@ async function writePendingFavoriteOps(ops: FavoritePendingOp[]): Promise<void> 
 async function upsertPendingFavoriteOp(
   senaId: string,
   op: FavoritePendingOperation,
+  ownerId: string | null,
 ): Promise<void> {
   const ops = await readPendingFavoriteOps();
-  const next = ops.filter((entry) => entry.senaId !== senaId);
+  const next = ops.filter((entry) => {
+    const entryOwner = entry.ownerId ?? null;
+    if (ownerId) {
+      return !(entry.senaId === senaId && entryOwner === ownerId);
+    }
+    return entry.senaId !== senaId;
+  });
   next.push({
     senaId,
     op,
     updatedAt: new Date().toISOString(),
+    ...(ownerId ? { ownerId } : {}),
   });
   await writePendingFavoriteOps(next);
 }
 
-async function removePendingFavoriteOp(senaId: string): Promise<void> {
+async function removePendingFavoriteOp(
+  senaId: string,
+  ownerId: string | null,
+): Promise<void> {
   const ops = await readPendingFavoriteOps();
-  const next = ops.filter((entry) => entry.senaId !== senaId);
+  const next = ops.filter((entry) => {
+    if (entry.senaId !== senaId) return true;
+    if (ownerId && entry.ownerId) return entry.ownerId !== ownerId;
+    return false;
+  });
   if (next.length !== ops.length) {
     await writePendingFavoriteOps(next);
   }
@@ -163,12 +184,14 @@ async function removePendingFavoriteOp(senaId: string): Promise<void> {
 export const dictionaryRepository = {
   async loadLocalCatalog(): Promise<DictionaryDataSnapshot> {
     const bundle = await ensureSeedHydrated();
+    const activeCategories = bundle.categorias
+      .filter((c) => c.activo)
+      .sort((a, b) => a.orden - b.orden || a.id.localeCompare(b.id));
+    const activeCategoryIds = new Set(activeCategories.map((c) => c.id));
     return {
-      categorias: bundle.categorias
-        .filter((c) => c.activo)
-        .sort((a, b) => a.orden - b.orden || a.id.localeCompare(b.id)),
+      categorias: activeCategories,
       senas: bundle.senas
-        .filter((s) => s.activo)
+        .filter((s) => s.activo && activeCategoryIds.has(s.categoria_id))
         .sort(
           (a, b) =>
             a.orden_en_categoria - b.orden_en_categoria || a.id.localeCompare(b.id),
@@ -196,7 +219,10 @@ export const dictionaryRepository = {
     userId: string | null,
     isAuth: boolean,
   ): Promise<string[]> {
+    const epoch = getSessionEpoch();
+    const ownerId = isAuth && userId ? buildSessionOwnerId('auth', userId) : null;
     const current = await this.getFavorites();
+    if (epoch !== getSessionEpoch()) return current;
     const exists = current.includes(senaId);
     const op: FavoritePendingOperation = exists ? 'REMOVE' : 'ADD';
     const next = exists
@@ -205,9 +231,9 @@ export const dictionaryRepository = {
 
     await writeJsonStorage(STORAGE_KEYS.FAVORITES_CACHE, next);
 
-    if (isAuth && userId) {
+    if (isAuth && userId && ownerId) {
       // Persistimos intención primero para que una baja sin conexión no resucite al sincronizar
-      await upsertPendingFavoriteOp(senaId, op);
+      await upsertPendingFavoriteOp(senaId, op, ownerId);
 
       if (supabase) {
         try {
@@ -220,8 +246,8 @@ export const dictionaryRepository = {
                 .eq('sena_id', senaId),
               FAVORITES_TIMEOUT_MS,
             );
-            if (!error) {
-              await removePendingFavoriteOp(senaId);
+            if (!error && epoch === getSessionEpoch()) {
+              await removePendingFavoriteOp(senaId, ownerId);
             }
           } else {
             const { error } = await withQueryTimeout(
@@ -233,8 +259,8 @@ export const dictionaryRepository = {
                 ),
               FAVORITES_TIMEOUT_MS,
             );
-            if (!error) {
-              await removePendingFavoriteOp(senaId);
+            if (!error && epoch === getSessionEpoch()) {
+              await removePendingFavoriteOp(senaId, ownerId);
             }
           }
         } catch {
@@ -247,12 +273,19 @@ export const dictionaryRepository = {
   },
 
   async drainPendingFavorites(userId: string): Promise<FavoritePendingOp[]> {
+    const ownerId = buildSessionOwnerId('auth', userId);
     const pending = await readPendingFavoriteOps();
-    if (pending.length === 0 || !supabase) return pending;
+    const ownPending = pending.filter(
+      (entry) => !entry.ownerId || entry.ownerId === ownerId,
+    );
+    const foreignPending = pending.filter(
+      (entry) => Boolean(entry.ownerId) && entry.ownerId !== ownerId,
+    );
+    if (ownPending.length === 0 || !supabase) return ownPending;
 
     const remaining: FavoritePendingOp[] = [];
-    const adds = pending.filter((entry) => entry.op === 'ADD');
-    const removes = pending.filter((entry) => entry.op === 'REMOVE');
+    const adds = ownPending.filter((entry) => entry.op === 'ADD');
+    const removes = ownPending.filter((entry) => entry.op === 'REMOVE');
 
     if (adds.length > 0) {
       try {
@@ -294,16 +327,20 @@ export const dictionaryRepository = {
       }
     }
 
-    await writePendingFavoriteOps(remaining);
+    await writePendingFavoriteOps([...foreignPending, ...remaining]);
     return remaining;
   },
 
   async syncFavoritesFromCloud(userId: string): Promise<string[]> {
+    const epoch = getSessionEpoch();
+    const ownerId = buildSessionOwnerId('auth', userId);
     const localFavs = await this.getFavorites();
     if (!supabase) return localFavs;
 
     try {
-      const initialPending = await readPendingFavoriteOps();
+      const initialPending = (await readPendingFavoriteOps()).filter(
+        (op) => !op.ownerId || op.ownerId === ownerId,
+      );
       const allPendingRemoves = new Set(
         initialPending.filter((op) => op.op === 'REMOVE').map((op) => op.senaId),
       );
@@ -355,6 +392,9 @@ export const dictionaryRepository = {
         ...localFavs.filter((id) => !pendingRemoves.has(id)),
         ...Array.from(remoteSet),
       ]);
+      if (epoch !== getSessionEpoch()) {
+        return this.getFavorites();
+      }
       await writeJsonStorage(STORAGE_KEYS.FAVORITES_CACHE, merged);
       return merged;
     } catch {
@@ -387,7 +427,7 @@ export const dictionaryRepository = {
       return { status: 'ready', uri: cached, sizeBytes: media.tamano_bytes };
     }
 
-    if (options?.allowNetwork === false || !supabase) {
+    if (options?.allowNetwork === false) {
       return { status: 'offline', uri: null };
     }
 
@@ -403,19 +443,19 @@ export const dictionaryRepository = {
       }
     }
 
-    const { data } = supabase.storage
-      .from('senas-media')
-      .getPublicUrl(media.storage_path);
+    const versionedUrl = buildR2PublicUrl(
+      'senas-media',
+      media.storage_path,
+      media.updated_at,
+    );
 
-    if (!data?.publicUrl) {
+    if (!versionedUrl) {
       return {
         status: 'error',
         uri: null,
         error: 'Este archivo multimedia no está disponible en este momento.',
       };
     }
-
-    const versionedUrl = buildVersionedPublicUrl(data.publicUrl, media.updated_at);
 
     try {
       const uri = await lruVideoCache.cacheRemoteMedia({
@@ -470,7 +510,7 @@ export const dictionaryRepository = {
       };
     }
 
-    if (params?.allowNetwork === false || !supabase) {
+    if (params?.allowNetwork === false) {
       return { status: 'offline', uri: null };
     }
 
@@ -487,19 +527,19 @@ export const dictionaryRepository = {
       }
     }
 
-    const { data } = supabase.storage
-      .from('senas-media')
-      .getPublicUrl(cleanPath);
+    const versionedUrl = buildR2PublicUrl(
+      'senas-media',
+      cleanPath,
+      params?.updatedAt,
+    );
 
-    if (!data?.publicUrl) {
+    if (!versionedUrl) {
       return {
         status: 'error',
         uri: null,
         error: 'Este archivo multimedia no está disponible en este momento.',
       };
     }
-
-    const versionedUrl = buildVersionedPublicUrl(data.publicUrl, params?.updatedAt);
 
     try {
       const uri = await lruVideoCache.cacheRemoteMedia({

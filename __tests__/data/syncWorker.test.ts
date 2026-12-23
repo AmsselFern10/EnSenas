@@ -111,6 +111,56 @@ describe('syncWorker — cola idempotente @offline_sync_queue', () => {
     expect(quarantine[0].event.id).toBe('evt-bad');
   });
 
+  test('mueve a cuarentena errores permanentes 22023 y 42501 sin bloquear la cola', async () => {
+    await enqueuePracticeEvent(makeEvent('evt-22023', '2026-12-15T12:00:00Z'));
+    await enqueuePracticeEvent(makeEvent('evt-42501', '2026-12-15T12:01:00Z'));
+    await enqueuePracticeEvent(makeEvent('evt-ok', '2026-12-15T12:02:00Z'));
+
+    const worker = createSyncWorker({
+      async syncSession(ev) {
+        if (ev.id === 'evt-22023') {
+          return { error: { code: '22023', message: 'p_intentos inválido' } };
+        }
+        if (ev.id === 'evt-42501') {
+          return { error: { code: '42501', message: 'sesión ajena' } };
+        }
+        return { error: null };
+      },
+    });
+
+    const res = await worker.drain();
+    expect(res.quarantinedCount).toBe(2);
+    expect(res.syncedCount).toBe(1);
+    expect(res.remainingCount).toBe(0);
+    expect((await getQuarantineQueue()).map((q) => q.event.id)).toEqual([
+      'evt-22023',
+      'evt-42501',
+    ]);
+  });
+
+  test('descarta elementos inválidos y respalda JSON corrupto sin romper el drenado', async () => {
+    await AsyncStorage.setItem(
+      '@offline_sync_queue',
+      JSON.stringify([null, { id: 'roto' }, makeEvent('evt-ok', '2026-12-15T12:00:00Z')]),
+    );
+    const sentIds: string[] = [];
+    const worker = createSyncWorker({
+      async syncSession(ev) {
+        sentIds.push(ev.id);
+        return { error: null };
+      },
+    });
+    const res = await worker.drain();
+    expect(sentIds).toEqual(['evt-ok']);
+    expect(res.syncedCount).toBe(1);
+
+    await AsyncStorage.setItem('@offline_sync_queue', '{json-corrupto');
+    expect(await getOfflineSyncQueue()).toEqual([]);
+    expect(await AsyncStorage.getItem('@offline_sync_queue_backup')).toContain(
+      'json-corrupto',
+    );
+  });
+
   test('drain con dueño explícito solo envía eventos de esa cuenta y conserva los ajenos', async () => {
     await enqueuePracticeEvent(
       { ...makeEvent('evt-guest', '2026-12-15T12:00:00Z'), owner_id: 'guest:g1' },

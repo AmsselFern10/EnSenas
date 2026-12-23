@@ -12,6 +12,7 @@ import type {
   TextScale,
 } from '@/data/supabase/types';
 import { normalizeAliasText } from '@/utils/aliasText';
+import { getSessionEpoch } from '@/data/local/sessionContext';
 
 export interface AppPreferences {
   tema: TemaApp;
@@ -319,6 +320,7 @@ export const profileRepository = {
   },
 
   async syncPreferencesFromCloud(userId: string): Promise<AppPreferences> {
+    const epoch = getSessionEpoch();
     const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
     if (!cleanUserId) return this.loadLocalPreferences();
     const local = await this.loadLocalPreferences();
@@ -372,6 +374,9 @@ export const profileRepository = {
         wifi_only_downloads:
           local.wifi_only_downloads ?? DEFAULT_APP_PREFERENCES.wifi_only_downloads,
       });
+      if (epoch !== getSessionEpoch()) {
+        return this.loadLocalPreferences();
+      }
       await writeJsonStorage(STORAGE_KEYS.APP_PREFERENCES, merged);
       return merged;
     } catch {
@@ -406,6 +411,7 @@ export const profileRepository = {
         }
         targetUserId = activeUserId;
       } else {
+        if (owner === GUEST_PREFERENCES_OWNER) return false;
         // Compatibilidad con llamadas sin sesión local explícita (p. ej. pruebas
         // de sincronización): el dueño registrado define el destino.
         targetUserId = owner;

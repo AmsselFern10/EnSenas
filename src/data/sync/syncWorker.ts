@@ -1,4 +1,5 @@
-import { readJsonStorage, STORAGE_KEYS, writeJsonStorage } from '@/data/local/asyncStorageKeys';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { STORAGE_KEYS, writeJsonStorage } from '@/data/local/asyncStorageKeys';
 import { getSessionEpoch, notifySessionNeedsReauth } from '@/data/local/sessionContext';
 import { withQueryTimeout } from '@/data/supabase/queryTimeout';
 import { supabase } from '@/data/supabase/client';
@@ -45,7 +46,142 @@ export interface SyncSessionRpcExecutor {
   syncSession(event: OfflinePracticeEvent): Promise<{ error: { code?: string; message: string } | null }>;
 }
 
-const PERMANENT_PG_ERROR_CODES = new Set(['22004', '22008', '22P02', '23502', '23503', '23514']);
+const PERMANENT_PG_ERROR_CODES = new Set([
+  '22004',
+  '22008',
+  '22023',
+  '22P02',
+  '23502',
+  '23503',
+  '23505',
+  '23514',
+  '42501',
+]);
+
+export const MAX_SYNC_QUEUE_EVENTS = 500;
+export const MAX_QUARANTINE_EVENTS = 200;
+
+const VALID_RESULTADOS = new Set<ResultadoIntento>(['ACIERTO', 'FALLO', 'TIMEOUT']);
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isIsoDateLike(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && !Number.isNaN(Date.parse(value));
+}
+
+function sanitizeAttempt(raw: unknown): OfflineAttemptItem | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const item = raw as Record<string, unknown>;
+  if (
+    !isNonEmptyString(item.id) ||
+    !isNonEmptyString(item.sena_id) ||
+    !VALID_RESULTADOS.has(item.resultado as ResultadoIntento) ||
+    !isIsoDateLike(item.ocurrio_en)
+  ) {
+    return null;
+  }
+  const tiempo = Number(item.tiempo_ms);
+  return {
+    id: item.id.trim(),
+    sena_id: item.sena_id.trim(),
+    resultado: item.resultado as ResultadoIntento,
+    tiempo_ms: Number.isFinite(tiempo) && tiempo >= 0 ? Math.round(tiempo) : 0,
+    confianza_ia:
+      typeof item.confianza_ia === 'number' && Number.isFinite(item.confianza_ia)
+        ? item.confianza_ia
+        : null,
+    version_modelo_id: isNonEmptyString(item.version_modelo_id)
+      ? item.version_modelo_id.trim()
+      : null,
+    ocurrio_en: item.ocurrio_en.trim(),
+  };
+}
+
+export function sanitizeOfflinePracticeEvent(raw: unknown): OfflinePracticeEvent | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const event = raw as Record<string, unknown>;
+  if (
+    !isNonEmptyString(event.id) ||
+    !isNonEmptyString(event.tipo_actividad) ||
+    !isIsoDateLike(event.ocurrio_en)
+  ) {
+    return null;
+  }
+  const duration = Number(event.duracion_segundos);
+  const intentosRaw = Array.isArray(event.intentos) ? event.intentos : [];
+  const intentos: OfflineAttemptItem[] = [];
+  for (const item of intentosRaw) {
+    const clean = sanitizeAttempt(item);
+    if (clean) intentos.push(clean);
+  }
+  return {
+    id: event.id.trim(),
+    ...(isNonEmptyString(event.owner_id) ? { owner_id: event.owner_id.trim() } : {}),
+    tipo_actividad: event.tipo_actividad.trim() as CodigoActividad,
+    categoria_id: isNonEmptyString(event.categoria_id) ? event.categoria_id.trim() : null,
+    ocurrio_en: event.ocurrio_en.trim(),
+    ...(isNonEmptyString(event.fecha_local) ? { fecha_local: event.fecha_local.trim() } : {}),
+    duracion_segundos:
+      Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : 0,
+    con_temporizador: event.con_temporizador === true,
+    dispositivo_modelo: isNonEmptyString(event.dispositivo_modelo)
+      ? event.dispositivo_modelo.trim()
+      : null,
+    intentos,
+  };
+}
+
+function sanitizeQuarantinedEntry(raw: unknown): QuarantinedPracticeEvent | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const entry = raw as Record<string, unknown>;
+  const event = sanitizeOfflinePracticeEvent(entry.event);
+  if (!event) return null;
+  return {
+    event,
+    reason: typeof entry.reason === 'string' ? entry.reason : 'Evento en cuarentena',
+    quarantinedAt: isIsoDateLike(entry.quarantinedAt)
+      ? entry.quarantinedAt.trim()
+      : new Date().toISOString(),
+  };
+}
+
+async function readStructuredCollection<T>(
+  key: string,
+  backupKey: string,
+  sanitize: (raw: unknown) => T | null,
+): Promise<{ items: T[]; corrupted: boolean }> {
+  let rawString: string | null = null;
+  try {
+    rawString = await AsyncStorage.getItem(key);
+  } catch {
+    return { items: [], corrupted: false };
+  }
+  if (!rawString) return { items: [], corrupted: false };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawString);
+  } catch {
+    try {
+      await writeJsonStorage(backupKey, {
+        corruptedAt: new Date().toISOString(),
+        key,
+        raw: rawString.slice(0, 100_000),
+      });
+    } catch {
+      // El respaldo es best-effort; nunca debe tumbar la app.
+    }
+    return { items: [], corrupted: true };
+  }
+  if (!Array.isArray(parsed)) return { items: [], corrupted: true };
+  const items: T[] = [];
+  for (const rawItem of parsed) {
+    const clean = sanitize(rawItem);
+    if (clean) items.push(clean);
+  }
+  return { items, corrupted: false };
+}
 
 function isAuthExpiredError(error: { code?: string; message: string }): boolean {
   const code = (error.code ?? '').trim().toLowerCase();
@@ -113,13 +249,21 @@ function runQueueMutation<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 export async function getOfflineSyncQueue(): Promise<OfflinePracticeEvent[]> {
-  const queue = await readJsonStorage<unknown>(STORAGE_KEYS.OFFLINE_SYNC_QUEUE, []);
-  return Array.isArray(queue) ? (queue as OfflinePracticeEvent[]) : [];
+  const result = await readStructuredCollection(
+    STORAGE_KEYS.OFFLINE_SYNC_QUEUE,
+    STORAGE_KEYS.OFFLINE_SYNC_QUEUE_BACKUP,
+    sanitizeOfflinePracticeEvent,
+  );
+  return result.items.slice(-MAX_SYNC_QUEUE_EVENTS);
 }
 
 export async function getQuarantineQueue(): Promise<QuarantinedPracticeEvent[]> {
-  const queue = await readJsonStorage<unknown>(STORAGE_KEYS.OFFLINE_QUARANTINE_QUEUE, []);
-  return Array.isArray(queue) ? (queue as QuarantinedPracticeEvent[]) : [];
+  const result = await readStructuredCollection(
+    STORAGE_KEYS.OFFLINE_QUARANTINE_QUEUE,
+    STORAGE_KEYS.OFFLINE_QUARANTINE_QUEUE_BACKUP,
+    sanitizeQuarantinedEntry,
+  );
+  return result.items.slice(-MAX_QUARANTINE_EVENTS);
 }
 
 /**
@@ -145,9 +289,9 @@ export async function enqueuePracticeEvent(
       ...event,
       ...(cleanOwner ? { owner_id: cleanOwner } : {}),
     };
-    const next = [...queue, storedEvent].sort((a, b) =>
-      a.ocurrio_en.localeCompare(b.ocurrio_en),
-    );
+    const next = [...queue, storedEvent]
+      .sort((a, b) => a.ocurrio_en.localeCompare(b.ocurrio_en))
+      .slice(-MAX_SYNC_QUEUE_EVENTS);
     await writeJsonStorage(STORAGE_KEYS.OFFLINE_SYNC_QUEUE, next);
     return next;
   });
@@ -300,7 +444,10 @@ export function createSyncWorker(
             reason: `${code}: ${result.error.message}`,
             quarantinedAt: new Date().toISOString(),
           });
-          await writeJsonStorage(STORAGE_KEYS.OFFLINE_QUARANTINE_QUEUE, quarantine);
+          await writeJsonStorage(
+            STORAGE_KEYS.OFFLINE_QUARANTINE_QUEUE,
+            quarantine.slice(-MAX_QUARANTINE_EVENTS),
+          );
           const nextQueue = await removePersistedEvent(current.id);
           if (nextQueue === null) {
             stoppedByNetworkOrAuth = true;

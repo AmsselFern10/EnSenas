@@ -10,6 +10,7 @@ import { profileRepository } from '@/data/repositories/profileRepository';
 import { syncRepository } from '@/data/repositories/syncRepository';
 import { clearPrivateUserLocalData } from '@/data/local/privateUserData';
 import {
+  readJsonStorage,
   STORAGE_KEYS,
   writeJsonStorage,
 } from '@/data/local/asyncStorageKeys';
@@ -50,18 +51,55 @@ interface SessionState {
   clearError: () => void;
 }
 
-let migrationInFlight: Promise<boolean> | null = null;
+let migrationInFlight: { key: string; promise: Promise<boolean> } | null = null;
 
 async function purgePreviousAccountLocalData(
   previousSession: LocalUserSession | null,
   nextUserId: string,
 ): Promise<void> {
   if (
-    !previousSession ||
-    previousSession.mode !== 'auth' ||
+    previousSession &&
+    previousSession.mode === 'auth' &&
     previousSession.userId === nextUserId
   ) {
     return;
+  }
+  if (previousSession && previousSession.mode === 'guest') {
+    // Invitado -> cuenta: se conserva su progreso para migrarlo.
+    return;
+  }
+  if (!previousSession) {
+    // Sesión previa ausente/corrupta: solo purgar si hay restos privados de
+    // otra cuenta autenticada. Los datos legados de invitado se conservan
+    // para la migración invitado -> cuenta.
+    const nextOwner = buildSessionOwnerId('auth', nextUserId);
+    const [queueRaw, favOpsRaw] = await Promise.all([
+      readJsonStorage<unknown>(STORAGE_KEYS.OFFLINE_SYNC_QUEUE, []),
+      readJsonStorage<unknown>(STORAGE_KEYS.FAVORITES_PENDING_OPS, []),
+    ]);
+    const queue = Array.isArray(queueRaw) ? queueRaw : [];
+    const favOps = Array.isArray(favOpsRaw) ? favOpsRaw : [];
+    const hasForeignAuthQueue = queue.some((raw) => {
+      if (!raw || typeof raw !== 'object') return false;
+      const owner = (raw as { owner_id?: unknown }).owner_id;
+      return (
+        typeof owner === 'string' &&
+        owner.startsWith('auth:') &&
+        owner !== nextOwner
+      );
+    });
+    const hasForeignAuthFavorites = favOps.some((raw) => {
+      if (!raw || typeof raw !== 'object') return false;
+      const owner = (raw as { ownerId?: unknown }).ownerId;
+      return (
+        typeof owner === 'string' &&
+        owner.startsWith('auth:') &&
+        owner !== nextOwner
+      );
+    });
+    if (!hasForeignAuthQueue && !hasForeignAuthFavorites) {
+      return;
+    }
   }
   // Cuenta A → Cuenta B sin signOut previo: nunca migrar ni reutilizar datos de A.
   useSyncStore.getState().cancelAndReset();
@@ -78,14 +116,15 @@ async function migrateGuestProgressToAccount(
   expectedEpoch?: number,
 ): Promise<boolean> {
   if (!userId) return false;
-  if (migrationInFlight) {
-    return migrationInFlight;
-  }
-
   const startEpoch = expectedEpoch ?? getSessionEpoch();
+  const migrationKey = `${startEpoch}:${userId}`;
+  if (migrationInFlight && migrationInFlight.key === migrationKey) {
+    return migrationInFlight.promise;
+  }
   const isCurrent = () => startEpoch === getSessionEpoch();
 
-  migrationInFlight = (async () => {
+  let promise!: Promise<boolean>;
+  promise = (async () => {
     const targetOwner = buildSessionOwnerId('auth', userId);
     let migrationComplete = false;
     try {
@@ -145,11 +184,15 @@ async function migrateGuestProgressToAccount(
       }
       return false;
     } finally {
-      migrationInFlight = null;
+      // La referencia se compara en tiempo de ejecución tras asignarse abajo.
+      if (migrationInFlight && migrationInFlight.promise === promise) {
+        migrationInFlight = null;
+      }
     }
   })();
 
-  return migrationInFlight;
+  migrationInFlight = { key: migrationKey, promise };
+  return promise;
 }
 
 onSessionNeedsReauth(() => {
