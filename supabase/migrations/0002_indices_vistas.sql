@@ -8,7 +8,13 @@
 -- ----------------------------------------------------------------------------
 -- versiones_modelo_ia
 -- ----------------------------------------------------------------------------
-CREATE UNIQUE INDEX uq_modelo_vigente ON public.versiones_modelo_ia ((true)) WHERE es_vigente;
+-- Un único modelo vigente por tipo (estático y dinámico) y versionado único por tipo.
+CREATE UNIQUE INDEX uq_modelo_vigente_por_tipo
+  ON public.versiones_modelo_ia (tipo_modelo)
+  WHERE es_vigente = true;
+
+CREATE UNIQUE INDEX uq_modelo_version_por_tipo
+  ON public.versiones_modelo_ia (tipo_modelo, version_codigo);
 
 -- ----------------------------------------------------------------------------
 -- categorias
@@ -155,6 +161,68 @@ CREATE INDEX idx_recursos_tutor_trgm
     ) extensions.gin_trgm_ops
   )
   WHERE activo = true;
+
+-- ============================================================================
+-- ÍNDICES ADICIONALES (endurecimiento de uploads, completitud y búsqueda admin)
+-- ============================================================================
+
+-- Huella SHA-256 para advertir duplicados binarios por seña.
+CREATE INDEX idx_multimedia_sena_hash_sha256
+  ON public.multimedia_senas (sena_id, hash_sha256)
+  WHERE hash_sha256 IS NOT NULL;
+
+-- Suspensión de cuentas (panel admin).
+CREATE INDEX idx_perfiles_estado_cuenta ON public.perfiles (estado_cuenta);
+
+-- Apoyo de consultas del panel administrativo (W3).
+CREATE INDEX idx_reportes_created_at ON public.reportes_moderacion (created_at DESC);
+CREATE INDEX idx_perfiles_created_at ON public.perfiles (created_at DESC);
+
+-- Semáforo de completitud del catálogo.
+CREATE INDEX idx_senas_sin_validar ON public.senas (id) WHERE validada_en IS NULL;
+CREATE INDEX idx_senas_con_camara ON public.senas (id) WHERE soporta_camara = true;
+
+-- Búsqueda parcial insensible a mayúsculas/tildes (admin_buscar_ids).
+CREATE INDEX idx_admin_busqueda_senas_trgm
+  ON public.senas USING gin (
+    public.tutor_normalize_text(glosa || ' ' || nombre_comun) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_articulos_trgm
+  ON public.articulos_culturales USING gin (
+    public.tutor_normalize_text(titulo || ' ' || slug || ' ' || COALESCE(subtitulo, '')) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_directorio_trgm
+  ON public.directorio_apoyo USING gin (
+    public.tutor_normalize_text(nombre || ' ' || departamento || ' ' || municipio || ' ' || direccion) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_faq_trgm
+  ON public.preguntas_frecuentes USING gin (
+    public.tutor_normalize_text(tema || ' ' || pregunta || ' ' || respuesta) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_perfiles_trgm
+  ON public.perfiles USING gin (
+    public.tutor_normalize_text(alias) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_categorias_trgm
+  ON public.categorias USING gin (
+    public.tutor_normalize_text(nombre || ' ' || icono) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_modelos_trgm
+  ON public.versiones_modelo_ia USING gin (
+    public.tutor_normalize_text(version_codigo || ' ' || COALESCE(notas_cambio, '')) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_recursos_trgm
+  ON public.recursos USING gin (
+    public.tutor_normalize_text(titulo || ' ' || slug || ' ' || COALESCE(descripcion, '')) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_hilos_trgm
+  ON public.hilos_foro USING gin (
+    public.tutor_normalize_text(titulo || ' ' || cuerpo) extensions.gin_trgm_ops
+  );
+CREATE INDEX idx_admin_busqueda_comentarios_trgm
+  ON public.comentarios_foro USING gin (
+    public.tutor_normalize_text(contenido) extensions.gin_trgm_ops
+  );
 
 -- ============================================================================
 -- VISTAS (definiciones finales)

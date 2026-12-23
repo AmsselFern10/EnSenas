@@ -52,7 +52,7 @@ CREATE POLICY "lectura_publica" ON public.tipos_actividad      FOR SELECT TO ano
 CREATE POLICY "lectura_publica" ON public.versiones_modelo_ia  FOR SELECT TO anon, authenticated USING (true);
 CREATE POLICY "lectura_publica" ON public.articulos_culturales FOR SELECT TO anon, authenticated USING (activo = true);
 CREATE POLICY "lectura_publica" ON public.directorio_apoyo     FOR SELECT TO anon, authenticated USING (activo = true);
-CREATE POLICY "lectura_publica" ON public.preguntas_frecuentes FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY "lectura_publica" ON public.preguntas_frecuentes FOR SELECT TO anon, authenticated USING (activo = true);
 CREATE POLICY "lectura_publica" ON public.recursos             FOR SELECT TO anon, authenticated USING (activo = true);
 
 -- ----------------------------------------------------------------------------
@@ -249,9 +249,7 @@ REVOKE ALL ON FUNCTION public.obtener_tombstones_catalogo(timestamptz) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.obtener_tombstones_catalogo(timestamptz) TO anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- storage.objects: solo lectura para buckets públicos
+-- Storage: los binarios públicos viven en Cloudflare R2. No se crean políticas
+-- sobre storage.objects en Supabase Storage (migración 0008 retiró la antigua
+-- política de lectura pública de instalaciones previas).
 -- ----------------------------------------------------------------------------
-DROP POLICY IF EXISTS storage_lectura_publica_catalogo ON storage.objects;
-CREATE POLICY storage_lectura_publica_catalogo ON storage.objects
-  FOR SELECT TO anon, authenticated
-  USING (bucket_id IN ('senas-media', 'recursos'));

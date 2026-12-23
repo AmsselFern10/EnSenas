@@ -687,7 +687,7 @@ RETURNS TABLE (
 )
 LANGUAGE sql
 STABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $$
   WITH params AS (
@@ -729,11 +729,14 @@ AS $$
   LEFT JOIN public.perfiles p
     ON p.id = h.usuario_id
   LEFT JOIN public.votos_foro v
-    ON v.hilo_id = h.id AND v.usuario_id = prm.uid
+    ON v.hilo_id = h.id AND prm.uid IS NOT NULL AND v.usuario_id = prm.uid
   LEFT JOIN public.reportes_moderacion r
-    ON r.hilo_id = h.id AND r.usuario_reporta_id = prm.uid
+    ON r.hilo_id = h.id AND prm.uid IS NOT NULL AND r.usuario_reporta_id = prm.uid
   WHERE
-    h.estado <> 'ELIMINADO'
+    (
+      h.estado = 'ACTIVO'
+      OR (h.estado = 'OCULTO_PREVENTIVO' AND prm.uid IS NOT NULL AND h.usuario_id = prm.uid)
+    )
     AND (prm.etiqueta IS NULL OR h.etiqueta = prm.etiqueta)
     AND (NOT coalesce(p_solo_mis_hilos, false) OR (prm.uid IS NOT NULL AND h.usuario_id = prm.uid))
     AND (NOT coalesce(p_solo_me_gusta, false) OR (prm.uid IS NOT NULL AND v.tipo_voto = 'UP'))

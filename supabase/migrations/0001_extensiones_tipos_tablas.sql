@@ -50,8 +50,9 @@ END;
 $$;
 
 -- Denegación por defecto para las funciones de utilería ya creadas (001:638).
--- immutable_unaccent y tutor_normalize_text se crean DESPUÉS de este REVOKE para
--- conservar su EXECUTE público por defecto (lo requieren las RPC SECURITY INVOKER).
+-- immutable_unaccent y tutor_normalize_text se crean DESPUÉS y reciben
+-- GRANT EXECUTE ... TO PUBLIC explícito (lo requieren las RPC SECURITY INVOKER
+-- e índices GIN con independencia de los privilegios por defecto).
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
 
 -- Helpers de normalización de búsqueda difusa (006) — requeridos por índices GIN.
@@ -86,6 +87,9 @@ AS $$
   );
 $$;
 
+GRANT EXECUTE ON FUNCTION public.immutable_unaccent(text) TO PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tutor_normalize_text(text) TO PUBLIC;
+
 -- ============================================================================
 -- DOMINIO 1 — IDENTIDAD Y PREFERENCIAS
 -- ============================================================================
@@ -94,10 +98,26 @@ CREATE TABLE public.perfiles (
     alias                   varchar(40) NOT NULL
                             CHECK (char_length(btrim(alias)) BETWEEN 2 AND 40),
     consentimiento_datos_en timestamptz,
+    estado_cuenta           varchar(12) NOT NULL DEFAULT 'ACTIVO'
+                            CHECK (estado_cuenta IN ('ACTIVO', 'SUSPENDIDO')),
+    motivo_suspension       text,
+    suspendido_en           timestamptz,
     created_at              timestamptz NOT NULL DEFAULT now(),
-    updated_at              timestamptz NOT NULL DEFAULT now()
+    updated_at              timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT chk_perfil_suspension_coherente CHECK (
+        (estado_cuenta = 'ACTIVO' AND motivo_suspension IS NULL AND suspendido_en IS NULL)
+        OR (
+          estado_cuenta = 'SUSPENDIDO'
+          AND motivo_suspension IS NOT NULL
+          AND char_length(btrim(motivo_suspension)) BETWEEN 5 AND 500
+          AND suspendido_en IS NOT NULL
+        )
+    )
 );
-COMMENT ON TABLE public.perfiles IS 'Identidad pública mínima (id, alias). Correo y credenciales viven solo en auth.users.';
+COMMENT ON TABLE public.perfiles IS 'Identidad pública mínima (id, alias). Correo y credenciales viven solo en auth.users. Las columnas estado_cuenta/motivo_suspension/suspendido_en son administrativas (service_role) y el móvil no las lee ni escribe.';
+COMMENT ON COLUMN public.perfiles.estado_cuenta IS 'ACTIVO | SUSPENDIDO. Gestionado por administradores (service_role).';
+COMMENT ON COLUMN public.perfiles.motivo_suspension IS 'Motivo obligatorio cuando estado_cuenta = SUSPENDIDO.';
+COMMENT ON COLUMN public.perfiles.suspendido_en IS 'Marca temporal de la suspensión; obligatoria cuando estado_cuenta = SUSPENDIDO.';
 
 CREATE TABLE public.preferencias_usuario (
     usuario_id            uuid PRIMARY KEY REFERENCES public.perfiles(id) ON DELETE CASCADE,
@@ -193,9 +213,12 @@ CREATE TABLE public.multimedia_senas (
           AND poster_path ~* '\.(webp|png)$'
         )
     ),
-    CONSTRAINT chk_multimedia_etiqueta_no_vacia CHECK (btrim(etiqueta) <> '')
+    CONSTRAINT chk_multimedia_etiqueta_no_vacia CHECK (btrim(etiqueta) <> ''),
+    hash_sha256              char(64)
+                             CHECK (hash_sha256 IS NULL OR hash_sha256 ~ '^[a-f0-9]{64}$')
 );
-COMMENT ON COLUMN public.multimedia_senas.storage_path   IS 'Ruta dentro del bucket senas-media (no URL completa: la URL depende del entorno).';
+COMMENT ON COLUMN public.multimedia_senas.hash_sha256 IS 'SHA-256 hexadecimal del binario subido (calculado en servidor durante confirm); permite advertir duplicados en la misma seña.';
+COMMENT ON COLUMN public.multimedia_senas.storage_path   IS 'Ruta relativa neutra dentro del bucket R2 senas-media (sin dominio; la URL base proviene de la configuración de entorno).';
 COMMENT ON COLUMN public.multimedia_senas.es_referencial IS 'true = se rotula "Ilustración referencial" (no es grabación del corpus validado).';
 COMMENT ON COLUMN public.multimedia_senas.tamano_bytes   IS 'Permite estimar la descarga completa (~35 MB) y respetar la cuota LRU de 80 MB.';
 
@@ -212,17 +235,28 @@ CREATE TABLE public.tipos_actividad (
 COMMENT ON TABLE public.tipos_actividad IS 'Tabla de referencia: agregar un minijuego o la lección guiada de Fase 2 es un INSERT, no un ALTER.';
 
 CREATE TABLE public.versiones_modelo_ia (
-    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    version_codigo varchar(20) NOT NULL UNIQUE,
-    modelo_path    text        NOT NULL,
-    modelo_sha256  char(64)    NOT NULL CHECK (modelo_sha256 ~ '^[a-f0-9]{64}$'),
-    labels_path    text        NOT NULL,
-    num_clases     smallint    NOT NULL CHECK (num_clases > 0),
-    tamano_bytes   integer     NOT NULL CHECK (tamano_bytes > 0),
-    es_vigente     boolean     NOT NULL DEFAULT false,
-    created_at     timestamptz NOT NULL DEFAULT now(),
-    updated_at     timestamptz NOT NULL DEFAULT now()
+    id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    version_codigo       varchar(20) NOT NULL,
+    tipo_modelo          varchar(10) NOT NULL DEFAULT 'ESTATICO'
+                         CHECK (tipo_modelo IN ('ESTATICO', 'DINAMICO')),
+    modelo_path          text        NOT NULL,
+    modelo_sha256        char(64)    NOT NULL CHECK (modelo_sha256 ~ '^[a-f0-9]{64}$'),
+    labels_path          text        NOT NULL,
+    num_clases           smallint    NOT NULL CHECK (num_clases > 0),
+    tamano_bytes         integer     NOT NULL CHECK (tamano_bytes > 0),
+    es_vigente           boolean     NOT NULL DEFAULT false,
+    notas_cambio         text,
+    categorias_cubiertas uuid[]      NOT NULL DEFAULT '{}'::uuid[],
+    exactitud            numeric(5,4) CHECK (exactitud IS NULL OR exactitud BETWEEN 0 AND 1),
+    macro_f1             numeric(5,4) CHECK (macro_f1 IS NULL OR macro_f1 BETWEEN 0 AND 1),
+    created_at           timestamptz NOT NULL DEFAULT now(),
+    updated_at           timestamptz NOT NULL DEFAULT now()
 );
+COMMENT ON COLUMN public.versiones_modelo_ia.tipo_modelo IS 'ESTATICO | DINAMICO. Un modelo vigente por tipo (índice único parcial en 0002).';
+COMMENT ON COLUMN public.versiones_modelo_ia.notas_cambio IS 'Notas de versión/changelog para operadores del panel.';
+COMMENT ON COLUMN public.versiones_modelo_ia.categorias_cubiertas IS 'IDs de categorías del catálogo cubiertas por el modelo.';
+COMMENT ON COLUMN public.versiones_modelo_ia.exactitud IS 'Métrica de evaluación de referencia (0..1).';
+COMMENT ON COLUMN public.versiones_modelo_ia.macro_f1 IS 'Macro-F1 de evaluación de referencia (0..1).';
 
 CREATE TABLE public.favoritos (
     usuario_id uuid        NOT NULL REFERENCES public.perfiles(id) ON DELETE CASCADE,
