@@ -98,6 +98,7 @@ const articuloBaseSchema = z.object({
   revisado_en: nullableDate,
   orden: z.number().int().min(0).max(32767),
   activo: z.boolean().optional(),
+  visible_en_app: z.boolean().optional(),
 });
 const expectedUpdatedAtSchema = z.string().trim().min(10).max(64);
 const articuloCreateSchema = articuloBaseSchema;
@@ -105,6 +106,16 @@ const articuloPatchSchema = articuloBaseSchema.partial().extend({
   id: uuidSchema,
   expected_updated_at: expectedUpdatedAtSchema,
   motivo: z.string().trim().max(300).optional(),
+});
+
+const deleteContentSchema = z.object({
+  id: uuidSchema,
+  motivo: z
+    .string()
+    .trim()
+    .min(5, 'El motivo debe tener al menos 5 caracteres.')
+    .max(300, 'El motivo no puede superar 300 caracteres.'),
+  expected_updated_at: expectedUpdatedAtSchema.optional(),
 });
 
 const institucionBaseSchema = z.object({
@@ -186,6 +197,7 @@ type ArticuloRow = {
   revisado_en: string | null;
   orden: number;
   activo: boolean;
+  visible_en_app: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -217,6 +229,7 @@ type FaqRow = {
   recurso_id: string | null;
   orden: number;
   activo: boolean;
+  visible_en_app: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -235,6 +248,7 @@ type RecursoRow = {
   thumbnail_path: string | null;
   orden: number;
   activo: boolean;
+  visible_en_app: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -256,7 +270,7 @@ function mapDbError(error: { code?: string; message?: string }, fallback: string
 }
 
 const ARTICULO_LIST_SELECT =
-  'id, slug, tipo, titulo, subtitulo, portada_path, revisado_en, orden, activo, quiz_jsonb, updated_at';
+  'id, slug, tipo, titulo, subtitulo, portada_path, revisado_en, orden, activo, visible_en_app, quiz_jsonb, updated_at';
 
 const DIRECTORIO_LIST_SELECT =
   'id, nombre, tipo, departamento, municipio, direccion, telefono, latitud, longitud, verificado_en, activo, updated_at';
@@ -526,6 +540,46 @@ async function loadRow<T>(
   return (data as T | null) ?? null;
 }
 
+async function deleteContentRecord(
+  service: AdminServiceClient,
+  adminId: string,
+  tabla: 'articulos_culturales' | 'preguntas_frecuentes' | 'directorio_apoyo' | 'recursos',
+  req: Request,
+): Promise<Record<string, unknown>> {
+  const payload = await parseJsonBody(req, deleteContentSchema);
+  const { data, error } = await service.rpc('admin_eliminar_contenido', {
+    p_admin_id: adminId,
+    p_tabla: tabla,
+    p_id: payload.id,
+    p_motivo: payload.motivo,
+    p_expected_updated_at: payload.expected_updated_at ?? null,
+  });
+  if (error) {
+    if (error.code === 'P0013') throw staleUpdateError();
+    if (error.code === '22023') {
+      throw new AdminHttpError(422, 'VALIDATION_ERROR', 'El motivo debe tener entre 5 y 300 caracteres.');
+    }
+    throw mapDbError(error, 'No se pudo eliminar el registro.');
+  }
+  const result = (data ?? { eliminadaId: payload.id, tabla }) as Record<string, unknown>;
+  if (tabla === 'recursos' && Array.isArray(result.rutasR2)) {
+    const keys = result.rutasR2.filter(
+      (k): k is string => typeof k === 'string' && k.trim().length > 0,
+    );
+    if (keys.length > 0) {
+      try {
+        await deleteObjects(RESOURCES_BUCKET, keys);
+      } catch (err) {
+        console.error(
+          '[admin-contents] cleanup R2 after delete failed:',
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+  }
+  return result;
+}
+
 async function handleArticulos(
   req: Request,
   url: URL,
@@ -551,6 +605,7 @@ async function handleArticulos(
     const q = sanitizeSearchTerm(url.searchParams.get('q'));
     const tipo = url.searchParams.get('tipo');
     const activo = parseBooleanParam(url.searchParams.get('activo'));
+    const visibleEnApp = parseBooleanParam(url.searchParams.get('visible_en_app'));
     const { page, pageSize, from, to } = parsePaginationParams(url);
 
     let matchedIds: string[] | null = null;
@@ -572,6 +627,7 @@ async function handleArticulos(
       query = query.eq('tipo', tipo);
     }
     if (activo !== null) query = query.eq('activo', activo);
+    if (visibleEnApp !== null) query = query.eq('visible_en_app', visibleEnApp);
     const { data, error, count } = await query;
     if (error) throw mapDbError(error, 'No se pudieron listar los artículos.');
     const rows = (Array.isArray(data) ? data : []) as Array<{
@@ -584,6 +640,7 @@ async function handleArticulos(
       revisado_en: string | null;
       orden: number;
       activo: boolean;
+      visible_en_app: boolean;
       quiz_jsonb: unknown;
       updated_at: string;
     }>;
@@ -624,6 +681,7 @@ async function handleArticulos(
         revisado_en: payload.revisado_en ?? null,
         orden: payload.orden,
         activo: payload.activo ?? true,
+        visible_en_app: payload.visible_en_app ?? true,
       })
       .select('*')
       .single();
@@ -675,6 +733,7 @@ async function handleArticulos(
     if (payload.revisado_en !== undefined) patch.revisado_en = payload.revisado_en;
     if (payload.orden !== undefined) patch.orden = payload.orden;
     if (payload.activo !== undefined) patch.activo = payload.activo;
+    if (payload.visible_en_app !== undefined) patch.visible_en_app = payload.visible_en_app;
     if (Object.keys(patch).length === 0) {
       throw new AdminHttpError(400, 'EMPTY_PATCH', 'No se enviaron cambios para el artículo.');
     }
@@ -689,11 +748,17 @@ async function handleArticulos(
     if (!data) throw staleUpdateError();
     const item = data as ArticuloRow;
     const activoCambio = payload.activo !== undefined && payload.activo !== existing.activo;
+    const visibilidadCambio =
+      payload.visible_en_app !== undefined && payload.visible_en_app !== existing.visible_en_app;
     const accion = activoCambio
       ? payload.activo
         ? 'REACTIVAR_ARTICULO'
         : 'DESACTIVAR_ARTICULO'
-      : 'EDITAR_ARTICULO';
+      : visibilidadCambio
+        ? payload.visible_en_app
+          ? 'MOSTRAR_ARTICULO_APP'
+          : 'SOLO_TUTOR_ARTICULO'
+        : 'EDITAR_ARTICULO';
     await registrarAuditoriaAdmin(service, {
       adminId,
       accion,
@@ -704,6 +769,10 @@ async function handleArticulos(
       motivo: payload.motivo ?? null,
     });
     return { item };
+  }
+
+  if (req.method === 'DELETE') {
+    return deleteContentRecord(service, adminId, 'articulos_culturales', req);
   }
 
   throw new AdminHttpError(405, 'METHOD_NOT_ALLOWED', 'Método no permitido para artículos.');
@@ -845,6 +914,10 @@ async function handleDirectorio(
       motivo: payload.motivo ?? null,
     });
     return { item };
+  }
+
+  if (req.method === 'DELETE') {
+    return deleteContentRecord(service, adminId, 'directorio_apoyo', req);
   }
 
   throw new AdminHttpError(405, 'METHOD_NOT_ALLOWED', 'Método no permitido para el directorio.');
@@ -1006,6 +1079,7 @@ async function handleFaq(
     if (payload.recurso_id !== undefined) patch.recurso_id = payload.recurso_id;
     if (payload.orden !== undefined) patch.orden = payload.orden;
     if (payload.activo !== undefined) patch.activo = payload.activo;
+    if (payload.visible_en_app !== undefined) patch.visible_en_app = payload.visible_en_app;
     if (Object.keys(patch).length === 0) {
       throw new AdminHttpError(400, 'EMPTY_PATCH', 'No se enviaron cambios para la pregunta frecuente.');
     }
@@ -1035,6 +1109,10 @@ async function handleFaq(
       motivo: payload.motivo ?? null,
     });
     return { item };
+  }
+
+  if (req.method === 'DELETE') {
+    return deleteContentRecord(service, adminId, 'preguntas_frecuentes', req);
   }
 
   throw new AdminHttpError(405, 'METHOD_NOT_ALLOWED', 'Método no permitido para preguntas frecuentes.');
@@ -1104,7 +1182,7 @@ async function handleFaqTargets(
   if (targetType === 'articulo') {
     let query = service
       .from('articulos_culturales')
-      .select('id, titulo', { count: 'exact' })
+      .select('id, titulo, visible_en_app', { count: 'exact' })
       .eq('activo', true)
       .order('titulo', { ascending: true })
       .range(from, to);
@@ -1112,10 +1190,13 @@ async function handleFaqTargets(
     else if (matchedIds) query = query.in('id', matchedIds);
     const { data, error, count } = await query;
     if (error) throw mapDbError(error, 'No se pudieron buscar artículos.');
-    const items = ((data ?? []) as Array<{ id: string; titulo: string }>).map((row) => ({
-      id: row.id,
-      label: row.titulo,
-    }));
+    const items = ((data ?? []) as Array<{ id: string; titulo: string; visible_en_app: boolean }>).map(
+      (row) => ({
+        id: row.id,
+        label: row.visible_en_app ? row.titulo : `${row.titulo} (Solo Tutor LSN)`,
+        visible_en_app: row.visible_en_app,
+      }),
+    );
     return buildPaginatedResult(items, page, pageSize, typeof count === 'number' ? count : items.length);
   }
 
@@ -1424,6 +1505,10 @@ async function handleRecursos(
     return { item };
   }
 
+  if (req.method === 'DELETE') {
+    return deleteContentRecord(service, adminId, 'recursos', req);
+  }
+
   throw new AdminHttpError(405, 'METHOD_NOT_ALLOWED', 'Método o acción no permitidos para recursos.');
 }
 
@@ -1443,7 +1528,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const service = createServiceClient();
     const requestedAction = new URL(req.url).searchParams.get('action');
     const minRole =
-      req.method === 'POST' && requestedAction === 'cleanup-orphans'
+      req.method === 'DELETE' || (req.method === 'POST' && requestedAction === 'cleanup-orphans')
         ? 'SUPER_ADMIN'
         : 'EDITOR';
     const ctx = await requireAdminRequest(

@@ -119,6 +119,16 @@ const resolveGlosasSchema = z.object({
   glosas: z.array(z.string().trim().min(1).max(80)).min(1).max(300),
 });
 
+const deleteMediaSchema = z.object({
+  id: uuidSchema,
+  motivo: z
+    .string()
+    .trim()
+    .min(5, 'El motivo debe tener al menos 5 caracteres.')
+    .max(300, 'El motivo no puede superar 300 caracteres.'),
+  expected_updated_at: z.string().trim().min(10).max(64).optional(),
+});
+
 const discardUploadSchema = z.object({
   storage_path: z.string().trim().min(5).max(300),
   poster_path: nullablePoster,
@@ -254,7 +264,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const action = url.searchParams.get('action');
     const service = createServiceClient();
     const minRole =
-      req.method === 'POST' && action === 'cleanup-orphans'
+      req.method === 'DELETE' || (req.method === 'POST' && action === 'cleanup-orphans')
         ? 'SUPER_ADMIN'
         : 'EDITOR';
     const ctx = await requireAdminRequest(
@@ -893,6 +903,44 @@ Deno.serve(async (req: Request): Promise<Response> => {
         motivo: payload.motivo ?? null,
       });
       return jsonOk({ item: withPublicUrl(item) }, origin);
+    }
+
+    // -------------------------------------------------------------- DELETE
+    if (req.method === 'DELETE') {
+      const payload = await parseJsonBody(req, deleteMediaSchema);
+      const { data, error } = await service.rpc('admin_eliminar_multimedia', {
+        p_admin_id: ctx.userId,
+        p_media_id: payload.id,
+        p_motivo: payload.motivo,
+        p_expected_updated_at: payload.expected_updated_at ?? null,
+      });
+      if (error) {
+        if (error.code === 'P0013') throw staleUpdateError();
+        if (error.code === '22023') {
+          throw new AdminHttpError(422, 'VALIDATION_ERROR', 'El motivo debe tener entre 5 y 300 caracteres.');
+        }
+        throw mapDbError(error, 'No se pudo eliminar el archivo multimedia.');
+      }
+      const result = (data ?? { eliminadaId: payload.id }) as {
+        eliminadaId?: string;
+        senaId?: string;
+        promovidoPrincipalId?: string | null;
+        rutasR2?: unknown;
+      };
+      const keys = Array.isArray(result.rutasR2)
+        ? result.rutasR2.filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+        : [];
+      if (keys.length > 0) {
+        try {
+          await deleteObjects(MEDIA_BUCKET, keys);
+        } catch (delError) {
+          console.error(
+            '[admin-media] cleanup R2 after delete failed:',
+            delError instanceof Error ? delError.message : delError,
+          );
+        }
+      }
+      return jsonOk(result, origin);
     }
 
     throw new AdminHttpError(405, 'METHOD_NOT_ALLOWED', 'Método o acción no permitidos.');

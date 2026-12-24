@@ -3,6 +3,7 @@ import { z } from 'npm:zod@3';
 import { registrarAuditoriaAdmin } from '../_shared/admin/audit.ts';
 import {
   CATEGORIA_GRUPOS,
+  MEDIA_BUCKET,
   SENA_TIPOS,
   isCameraCategory,
   isOfficialBaseCategory,
@@ -10,6 +11,7 @@ import {
   normalizeGlosa,
   validateSocioculturalText,
 } from '../_shared/admin/catalogRules.ts';
+import { deleteObjects } from '../_shared/r2.ts';
 import type { AdminServiceClient } from '../_shared/admin/guard.ts';
 import {
   createServiceClient,
@@ -69,7 +71,25 @@ const expectedUpdatedAtSchema = z.string().trim().min(10).max(64);
 const categoriaPatchSchema = categoriaBaseSchema.partial().extend({
   id: uuidSchema,
   expected_updated_at: expectedUpdatedAtSchema,
+  ocultar_senas: z.boolean().optional(),
   motivo: z.string().trim().max(300).optional(),
+});
+
+const deleteMotivoSchema = z
+  .string()
+  .trim()
+  .min(5, 'El motivo debe tener al menos 5 caracteres.')
+  .max(300, 'El motivo no puede superar 300 caracteres.');
+
+const deleteItemSchema = z.object({
+  id: uuidSchema,
+  motivo: deleteMotivoSchema,
+  expected_updated_at: expectedUpdatedAtSchema.optional(),
+});
+
+const bulkDeleteSenasSchema = z.object({
+  ids: z.array(uuidSchema).min(1).max(MAX_BULK_SENAS),
+  motivo: deleteMotivoSchema,
 });
 
 const nullableText = (max: number) =>
@@ -202,6 +222,52 @@ function mapDbError(error: { code?: string; message?: string }, fallback: string
     default:
       console.error('[admin-catalog] db error:', error.code);
       return new AdminHttpError(500, 'INTERNAL_ERROR', fallback);
+  }
+}
+
+function mapDeleteRpcError(error: { code?: string; message?: string }, fallback: string): AdminHttpError {
+  switch (error.code) {
+    case 'P0010':
+      return new AdminHttpError(
+        409,
+        'HAS_PRACTICE_HISTORY',
+        'No se puede eliminar definitivamente porque esta seña ya tiene historial de práctica. Oculta la seña en su lugar.',
+      );
+    case 'P0011':
+      return new AdminHttpError(
+        409,
+        'CATEGORY_NOT_EMPTY',
+        'No se puede eliminar la categoría porque aún contiene señas registradas.',
+      );
+    case 'P0012':
+      return new AdminHttpError(
+        409,
+        'BASE_CATEGORY_PROTECTED',
+        'Las categorías base oficiales no pueden eliminarse definitivamente.',
+      );
+    case 'P0013':
+      return staleUpdateError();
+    case 'P0002':
+      return new AdminHttpError(404, 'NOT_FOUND', 'El registro solicitado no existe.');
+    case '22023':
+      return new AdminHttpError(422, 'VALIDATION_ERROR', 'El motivo debe tener entre 5 y 300 caracteres.');
+    default:
+      return mapDbError(error, fallback);
+  }
+}
+
+async function cleanupR2BestEffort(rutas: unknown): Promise<void> {
+  const keys = Array.isArray(rutas)
+    ? rutas.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : [];
+  if (keys.length === 0) return;
+  try {
+    await deleteObjects(MEDIA_BUCKET, keys);
+  } catch (err) {
+    console.error(
+      '[admin-catalog] cleanupR2BestEffort failed:',
+      err instanceof Error ? err.message : err,
+    );
   }
 }
 
@@ -600,10 +666,32 @@ async function handleCategorias(
     const rows = (Array.isArray(data) ? data : []) as Array<
       Pick<CategoriaRow, 'id' | 'nombre' | 'grupo' | 'icono' | 'orden' | 'activo' | 'updated_at'>
     >;
+    const activeCounts = new Map<string, number>();
+    const totalCounts = new Map<string, number>();
+    if (rows.length > 0) {
+      const { data: senaCountsData } = await service
+        .from('senas')
+        .select('categoria_id, activo')
+        .in(
+          'categoria_id',
+          rows.map((r) => r.id),
+        );
+      for (const senaRow of (Array.isArray(senaCountsData) ? senaCountsData : []) as Array<{
+        categoria_id: string;
+        activo: boolean;
+      }>) {
+        totalCounts.set(senaRow.categoria_id, (totalCounts.get(senaRow.categoria_id) ?? 0) + 1);
+        if (senaRow.activo) {
+          activeCounts.set(senaRow.categoria_id, (activeCounts.get(senaRow.categoria_id) ?? 0) + 1);
+        }
+      }
+    }
     const items = rows.map((row) => ({
       ...row,
       esBase: isOfficialBaseCategory(row.nombre),
       esCategoriaCamara: isCameraCategory(row.nombre),
+      senas_activas_count: activeCounts.get(row.id) ?? 0,
+      senas_total_count: totalCounts.get(row.id) ?? 0,
     }));
     const total = typeof count === 'number' ? count : items.length;
     return buildPaginatedResult(items, page, pageSize, total);
@@ -651,55 +739,110 @@ async function handleCategorias(
     if (payload.nombre !== undefined) {
       await assertUniqueCategoria(service, payload.nombre, payload.id);
     }
-    const patch: Record<string, unknown> = {};
-    if (payload.nombre !== undefined) patch.nombre = payload.nombre;
-    if (payload.grupo !== undefined) patch.grupo = payload.grupo;
-    if (payload.icono !== undefined) patch.icono = payload.icono;
-    if (payload.orden !== undefined) patch.orden = payload.orden;
-    if (payload.activo !== undefined) patch.activo = payload.activo;
-    if (Object.keys(patch).length === 0) {
+    const metadataPatch: Record<string, unknown> = {};
+    if (payload.nombre !== undefined) metadataPatch.nombre = payload.nombre;
+    if (payload.grupo !== undefined) metadataPatch.grupo = payload.grupo;
+    if (payload.icono !== undefined) metadataPatch.icono = payload.icono;
+    if (payload.orden !== undefined) metadataPatch.orden = payload.orden;
+
+    const activoCambio = payload.activo !== undefined && payload.activo !== existing.activo;
+    if (Object.keys(metadataPatch).length === 0 && !activoCambio) {
       throw new AdminHttpError(400, 'EMPTY_PATCH', 'No se enviaron cambios para la categoría.');
     }
 
-    const { data, error } = await service
-      .from('categorias')
-      .update(patch)
-      .eq('id', payload.id)
-      .eq('updated_at', payload.expected_updated_at)
-      .select('*')
-      .maybeSingle();
-    if (error) throw mapDbError(error, 'No se pudo actualizar la categoría.');
-    if (!data) throw staleUpdateError();
-    const item = data as CategoriaRow;
-    const activoCambio = payload.activo !== undefined && payload.activo !== existing.activo;
-    const accion = activoCambio
-      ? payload.activo
-        ? 'REACTIVAR_CATEGORIA'
-        : 'DESACTIVAR_CATEGORIA'
-      : 'EDITAR_CATEGORIA';
-    await registrarAuditoriaAdmin(service, {
-      adminId,
-      accion,
-      entidad: 'categorias',
-      entidadId: item.id,
-      resumenAnterior: existing,
-      resumenNuevo: item,
-      motivo: payload.motivo ?? null,
-    });
-    const warnings =
-      activoCambio && payload.activo === false && isOfficialBaseCategory(item.nombre)
-        ? [
-            'Categoría base oficial desactivada: sus señas dejarán de mostrarse en la app móvil y sus métricas quedarán excluidas hasta reactivarla.',
-          ]
-        : [];
+    let currentRow = existing;
+    let senasOcultadas = 0;
+    let senasOcultasActuales = 0;
+    const warnings: string[] = [];
+
+    if (Object.keys(metadataPatch).length > 0) {
+      const { data, error } = await service
+        .from('categorias')
+        .update(metadataPatch)
+        .eq('id', payload.id)
+        .eq('updated_at', payload.expected_updated_at)
+        .select('*')
+        .maybeSingle();
+      if (error) throw mapDbError(error, 'No se pudo actualizar la categoría.');
+      if (!data) throw staleUpdateError();
+      currentRow = data as CategoriaRow;
+      if (!activoCambio) {
+        await registrarAuditoriaAdmin(service, {
+          adminId,
+          accion: 'EDITAR_CATEGORIA',
+          entidad: 'categorias',
+          entidadId: currentRow.id,
+          resumenAnterior: existing,
+          resumenNuevo: currentRow,
+          motivo: payload.motivo ?? null,
+        });
+      }
+    }
+
+    if (activoCambio) {
+      const nextActivo = Boolean(payload.activo);
+      const { data: rpcData, error: rpcError } = await service.rpc(
+        'admin_cambiar_visibilidad_categoria',
+        {
+          p_admin_id: adminId,
+          p_categoria_id: payload.id,
+          p_activo: nextActivo,
+          p_ocultar_senas: payload.ocultar_senas ?? true,
+          p_motivo: payload.motivo ?? null,
+          p_expected_updated_at: currentRow.updated_at,
+        },
+      );
+      if (rpcError) {
+        throw mapDeleteRpcError(rpcError, 'No se pudo cambiar la visibilidad de la categoría.');
+      }
+      const resultObj = (rpcData ?? {}) as {
+        item?: CategoriaRow;
+        senasOcultadas?: number;
+        senasOcultasActuales?: number;
+      };
+      if (resultObj.item) currentRow = resultObj.item;
+      senasOcultadas = Number(resultObj.senasOcultadas ?? 0);
+      senasOcultasActuales = Number(resultObj.senasOcultasActuales ?? 0);
+
+      if (!nextActivo && isOfficialBaseCategory(currentRow.nombre)) {
+        warnings.push(
+          `Categoría base oficial ocultada: se ocultaron ${senasOcultadas} señas visibles y sus métricas quedarán excluidas hasta reactivarla.`,
+        );
+      } else if (!nextActivo && senasOcultadas > 0) {
+        warnings.push(
+          `Se ocultaron ${senasOcultadas} señas visibles junto con la categoría.`,
+        );
+      } else if (nextActivo && senasOcultasActuales > 0) {
+        warnings.push(
+          `Categoría reactivada. Tiene ${senasOcultasActuales} seña(s) oculta(s) que no se reactivaron automáticamente.`,
+        );
+      }
+    }
+
     return {
       item: {
-        ...item,
-        esBase: isOfficialBaseCategory(item.nombre),
-        esCategoriaCamara: isCameraCategory(item.nombre),
+        ...currentRow,
+        esBase: isOfficialBaseCategory(currentRow.nombre),
+        esCategoriaCamara: isCameraCategory(currentRow.nombre),
       },
+      senasOcultadas,
+      senasOcultasActuales,
       warnings,
     };
+  }
+
+  if (req.method === 'DELETE') {
+    const payload = await parseJsonBody(req, deleteItemSchema);
+    const { data, error } = await service.rpc('admin_eliminar_categoria', {
+      p_admin_id: adminId,
+      p_categoria_id: payload.id,
+      p_motivo: payload.motivo,
+      p_expected_updated_at: payload.expected_updated_at ?? null,
+    });
+    if (error) {
+      throw mapDeleteRpcError(error, 'No se pudo eliminar la categoría.');
+    }
+    return data ?? { eliminadaId: payload.id };
   }
 
   throw new AdminHttpError(405, 'METHOD_NOT_ALLOWED', 'Método no permitido para categorías.');
@@ -942,6 +1085,51 @@ async function handleSenas(
 
   if (req.method === 'POST') {
     const action = url.searchParams.get('action');
+
+    if (action === 'bulk-delete') {
+      const payload = await parseJsonBody(req, bulkDeleteSenasSchema);
+      const uniqueIds = Array.from(new Set(payload.ids));
+      const eliminadas: string[] = [];
+      const omitidasPorHistorial: string[] = [];
+      const errores: Array<{ id: string; codigo: string; mensaje: string }> = [];
+      const orphanPaths: string[] = [];
+
+      for (const senaId of uniqueIds) {
+        const { data, error } = await service.rpc('admin_eliminar_sena', {
+          p_admin_id: adminId,
+          p_sena_id: senaId,
+          p_motivo: payload.motivo,
+          p_expected_updated_at: null,
+        });
+        if (error) {
+          if (error.code === 'P0010') {
+            omitidasPorHistorial.push(senaId);
+          } else {
+            const mapped = mapDeleteRpcError(error, 'No se pudo eliminar la seña.');
+            errores.push({ id: senaId, codigo: mapped.code, mensaje: mapped.message });
+          }
+          continue;
+        }
+        eliminadas.push(senaId);
+        const rutas = (data as { rutasR2?: unknown } | null)?.rutasR2;
+        if (Array.isArray(rutas)) {
+          for (const ruta of rutas) {
+            if (typeof ruta === 'string' && ruta.trim().length > 0) orphanPaths.push(ruta);
+          }
+        }
+      }
+
+      if (orphanPaths.length > 0) {
+        await cleanupR2BestEffort(Array.from(new Set(orphanPaths)));
+      }
+
+      return {
+        eliminadas,
+        omitidasPorHistorial,
+        errores,
+        totalSolicitadas: uniqueIds.length,
+      };
+    }
 
     if (action === 'bulk-update') {
       const payload = await parseJsonBody(req, bulkSenasSchema);
@@ -1337,6 +1525,22 @@ async function handleSenas(
     return { item, warnings };
   }
 
+  if (req.method === 'DELETE') {
+    const payload = await parseJsonBody(req, deleteItemSchema);
+    const { data, error } = await service.rpc('admin_eliminar_sena', {
+      p_admin_id: adminId,
+      p_sena_id: payload.id,
+      p_motivo: payload.motivo,
+      p_expected_updated_at: payload.expected_updated_at ?? null,
+    });
+    if (error) {
+      throw mapDeleteRpcError(error, 'No se pudo eliminar la seña.');
+    }
+    const result = (data ?? { eliminadaId: payload.id }) as Record<string, unknown>;
+    await cleanupR2BestEffort(result.rutasR2);
+    return result;
+  }
+
   throw new AdminHttpError(405, 'METHOD_NOT_ALLOWED', 'Método no permitido para señas.');
 }
 
@@ -1353,10 +1557,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
+    const url = new URL(req.url);
+    const action = url.searchParams.get('action');
+    const requiresSuperAdmin =
+      req.method === 'DELETE' || (req.method === 'POST' && action === 'bulk-delete');
     const service = createServiceClient();
     const ctx = await requireAdminRequest(
       req,
-      { minRole: 'EDITOR' },
+      { minRole: requiresSuperAdmin ? 'SUPER_ADMIN' : 'EDITOR' },
       createSupabaseGuardDeps(service),
     );
 
@@ -1369,7 +1577,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       throw new AdminHttpError(429, 'RATE_LIMITED', 'Demasiadas solicitudes. Espera un momento.');
     }
 
-    const url = new URL(req.url);
     const resource = url.searchParams.get('resource');
     if (resource === 'categorias') {
       return jsonOk(await handleCategorias(req, url, service, ctx.userId), origin);

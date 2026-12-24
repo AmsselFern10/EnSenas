@@ -122,7 +122,19 @@ async function fetchCatalogCandidates(
     }
   }
 
-  // Respaldo seguro si la RPC no estuviera disponible temporalmente
+  // Respaldo seguro si la RPC no estuviera disponible temporalmente.
+  // Para articulos_culturales usamos service_role (solo lectura, columnas mínimas)
+  // filtrando únicamente activo = true para mantener paridad con buscar_contexto_tutor
+  // y poder consultar artículos marcados como «Solo Tutor LSN» (visible_en_app = false).
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+  const articlesClient =
+    supabaseUrl && serviceKey
+      ? createClient(supabaseUrl, serviceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        })
+      : userClient;
+
   const [senasRes, artRes, dirRes, faqRes, recRes] = await Promise.all([
     userClient
       .from('senas')
@@ -131,7 +143,7 @@ async function fetchCatalogCandidates(
       )
       .eq('activo', true)
       .limit(80),
-    userClient
+    articlesClient
       .from('articulos_culturales')
       .select('id, slug, tipo, titulo, subtitulo, cuerpo_markdown')
       .eq('activo', true)
