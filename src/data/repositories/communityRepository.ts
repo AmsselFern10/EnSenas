@@ -902,11 +902,24 @@ export const communityRepository = {
         }
         if (isUnfilteredDefault) {
           if (offset === 0 && !cursorId) {
-            const pageIds = new Set(enriched.map((item) => item.id));
-            await writeThreadsCacheSafe([
-              ...enriched,
-              ...cached.filter((item) => !pageIds.has(item.id)),
-            ]);
+            if (rows.length < limit) {
+              // El servidor devolvió todo el conjunto activo (incluyendo []):
+              // reemplazamos la caché completa para expulsar hilos eliminados u ocultos.
+              await writeThreadsCacheSafe(enriched);
+            } else {
+              const pageIds = new Set(enriched.map((item) => item.id));
+              const oldestPageMs = Date.parse(
+                enriched[enriched.length - 1]?.created_at ?? '',
+              );
+              const keptOlder = Number.isFinite(oldestPageMs)
+                ? cached.filter((item) => {
+                    if (pageIds.has(item.id)) return false;
+                    const itemMs = Date.parse(item.created_at);
+                    return Number.isFinite(itemMs) && itemMs < oldestPageMs;
+                  })
+                : [];
+              await writeThreadsCacheSafe([...enriched, ...keptOlder]);
+            }
           } else {
             const pageById = new Map(enriched.map((item) => [item.id, item]));
             const cachedIds = new Set(cached.map((item) => item.id));
