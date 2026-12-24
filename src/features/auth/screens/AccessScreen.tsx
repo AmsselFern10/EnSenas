@@ -50,7 +50,7 @@ export function AccessScreen() {
   const { width, height } = useWindowDimensions();
   const { colors, isDark, scaleFont } = useAppTheme();
   const { loading, isOnline, enterAsGuest, continueWithGoogle } = useAuthActions();
-  const onboardingSeen = useSessionStore((s) => s.onboardingSeen);
+  const session = useSessionStore((s) => s.session);
   const [banner, setBanner] = useState<InlineBanner | null>(null);
   const [pendingAction, setPendingAction] = useState<'guest' | 'google' | null>(null);
   const actionLockRef = useRef(false);
@@ -69,10 +69,8 @@ export function AccessScreen() {
   );
 
   const handleBack = () => {
-    if (router.canGoBack()) {
+    if (session && cleanReturnTo && router.canGoBack()) {
       router.back();
-    } else if (onboardingSeen) {
-      router.replace('/(auth)/access');
     } else {
       router.replace('/(auth)/onboarding');
     }
@@ -135,13 +133,9 @@ export function AccessScreen() {
           { width: '100%', maxWidth: maxContentWidth, alignSelf: 'center' },
         ]}
       >
-        {!onboardingSeen || router.canGoBack() ? (
-          <IconButton accessibilityLabel="Volver" onPress={handleBack}>
-            <ArrowLeft size={22} color={colors.textPrimary} weight="bold" />
-          </IconButton>
-        ) : (
-          <View />
-        )}
+        <IconButton accessibilityLabel="Volver" onPress={handleBack}>
+          <ArrowLeft size={22} color={colors.textPrimary} weight="bold" />
+        </IconButton>
 
         <Text
           accessibilityRole="text"
