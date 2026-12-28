@@ -1,5 +1,6 @@
 import { readJsonStorage, STORAGE_KEYS, writeJsonStorage } from '@/data/local/asyncStorageKeys';
 import { lruVideoCache } from '@/data/local/lruVideoCache';
+import { resourceDownloads } from '@/data/local/resourceDownloads';
 import {
   type DictionaryCachePayload,
   ensureSeedHydrated,
@@ -121,7 +122,7 @@ export const CATALOG_SELECTS = {
     'id, sena_id, tipo_recurso, etiqueta, storage_path, poster_path, mime_type, duracion_ms, tamano_bytes, es_referencial, es_principal, orden, activo, created_at, updated_at',
   tipos_actividad: 'codigo, nombre, requiere_camara, activo, orden',
   articulos_culturales:
-    'id, slug, tipo, titulo, subtitulo, cuerpo_markdown, portada_path, fuente_referencia, quiz_jsonb, revisado_en, orden, activo, created_at, updated_at',
+    'id, slug, tipo, titulo, subtitulo, cuerpo_markdown, portada_path, fuente_referencia, quiz_jsonb, revisado_en, orden, activo, visible_en_app, created_at, updated_at',
   directorio_apoyo:
     'id, nombre, tipo, departamento, municipio, direccion, telefono, latitud, longitud, verificado_en, activo, created_at, updated_at',
   preguntas_frecuentes:
@@ -431,6 +432,14 @@ export async function syncCatalogWithTombstones(
     writeJsonStorage(STORAGE_KEYS.RECURSOS_CACHE, nextRec),
     writeJsonStorage(STORAGE_KEYS.ULTIMA_SYNC, nextUltimaSync),
   ]);
+
+  if (delta.recursos.length > 0 || recursoTombstones.length > 0) {
+    try {
+      await resourceDownloads.reconcileDownloadedResources(nextRec);
+    } catch {
+      // Un fallo local al limpiar descargas antiguas no debe abortar la sincronización.
+    }
+  }
 
   return {
     updated:

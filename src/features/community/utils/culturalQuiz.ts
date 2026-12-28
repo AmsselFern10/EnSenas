@@ -5,7 +5,7 @@ import type {
   CulturalQuizQuestionType,
 } from '../types';
 
-export const CULTURAL_QUIZ_ROUND_SIZE = 3;
+export const CULTURAL_QUIZ_ROUND_SIZE = 5;
 
 const QUIZ_QUESTION_TYPES: readonly CulturalQuizQuestionType[] = [
   'multiple_choice',
@@ -40,9 +40,19 @@ export interface BuildCulturalQuizAttemptInput {
   sectionSlug: string;
   bank: readonly CulturalQuizQuestion[];
   previousSignature?: string | null;
+  excludeSourceIds?: readonly string[];
   roundSize?: number;
   seed?: number | string;
   attemptNumber?: number;
+}
+
+export interface QuizAttemptAnswerRecord {
+  question: QuizAttemptQuestion;
+  selectedOptionId: string;
+  selectedText: string;
+  correctText: string;
+  isCorrect: boolean;
+  explanation: string;
 }
 
 export interface QuizOptionEvaluation {
@@ -223,55 +233,78 @@ export function buildQuizSignature(
 }
 
 /**
- * Selecciona una ronda variada: primero procura incluir un representante de
- * cada formato disponible (selección, verdadero/falso y completar frase) y
- * completa los espacios restantes con preguntas mezcladas del banco.
+ * Selecciona una ronda variada:
+ * 1) Prioriza preguntas aún no vistas (`excludeSet`) mientras queden suficientes.
+ * 2) Procura incluir al menos un representante de cada formato disponible
+ *    (selección, verdadero/falso y completar frase).
+ * 3) Completa el resto mezclando sin duplicar IDs.
  */
 function selectRoundQuestions(
   pool: readonly CulturalQuizQuestion[],
   count: number,
   rng: () => number,
+  excludeIds?: ReadonlySet<string>,
 ): CulturalQuizQuestion[] {
-  const buckets = new Map<CulturalQuizQuestionType, CulturalQuizQuestion[]>();
-  for (const type of QUIZ_QUESTION_TYPES) {
-    buckets.set(type, []);
-  }
-  for (const question of pool) {
-    const type = question.type ?? 'multiple_choice';
-    buckets.get(type)?.push(question);
-  }
+  const unseenPool =
+    excludeIds && excludeIds.size > 0
+      ? pool.filter((q) => !excludeIds.has(q.id))
+      : [];
+  // Si ya quedan pocas sin ver, usamos primero las no vistas y completamos con el resto
+  const primaryPool = unseenPool.length >= count ? unseenPool : unseenPool.length > 0 ? unseenPool : pool;
 
-  const shuffledBuckets = new Map<CulturalQuizQuestionType, CulturalQuizQuestion[]>();
-  for (const type of QUIZ_QUESTION_TYPES) {
-    shuffledBuckets.set(type, shuffleItems(buckets.get(type) ?? [], rng));
-  }
-
-  const availableTypes = QUIZ_QUESTION_TYPES.filter(
-    (type) => (buckets.get(type)?.length ?? 0) > 0,
-  );
-
-  const selected: CulturalQuizQuestion[] = [];
-  const usedIds = new Set<string>();
-
-  for (const type of shuffleItems(availableTypes, rng)) {
-    if (selected.length >= count) break;
-    const next = shuffledBuckets.get(type)?.shift();
-    if (next && !usedIds.has(next.id)) {
-      selected.push(next);
-      usedIds.add(next.id);
+  const pickFrom = (
+    source: readonly CulturalQuizQuestion[],
+    limit: number,
+    alreadyUsed: Set<string>,
+  ): CulturalQuizQuestion[] => {
+    if (limit <= 0 || source.length === 0) return [];
+    const buckets = new Map<CulturalQuizQuestionType, CulturalQuizQuestion[]>();
+    for (const type of QUIZ_QUESTION_TYPES) {
+      buckets.set(type, []);
     }
-  }
+    for (const question of source) {
+      if (alreadyUsed.has(question.id)) continue;
+      const type = question.type ?? 'multiple_choice';
+      buckets.get(type)?.push(question);
+    }
 
-  if (selected.length < count) {
-    const remaining = shuffleItems(
-      pool.filter((question) => !usedIds.has(question.id)),
-      rng,
+    const shuffledBuckets = new Map<CulturalQuizQuestionType, CulturalQuizQuestion[]>();
+    for (const type of QUIZ_QUESTION_TYPES) {
+      shuffledBuckets.set(type, shuffleItems(buckets.get(type) ?? [], rng));
+    }
+
+    const availableTypes = QUIZ_QUESTION_TYPES.filter(
+      (type) => (buckets.get(type)?.length ?? 0) > 0,
     );
-    for (const question of remaining) {
-      if (selected.length >= count) break;
-      selected.push(question);
-      usedIds.add(question.id);
+
+    const picked: CulturalQuizQuestion[] = [];
+    for (const type of shuffleItems(availableTypes, rng)) {
+      if (picked.length >= limit) break;
+      const next = shuffledBuckets.get(type)?.shift();
+      if (next && !alreadyUsed.has(next.id)) {
+        picked.push(next);
+        alreadyUsed.add(next.id);
+      }
     }
+
+    if (picked.length < limit) {
+      const remaining = shuffleItems(
+        source.filter((question) => !alreadyUsed.has(question.id)),
+        rng,
+      );
+      for (const question of remaining) {
+        if (picked.length >= limit) break;
+        picked.push(question);
+        alreadyUsed.add(question.id);
+      }
+    }
+    return picked;
+  };
+
+  const usedIds = new Set<string>();
+  const selected = pickFrom(primaryPool, count, usedIds);
+  if (selected.length < count) {
+    selected.push(...pickFrom(pool, count - selected.length, usedIds));
   }
 
   return shuffleItems(selected, rng);
@@ -281,8 +314,9 @@ function composeAttempt(
   pool: readonly CulturalQuizQuestion[],
   count: number,
   rng: () => number,
+  excludeIds?: ReadonlySet<string>,
 ): { questions: QuizAttemptQuestion[]; signature: string } {
-  const selected = selectRoundQuestions(pool, count, rng);
+  const selected = selectRoundQuestions(pool, count, rng, excludeIds);
   const questions: QuizAttemptQuestion[] = selected.map((question, index) => {
     const type = question.type ?? 'multiple_choice';
     const rawOptions: QuizAttemptOption[] = question.options.map(
@@ -376,7 +410,11 @@ export function buildCulturalQuizAttempt(
 
   const count = Math.min(roundSize, uniquePool.length);
   const rng = createSeededRng(input.seed);
-  let composed = composeAttempt(uniquePool, count, rng);
+  const excludeSet =
+    input.excludeSourceIds && input.excludeSourceIds.length > 0
+      ? new Set(input.excludeSourceIds)
+      : undefined;
+  let composed = composeAttempt(uniquePool, count, rng, excludeSet);
 
   const previousSignature =
     typeof input.previousSignature === 'string'
@@ -385,7 +423,7 @@ export function buildCulturalQuizAttempt(
 
   if (previousSignature && composed.signature === previousSignature) {
     for (let retry = 0; retry < 12; retry += 1) {
-      const candidate = composeAttempt(uniquePool, count, rng);
+      const candidate = composeAttempt(uniquePool, count, rng, excludeSet);
       if (candidate.signature !== previousSignature) {
         composed = candidate;
         break;
@@ -453,6 +491,7 @@ export interface CulturalQuizReducerState {
   selectedOptionId: string | null;
   isAnswered: boolean;
   correctCount: number;
+  answers: readonly QuizAttemptAnswerRecord[];
   lastResult: { score: number; total: number } | null;
 }
 
@@ -463,6 +502,7 @@ export const INITIAL_CULTURAL_QUIZ_STATE: CulturalQuizReducerState = {
   selectedOptionId: null,
   isAnswered: false,
   correctCount: 0,
+  answers: [],
   lastResult: null,
 };
 
@@ -495,6 +535,7 @@ export function culturalQuizReducer(
         selectedOptionId: null,
         isAnswered: false,
         correctCount: 0,
+        answers: [],
         lastResult: null,
       };
     }
@@ -516,6 +557,14 @@ export function culturalQuizReducer(
       if (!question) return state;
       const evaluation = evaluateQuizOption(question, action.optionId);
       if (!evaluation.selectedOption) return state;
+      const record: QuizAttemptAnswerRecord = {
+        question,
+        selectedOptionId: action.optionId,
+        selectedText: evaluation.selectedOption.text,
+        correctText: evaluation.correctOption?.text ?? '',
+        isCorrect: evaluation.isCorrect,
+        explanation: evaluation.explanation,
+      };
       return {
         ...state,
         selectedOptionId: action.optionId,
@@ -523,6 +572,7 @@ export function culturalQuizReducer(
         correctCount: evaluation.isCorrect
           ? state.correctCount + 1
           : state.correctCount,
+        answers: [...state.answers, record],
       };
     }
     case 'NEXT': {

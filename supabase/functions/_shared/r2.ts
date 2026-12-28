@@ -287,6 +287,7 @@ async function signedR2Fetch(options: {
       requestHeaders.set(k, headerMap[k]);
     }
   }
+  requestHeaders.set('Accept-Encoding', 'identity');
   requestHeaders.set(
     'Authorization',
     `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,

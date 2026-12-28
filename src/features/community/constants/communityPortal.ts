@@ -21,6 +21,7 @@ export function resolveCommunitySectionParam(
       return 'FORO';
     case 'mapa':
       return 'MAPA';
+    case 'ayuda':
     case 'tutor':
     case 'tutor_recursos':
     case 'recursos':
@@ -33,7 +34,7 @@ export function resolveCommunitySectionParam(
 
 /**
  * Los 4 bloques oficiales del Portal de Comunidad (4.0):
- * Cultura, Foro, Mapa y Asistente (Tutor LSN + Recursos).
+ * Cultura, Foro, Mapa y Ayuda (Tutor LSN + Preguntas + Recursos).
  */
 export const COMMUNITY_PORTAL_SECTIONS: readonly CommunityPortalSectionDefinition[] = [
   {
@@ -69,8 +70,8 @@ export const COMMUNITY_PORTAL_SECTIONS: readonly CommunityPortalSectionDefinitio
   },
   {
     key: 'TUTOR_RECURSOS',
-    label: 'Asistente',
-    title: 'Asistente',
+    label: 'Ayuda',
+    title: 'Ayuda',
     message:
       'El Tutor LSN está disponible en línea para tu cuenta. Preguntas frecuentes y Recursos funcionan también sin conexión.',
     bullets: [

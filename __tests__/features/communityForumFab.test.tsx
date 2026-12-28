@@ -263,7 +263,7 @@ describe('Foro 4.0 — botón + Nuevo integrado y sin nota fija de modo lectura'
     expect(guestMarkers[0]?.props.open).toBe('no');
   });
 
-  test('chips de tema únicos: Todos, Dudas de señas, Consejos y Experiencias; filtros en Bottom Sheet', async () => {
+  test('chips de tema únicos: Todos, Comunidad, Dudas de señas, Consejos y Experiencias; filtros en Bottom Sheet', async () => {
     const renderer = await renderScreen('FORO');
     const chips = renderer.container.queryAll(
       (node) =>
@@ -274,6 +274,7 @@ describe('Foro 4.0 — botón + Nuevo integrado y sin nota fija de modo lectura'
     const chipLabels = chips.map((node) => node.props?.accessibilityLabel);
     expect(chipLabels).toEqual([
       'Filtrar por Todos',
+      'Filtrar por Comunidad',
       'Filtrar por Dudas de señas',
       'Filtrar por Consejos',
       'Filtrar por Experiencias',
@@ -297,11 +298,14 @@ describe('Foro 4.0 — botón + Nuevo integrado y sin nota fija de modo lectura'
     expect(text).toContain('Filtros del foro');
     expect(text).toContain('Ordenar por');
     expect(text).toContain('Fecha');
-    expect(text).toContain('Solo con Me gusta');
+    expect(text).toContain('Solo con votos positivos');
     expect(text).toContain('Restablecer');
+    expect(text).toContain('Ver resultados');
 
     const positiveFilter = renderer.container.queryAll(
-      (node) => node.props?.accessibilityRole === 'checkbox',
+      (node) =>
+        node.props?.accessibilityRole === 'switch' &&
+        node.props?.accessibilityLabel === 'Solo con votos positivos',
     )[0];
     expect(positiveFilter).toBeDefined();
     await act(async () => {

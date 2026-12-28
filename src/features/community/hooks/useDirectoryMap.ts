@@ -21,6 +21,8 @@ import {
   type DirectorySocialChannel,
   type DirectoryTypeFilter,
   filterAndSortDirectoryEntries,
+  formatDirectoryLocation,
+  getDepartmentCounts,
   getDynamicDepartmentOptions,
   sanitizeDirectoryEntries,
 } from '../utils/directoryMap';
@@ -40,6 +42,7 @@ export interface UseDirectoryMapController {
   selectedItem: DirectoryInstitutionWithDistance | null;
   selectedId: string | null;
   departmentOptions: string[];
+  departmentCounts: Readonly<Record<string, number>>;
   typeFilter: DirectoryTypeFilter;
   departmentFilter: string;
   searchQuery: string;
@@ -207,7 +210,7 @@ export function useDirectoryMap(enabled: boolean = true): UseDirectoryMapControl
         if (isOnline && (!catalogRecentlySynced || sanitizedCached.length === 0)) {
           const remote = await communityRepository.refreshDirectoryEntries();
           if (!active || !mountedRef.current) return;
-          if (!remote.fromCache && remote.entries.length > 0) {
+          if (!remote.fromCache) {
             setEntries(
               sanitizeDirectoryEntries(remote.entries, DIRECTORY_SOCIAL_ENRICHMENT),
             );
@@ -228,6 +231,11 @@ export function useDirectoryMap(enabled: boolean = true): UseDirectoryMapControl
 
   const departmentOptions = useMemo(
     () => getDynamicDepartmentOptions(entries),
+    [entries],
+  );
+
+  const departmentCounts = useMemo(
+    () => getDepartmentCounts(entries),
     [entries],
   );
 
@@ -485,7 +493,13 @@ export function useDirectoryMap(enabled: boolean = true): UseDirectoryMapControl
       if (actionLockRef.current) return;
       actionLockRef.current = true;
       try {
-        const fullAddress = `${institution.direccion}, ${institution.municipio}, ${institution.departamento}`;
+        const locationLabel = formatDirectoryLocation(
+          institution.municipio,
+          institution.departamento,
+        );
+        const fullAddress = locationLabel
+          ? `${institution.direccion}, ${locationLabel}`
+          : institution.direccion;
         const copied = await copyTextToClipboard(fullAddress);
         if (!mountedRef.current) return;
 
@@ -535,6 +549,7 @@ export function useDirectoryMap(enabled: boolean = true): UseDirectoryMapControl
     selectedItem,
     selectedId: selectedItem?.institution.id ?? null,
     departmentOptions,
+    departmentCounts,
     typeFilter,
     departmentFilter,
     searchQuery,

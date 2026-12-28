@@ -1,31 +1,39 @@
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { readJsonStorage, STORAGE_KEYS, writeJsonStorage } from './asyncStorageKeys';
 import { MIN_FREE_DISK_RESERVE_BYTES } from './lruVideoCache';
 import { buildR2PublicUrl } from './r2PublicUrl';
+import {
+  ALLOWED_RESOURCE_EXTENSIONS,
+  ALLOWED_RESOURCE_MIME_TYPES,
+  buildExportResourceFileName,
+  buildSafeResourceFileName,
+  canDownloadResource,
+  formatResourceSizeLabel,
+  inferResourceExtension,
+  inferResourceMimeType,
+  isAllowedResourceMime,
+  isSafeResourceHttpsUrl,
+  normalizeResourceMimeType,
+} from '@/utils/resources';
 import type { Recurso } from '@/data/supabase/types';
+
+export {
+  ALLOWED_RESOURCE_EXTENSIONS,
+  ALLOWED_RESOURCE_MIME_TYPES,
+  buildExportResourceFileName,
+  buildSafeResourceFileName,
+  canDownloadResource,
+  formatResourceSizeLabel,
+  inferResourceExtension,
+  inferResourceMimeType,
+  isSafeResourceHttpsUrl,
+  normalizeResourceMimeType,
+};
 
 export const DEFAULT_RESOURCE_DOWNLOAD_TIMEOUT_MS = 25_000;
 export const LARGE_RESOURCE_CELLULAR_WARNING_BYTES = 5 * 1024 * 1024; // 5 MB
-
-export const ALLOWED_RESOURCE_EXTENSIONS: readonly string[] = [
-  '.pdf',
-  '.webp',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.mp4',
-  '.txt',
-];
-
-export const ALLOWED_RESOURCE_MIME_TYPES: readonly string[] = [
-  'application/pdf',
-  'image/webp',
-  'image/png',
-  'image/jpeg',
-  'video/mp4',
-  'text/plain',
-];
 
 export interface DownloadedResourceEntry {
   resourceId: string;
@@ -67,93 +75,12 @@ export interface ResourceFileSystemAdapter {
 export interface ResourceOpenerAdapter {
   openLocalFile(uri: string, mimeType: string, dialogTitle: string): Promise<boolean>;
   openExternalUrl(url: string): Promise<boolean>;
-}
-
-export function isSafeResourceHttpsUrl(rawUrl: string | null | undefined): boolean {
-  if (typeof rawUrl !== 'string') return false;
-  return /^https:\/\//i.test(rawUrl.trim());
-}
-
-export function normalizeResourceMimeType(raw?: string | null): string | null {
-  if (typeof raw !== 'string') return null;
-  const base = raw.split(';')[0]?.trim().toLowerCase() ?? '';
-  return base.length > 0 ? base : null;
-}
-
-function isAllowedResourceMime(mime: string | null): boolean {
-  if (!mime) return true;
-  return ALLOWED_RESOURCE_MIME_TYPES.includes(mime);
-}
-
-export function inferResourceExtension(resource: Recurso): string {
-  const mime = normalizeResourceMimeType(resource.mime_type);
-  if (mime === 'application/pdf') return '.pdf';
-  if (mime === 'image/webp') return '.webp';
-  if (mime === 'image/png') return '.png';
-  if (mime === 'image/jpeg') return '.jpg';
-  if (mime === 'video/mp4') return '.mp4';
-  if (mime === 'text/plain') return '.txt';
-
-  const source = (resource.storage_path ?? resource.url_externa ?? '').trim().toLowerCase();
-  const cleanSource = source.split('?')[0]?.split('#')[0] ?? '';
-  for (const ext of ALLOWED_RESOURCE_EXTENSIONS) {
-    if (cleanSource.endsWith(ext)) {
-      return ext;
-    }
-  }
-
-  switch (resource.tipo_recurso) {
-    case 'IMAGEN':
-      return '.webp';
-    case 'VIDEO':
-      return '.mp4';
-    case 'DOCUMENTO':
-      return '.pdf';
-    default:
-      return '.pdf';
-  }
-}
-
-export function inferResourceMimeType(resource: Recurso): string {
-  const explicit = normalizeResourceMimeType(resource.mime_type);
-  if (explicit && ALLOWED_RESOURCE_MIME_TYPES.includes(explicit)) {
-    return explicit;
-  }
-
-  const ext = inferResourceExtension(resource);
-  switch (ext) {
-    case '.pdf':
-      return 'application/pdf';
-    case '.webp':
-      return 'image/webp';
-    case '.png':
-      return 'image/png';
-    case '.jpg':
-    case '.jpeg':
-      return 'image/jpeg';
-    case '.mp4':
-      return 'video/mp4';
-    case '.txt':
-      return 'text/plain';
-    default:
-      return 'application/pdf';
-  }
-}
-
-export function buildSafeResourceFileName(resource: Recurso): string {
-  const safeId = resource.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'recurso';
-  const ext = inferResourceExtension(resource);
-  return `${safeId}${ext}`;
-}
-
-export function formatResourceSizeLabel(bytes: number | null | undefined): string | null {
-  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) {
-    return null;
-  }
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  exportLocalFile?(
+    uri: string,
+    fileName: string,
+    mimeType: string,
+    dialogTitle: string,
+  ): Promise<'saved' | 'cancelled' | 'unsupported'>;
 }
 
 export function sanitizeDownloadedResourceEntry(
@@ -198,16 +125,6 @@ export function resolveResourceRemoteUrl(resource: Recurso): string | null {
   }
 
   return null;
-}
-
-export function canDownloadResource(resource: Recurso): boolean {
-  if (resource.tipo_recurso === 'ENLACE') {
-    return false;
-  }
-  const hasStorage =
-    typeof resource.storage_path === 'string' && resource.storage_path.trim().length > 0;
-  const hasHttpsFile = isSafeResourceHttpsUrl(resource.url_externa);
-  return hasStorage || hasHttpsFile;
 }
 
 function createExpoResourceFsAdapter(): ResourceFileSystemAdapter {
@@ -344,7 +261,7 @@ function createExpoResourceFsAdapter(): ResourceFileSystemAdapter {
         if (target.exists) {
           target.delete();
         }
-        downloaded.move(target);
+        await downloaded.move(target);
 
         const finalSize = target.exists ? target.size : 0;
         if (finalSize <= 0) {
@@ -377,13 +294,6 @@ function createDefaultOpenerAdapter(): ResourceOpenerAdapter {
   return {
     async openLocalFile(uri, mimeType, dialogTitle) {
       try {
-        const Sharing = (await import('expo-sharing')) as {
-          isAvailableAsync?: () => Promise<boolean>;
-          shareAsync?: (
-            url: string,
-            options?: { mimeType?: string; dialogTitle?: string },
-          ) => Promise<void>;
-        };
         if (
           typeof Sharing.isAvailableAsync !== 'function' ||
           typeof Sharing.shareAsync !== 'function'
@@ -408,6 +318,34 @@ function createDefaultOpenerAdapter(): ResourceOpenerAdapter {
       } catch {
         return false;
       }
+    },
+    async exportLocalFile(uri, fileName, mimeType, dialogTitle) {
+      if (Platform.OS === 'android' && typeof Directory.pickDirectoryAsync === 'function') {
+        let pickedDir: Directory;
+        try {
+          pickedDir = await Directory.pickDirectoryAsync();
+        } catch {
+          return 'cancelled';
+        }
+        const sourceFile = new File(uri);
+        if (!sourceFile.exists) {
+          return 'unsupported';
+        }
+        const bytes = await sourceFile.bytes();
+        const destFile = pickedDir.createFile(fileName, mimeType);
+        await destFile.write(bytes);
+        return 'saved';
+      }
+      if (
+        typeof Sharing.isAvailableAsync !== 'function' ||
+        typeof Sharing.shareAsync !== 'function'
+      ) {
+        return 'unsupported';
+      }
+      const available = await Sharing.isAvailableAsync();
+      if (!available) return 'unsupported';
+      await Sharing.shareAsync(uri, { mimeType, dialogTitle });
+      return 'saved';
     },
   };
 }
@@ -493,6 +431,10 @@ export function createResourceDownloadsManager(
       throw new Error('Este recurso estará disponible próximamente.');
     }
 
+    if (options?.signal?.aborted) {
+      throw new Error('La descarga fue cancelada.');
+    }
+
     const existingPromise = inFlight.get(resource.id);
     if (existingPromise) {
       return existingPromise;
@@ -503,7 +445,15 @@ export function createResourceDownloadsManager(
       throw new Error('Este recurso no está disponible para descarga en este momento.');
     }
 
-    const task = (async () => {
+    const signal = options?.signal;
+    let task!: Promise<DownloadedResourceEntry>;
+    const onAbortDetach = () => {
+      if (inFlight.get(resource.id) === task) {
+        inFlight.delete(resource.id);
+      }
+    };
+
+    task = (async () => {
       try {
         await fsAdapter.ensureDownloadsDir();
 
@@ -525,10 +475,15 @@ export function createResourceDownloadsManager(
         const expectedMimeType = inferResourceMimeType(resource);
 
         const downloaded = await fsAdapter.downloadToFile(remoteUrl, fileName, {
-          signal: options?.signal,
+          signal,
           timeoutMs: options?.timeoutMs,
           expectedMimeType,
         });
+
+        if (signal?.aborted) {
+          await fsAdapter.deleteFile(downloaded.uri);
+          throw new Error('La descarga fue cancelada.');
+        }
 
         const entry: DownloadedResourceEntry = {
           resourceId: resource.id,
@@ -547,10 +502,14 @@ export function createResourceDownloadsManager(
 
         return entry;
       } finally {
-        inFlight.delete(resource.id);
+        signal?.removeEventListener('abort', onAbortDetach);
+        if (inFlight.get(resource.id) === task) {
+          inFlight.delete(resource.id);
+        }
       }
     })();
 
+    signal?.addEventListener('abort', onAbortDetach, { once: true });
     inFlight.set(resource.id, task);
     return task;
   }
@@ -594,6 +553,29 @@ export function createResourceDownloadsManager(
     return openerAdapter.openLocalFile(entry.localUri, entry.mimeType, title);
   }
 
+  async function exportDownloadedResource(
+    resource: Recurso,
+    entry: DownloadedResourceEntry,
+  ): Promise<'saved' | 'cancelled' | 'unsupported'> {
+    const exists = await fsAdapter.fileExists(entry.localUri);
+    if (!exists) return 'unsupported';
+    const fileName = buildExportResourceFileName(resource);
+    if (typeof openerAdapter.exportLocalFile === 'function') {
+      return openerAdapter.exportLocalFile(
+        entry.localUri,
+        fileName,
+        entry.mimeType,
+        resource.titulo,
+      );
+    }
+    const opened = await openerAdapter.openLocalFile(
+      entry.localUri,
+      entry.mimeType,
+      resource.titulo,
+    );
+    return opened ? 'saved' : 'unsupported';
+  }
+
   async function openExternalResource(resource: Recurso): Promise<boolean> {
     if (!isSafeResourceHttpsUrl(resource.url_externa)) {
       return false;
@@ -601,19 +583,34 @@ export function createResourceDownloadsManager(
     return openerAdapter.openExternalUrl(resource.url_externa!.trim());
   }
 
-  async function reconcileDownloadedResources(): Promise<{
+  async function reconcileDownloadedResources(
+    activeResources?: readonly Recurso[],
+  ): Promise<{
     removedFiles: number;
     removedEntries: number;
   }> {
     return withIndexLock(async () => {
       const index = await readIndex();
       const validUris = new Set<string>();
+      const activeById = Array.isArray(activeResources)
+        ? new Map(
+            activeResources
+              .filter((r) => r && r.activo !== false)
+              .map((r) => [r.id, r]),
+          )
+        : null;
       let removedEntries = 0;
 
       for (const [key, entry] of Object.entries(index)) {
         const exists = await fsAdapter.fileExists(entry.localUri);
         const size = exists ? await fsAdapter.getFileSize(entry.localUri) : 0;
-        if (!exists || size <= 0) {
+        const activeMeta = activeById ? activeById.get(key) : undefined;
+        const isRemovedBySync = activeById !== null && !activeMeta;
+        const isStaleVersion =
+          Boolean(activeMeta && entry.updatedAt && activeMeta.updated_at) &&
+          activeMeta!.updated_at > entry.updatedAt!;
+
+        if (!exists || size <= 0 || isRemovedBySync || isStaleVersion) {
           if (exists) {
             await fsAdapter.deleteFile(entry.localUri);
           }
@@ -652,6 +649,7 @@ export function createResourceDownloadsManager(
     deleteDownloadedResource,
     clearAllDownloadedResources,
     openDownloadedResource,
+    exportDownloadedResource,
     openExternalResource,
     reconcileDownloadedResources,
   };

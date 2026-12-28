@@ -47,6 +47,8 @@ interface SignDemoPlayerProps {
   onOpenFullscreen: () => void;
   onRetryMedia?: () => void;
   onAllowCellular?: () => void;
+  /** Cambio rápido a otro recurso multimedia cuando el activo falla. */
+  onTryNextMedia?: () => void;
 }
 
 const SPEED_OPTIONS: readonly {
@@ -72,6 +74,59 @@ const SPEED_OPTIONS: readonly {
 ];
 
 /**
+ * Barra de progreso de 3 px aislada en su propio componente memoizado:
+ * escucha `timeUpdate` (~4 Hz) sin re-renderizar el visor completo.
+ */
+const VideoProgressBar = memo(function VideoProgressBar({
+  player,
+  visible,
+}: {
+  player: VideoPlayer | null;
+  visible: boolean;
+}) {
+  const { colors } = useAppTheme();
+  const [progressRatio, setProgressRatio] = useState(0);
+
+  useEffect(() => {
+    setProgressRatio(0);
+    if (!player || !visible) return;
+    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      const duration = player.duration;
+      if (
+        typeof duration === 'number' &&
+        duration > 0 &&
+        Number.isFinite(duration)
+      ) {
+        setProgressRatio(Math.max(0, Math.min(1, currentTime / duration)));
+      }
+    });
+    return () => {
+      timeSub.remove();
+    };
+  }, [player, visible]);
+
+  if (!visible) return null;
+
+  return (
+    <View
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.progressTrack, { backgroundColor: colors.headerGlassBg }]}
+    >
+      <View
+        style={[
+          styles.progressFill,
+          {
+            backgroundColor: colors.primary,
+            width: `${Math.round(progressRatio * 100)}%`,
+          },
+        ]}
+      />
+    </View>
+  );
+});
+
+/**
  * Visor demostrativo minimalista en bucle continuo con vista previa, carga sutil,
  * manejo de errores con reintento, respeto a solo Wi-Fi y pausa automática al salir.
  */
@@ -92,6 +147,7 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
   onOpenFullscreen,
   onRetryMedia,
   onAllowCellular,
+  onTryNextMedia,
 }: SignDemoPlayerProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
   const { height: windowHeight } = useWindowDimensions();
@@ -106,7 +162,6 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
   const [posterFailed, setPosterFailed] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
   const [playerFailed, setPlayerFailed] = useState(false);
-  const [progressRatio, setProgressRatio] = useState(0);
 
   useEffect(() => {
     setImageFailed(false);
@@ -137,7 +192,6 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
   useEffect(() => {
     setPlayerReady(false);
     setPlayerFailed(false);
-    setProgressRatio(0);
 
     if (!player) return;
 
@@ -158,17 +212,8 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
       }
     });
 
-    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
-      const duration = player.duration;
-      if (typeof duration === 'number' && duration > 0 && Number.isFinite(duration)) {
-        const clamped = Math.max(0, Math.min(1, currentTime / duration));
-        setProgressRatio(clamped);
-      }
-    });
-
     return () => {
       statusSub.remove();
-      timeSub.remove();
     };
   }, [player]);
 
@@ -356,6 +401,37 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
                 </Text>
               </Pressable>
             ) : null}
+            {onTryNextMedia ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Probar otro recurso multimedia"
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  onTryNextMedia();
+                }}
+                style={({ pressed }) => [
+                  styles.inlineActionBtn,
+                  {
+                    backgroundColor: colors.primarySoft,
+                    borderColor: colors.primary,
+                    borderWidth,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.inlineActionText,
+                    {
+                      color: colors.primary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    },
+                  ]}
+                >
+                  Probar otro recurso
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : showPoster && posterUri ? (
           <Image
@@ -371,112 +447,104 @@ export const SignDemoPlayer = memo(function SignDemoPlayer({
           </View>
         )}
 
-        {hasReadyVideo && !isFullscreen ? (
-          <View
-            accessible={false}
-            importantForAccessibility="no-hide-descendants"
-            style={[styles.progressTrack, { backgroundColor: colors.headerGlassBg }]}
-          >
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  backgroundColor: colors.primary,
-                  width: `${Math.round(progressRatio * 100)}%`,
-                },
-              ]}
-            />
-          </View>
-        ) : null}
+        <VideoProgressBar
+          player={player}
+          visible={hasReadyVideo && !isFullscreen}
+        />
       </View>
 
       <View
         style={[
           styles.controlsBar,
+          isImageTab ? styles.controlsBarImage : null,
           { borderTopColor: colors.border, borderTopWidth: borderWidth },
         ]}
       >
-        <IconButton
-          accessibilityLabel={
-            isPlaying ? 'Pausar demostración' : 'Reproducir demostración'
-          }
-          disabled={!hasReadyVideo}
-          onPress={() => {
-            if (!hasReadyVideo) return;
-            triggerSelectionHaptic();
-            onTogglePlayPause();
-          }}
-          style={[
-            styles.controlCircle,
-            {
-              backgroundColor: colors.primarySoft,
-              opacity: hasReadyVideo ? 1 : 0.42,
-            },
-          ]}
-        >
-          {isPlaying && hasReadyVideo ? (
-            <Pause size={20} color={colors.primary} weight="fill" />
-          ) : (
-            <Play size={20} color={colors.primary} weight="fill" />
-          )}
-        </IconButton>
+        {!isImageTab ? (
+          <>
+            <IconButton
+              accessibilityLabel={
+                isPlaying ? 'Pausar demostración' : 'Reproducir demostración'
+              }
+              disabled={!hasReadyVideo}
+              onPress={() => {
+                if (!hasReadyVideo) return;
+                triggerSelectionHaptic();
+                onTogglePlayPause();
+              }}
+              style={[
+                styles.controlCircle,
+                {
+                  backgroundColor: colors.primarySoft,
+                  opacity: hasReadyVideo ? 1 : 0.42,
+                },
+              ]}
+            >
+              {isPlaying && hasReadyVideo ? (
+                <Pause size={20} color={colors.primary} weight="fill" />
+              ) : (
+                <Play size={20} color={colors.primary} weight="fill" />
+              )}
+            </IconButton>
 
-        <View
-          style={styles.speedGroup}
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Velocidad de reproducción"
-        >
-          {SPEED_OPTIONS.map((opt) => {
-            const active = playbackSpeed === opt.value;
-            const focused = focusedSpeed === opt.value;
-            return (
-              <Pressable
-                key={opt.label}
-                disabled={!hasReadyVideo}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: active, disabled: !hasReadyVideo }}
-                accessibilityLabel={opt.a11y}
-                onFocus={() => setFocusedSpeed(opt.value)}
-                onBlur={() =>
-                  setFocusedSpeed((prev) => (prev === opt.value ? null : prev))
-                }
-                onPress={() => {
-                  if (!hasReadyVideo || active) return;
-                  triggerSelectionHaptic();
-                  onChangeSpeed(opt.value);
-                }}
-                style={({ pressed }) => [
-                  styles.speedPill,
-                  {
-                    backgroundColor: active
-                      ? colors.secondarySoft
-                      : colors.chipNeutral,
-                    borderColor: focused
-                      ? colors.primary
-                      : active
-                        ? colors.secondary
-                        : colors.border,
-                    borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
-                    opacity: !hasReadyVideo ? 0.42 : pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.speedText,
-                    {
-                      color: active ? colors.secondary : colors.textSecondary,
-                      fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.medium,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                    },
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+            <View
+              style={styles.speedGroup}
+              accessibilityRole="radiogroup"
+              accessibilityLabel="Velocidad de reproducción"
+            >
+              {SPEED_OPTIONS.map((opt) => {
+                const active = playbackSpeed === opt.value;
+                const focused = focusedSpeed === opt.value;
+                return (
+                  <Pressable
+                    key={opt.label}
+                    disabled={!hasReadyVideo}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active, disabled: !hasReadyVideo }}
+                    accessibilityLabel={opt.a11y}
+                    onFocus={() => setFocusedSpeed(opt.value)}
+                    onBlur={() =>
+                      setFocusedSpeed((prev) => (prev === opt.value ? null : prev))
+                    }
+                    onPress={() => {
+                      if (!hasReadyVideo || active) return;
+                      triggerSelectionHaptic();
+                      onChangeSpeed(opt.value);
+                    }}
+                    style={({ pressed }) => [
+                      styles.speedPill,
+                      {
+                        backgroundColor: active
+                          ? colors.secondarySoft
+                          : colors.chipNeutral,
+                        borderColor: focused
+                          ? colors.primary
+                          : active
+                            ? colors.secondary
+                            : colors.border,
+                        borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
+                        opacity: !hasReadyVideo ? 0.42 : pressed ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.speedText,
+                        {
+                          color: active ? colors.secondary : colors.textSecondary,
+                          fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.medium,
+                          fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                        },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
 
         <IconButton
           accessibilityLabel="Ampliar a pantalla completa"
@@ -562,6 +630,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.xs,
+  },
+  controlsBarImage: {
+    justifyContent: 'flex-end',
   },
   controlCircle: {
     borderRadius: RADII.pill,

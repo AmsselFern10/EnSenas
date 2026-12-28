@@ -11,8 +11,10 @@ import {
   expandChatAbbreviations,
   extractModelTextExcludingThoughts,
   extractSearchTokens,
-  GREETING_REPLY,
+  GREETING_COURTESY_REPLY,
+  GREETING_SIMPLE_REPLY,
   InMemoryRateLimiter,
+  isTutorOnlyArticle,
   MAX_BODY_BYTES,
   MAX_HISTORY_MESSAGES,
   MAX_HISTORY_TEXT_LENGTH,
@@ -24,6 +26,7 @@ import {
   parseStructuredTutorJson,
   RATE_LIMIT_MAX_REQUESTS,
   searchVerifiedCatalog,
+  selectArticleSectionsForPrompt,
   TRANSLATION_LIMIT_REPLY,
   validateRawQuestionPayload,
   validateTutorRequestPayload,
@@ -168,6 +171,7 @@ describe('tutor-lsn core — validación, history efímero y rate limit (T-17, T
       ok: true,
       question: '¿Cómo saludar en LSN?',
       history: [],
+      recentCardKeys: [],
     });
   });
 
@@ -229,9 +233,10 @@ describe('tutor-lsn core — normalización, intención, fuzzy y política híbr
     expect(expandChatAbbreviations('cm ets')).toBe('como estas');
     expect(expandChatAbbreviations('bunos dias')).toBe('buenos dias');
 
-    for (const q of ['como estas', 'hola', 'holaaaa', 'buen dia', 'cm ets', 'bunos dias']) {
+    for (const q of ['hola', 'holaaaa', 'buen dia', 'bunos dias']) {
       const analysis = analyzeTutorQuery(q);
       expect(analysis.isPureGreeting).toBe(true);
+      expect(analysis.greetingSubtype).toBe('simple');
       const decision = evaluateQueryPolicy(analysis, {
         senas: [],
         articulos: [],
@@ -243,7 +248,27 @@ describe('tutor-lsn core — normalización, intención, fuzzy y política híbr
       expect(decision).toEqual({
         kind: 'direct_reply',
         origen: 'saludo',
-        answer: GREETING_REPLY,
+        answer: GREETING_SIMPLE_REPLY,
+      });
+      expect(GREETING_SIMPLE_REPLY.toLowerCase()).not.toContain('estoy muy bien');
+    }
+
+    for (const q of ['como estas', 'cm ets']) {
+      const analysis = analyzeTutorQuery(q);
+      expect(analysis.isPureGreeting).toBe(true);
+      expect(analysis.greetingSubtype).toBe('courtesy');
+      const decision = evaluateQueryPolicy(analysis, {
+        senas: [],
+        articulos: [],
+        directorio: [],
+        faq: [],
+        recursos: [],
+        totalMatches: 0,
+      });
+      expect(decision).toEqual({
+        kind: 'direct_reply',
+        origen: 'saludo',
+        answer: GREETING_COURTESY_REPLY,
       });
     }
   });
@@ -732,5 +757,212 @@ describe('tutor-lsn core — orquestación Gemma 4 + fallback Gemini 3.5 Flash-L
         payload: expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
       }),
     );
+  });
+});
+
+describe('tutor-lsn core — matriz de aceptación (7 escenarios y RAG profundo)', () => {
+  const EXTENDED_CATALOG: VerifiedCatalogSnapshot = {
+    ...SAMPLE_CATALOG,
+    senas: [
+      ...SAMPLE_CATALOG.senas,
+      {
+        id: 'sena-letra-a',
+        glosa: 'LETRA A',
+        nombre_comun: 'Letra A',
+        tipo: 'ESTATICA',
+        definicion: 'Primera letra del alfabeto dactilológico en LSN.',
+        contexto_uso: 'Para deletrear nombres propios o siglas.',
+        advertencia: null,
+        configuracion_mano: 'Puño cerrado con el pulgar apoyado al costado del dedo índice.',
+        punto_articulacion: 'Espacio neutro frente al pecho.',
+        orientacion_palma: 'Palma hacia el frente.',
+        movimiento_trazo: 'Estática (sin movimiento).',
+        soporta_camara: true,
+      },
+      {
+        id: 'sena-letra-ene',
+        glosa: 'LETRA ENE',
+        nombre_comun: 'Letra Ñ (Eñe)',
+        tipo: 'DINAMICA',
+        definicion: 'Letra Ñ del alfabeto dactilológico en LSN.',
+        contexto_uso: 'Para deletrear palabras con Ñ.',
+        advertencia: null,
+        configuracion_mano: 'Configuración de N.',
+        punto_articulacion: 'Espacio neutro.',
+        orientacion_palma: 'Palma al frente.',
+        movimiento_trazo: 'Movimiento corto lateral.',
+        soporta_camara: true,
+      },
+    ],
+    articulos: [
+      ...SAMPLE_CATALOG.articulos,
+      {
+        id: 'art-conceptos',
+        slug: 'conceptos-y-terminologia-sorda',
+        tipo: 'CONCEPTOS',
+        titulo: 'Conceptos clave, audiología y terminología respetuosa',
+        subtitulo: 'Sordo/Sorda, sordera, hipoacusia, Comunidad Sorda y LSN',
+        cuerpo_markdown: [
+          '## Dos enfoques: clínico y cultural',
+          'La sordera se describe desde dos marcos distintos. El enfoque clínico mide la audición en decibeles y qué estructura anatómica interviene. El enfoque cultural y lingüístico resalta la lengua, la historia y la vida comunitaria de las personas Sordas.',
+          '',
+          '## Grados de audición e hipoacusia',
+          'La hipoacusia describe una pérdida auditiva parcial de distintos grados (leve, moderada, severa o profunda). No toda persona con pérdida auditiva se identifica culturalmente dentro de la comunidad Sorda, pero todas merecen accesibilidad comunicativa.',
+          '',
+          '## Terminología respetuosa y barreras cotidianas',
+          'El término adecuado es persona Sorda o comunidad Sorda con S mayúscula. Se deben evitar expresiones como sordomudo, mudo o discapacitado auditivo. Las principales barreras no están en la persona, sino en la falta de intérpretes, subtítulos y entornos visuales claros.',
+        ].join('\n'),
+      },
+      {
+        id: 'art-tutor-only',
+        slug: 'tutor-gramatica-practica-lsn',
+        tipo: 'CONCEPTOS',
+        titulo: 'Gramática práctica del LSN (Solo Tutor)',
+        subtitulo: 'Guía interna para el asistente',
+        cuerpo_markdown: '## Orden de oración\nEl LSN suele ubicar el tiempo al inicio de la oración.',
+        visible_en_app: false,
+      },
+    ],
+  };
+
+  test('Escenario 2: "Cómo estás y cuál es tu propósito" responde meta_ayuda y NO fuera de dominio', () => {
+    const analysis = analyzeTutorQuery('Cómo estás y cuál es tu propósito');
+    expect(analysis.isPureMetaHelp).toBe(true);
+    const decision = evaluateQueryPolicy(analysis, {
+      senas: [],
+      articulos: [],
+      directorio: [],
+      faq: [],
+      recursos: [],
+      totalMatches: 0,
+    });
+    expect(decision).toEqual({
+      kind: 'direct_reply',
+      origen: 'meta_ayuda',
+      answer: META_HELP_REPLY,
+    });
+  });
+
+  test('Escenario 3: "Cómo se hace la A" y "la Ñ" recuperan la seña real con cámara verificada', () => {
+    const analysisA = analyzeTutorQuery('Cómo se hace la A');
+    expect(analysisA.isLexicalSignQuery).toBe(true);
+    expect(analysisA.lexicalSignCandidates).toContain('LETRA A');
+
+    const ctxA = searchVerifiedCatalog(
+      analysisA.combinedSearchQuery,
+      EXTENDED_CATALOG,
+      analysisA.searchTokens,
+      analysisA.lexicalSignCandidates,
+    );
+    expect(ctxA.senas[0]?.glosa).toBe('LETRA A');
+    expect(evaluateQueryPolicy(analysisA, ctxA).kind).toBe('llm_catalog');
+
+    const cards = applyAllowlistToCards(
+      [
+        { type: 'sena', id: 'sena-letra-a', label: 'Diccionario: LETRA A' },
+        { type: 'camara', id: 'sena-letra-a', label: 'Practicar LETRA A' },
+      ],
+      ctxA,
+      true,
+    );
+    expect(cards.map((c) => c.type)).toEqual(['sena', 'camara']);
+
+    const analysisEnye = analyzeTutorQuery('cómo se hace la ñ');
+    expect(analysisEnye.lexicalSignCandidates).toContain('LETRA ENE');
+  });
+
+  test('Escenario 4: seña ausente del catálogo responde límite transparente (NO fuera de dominio)', () => {
+    const analysis = analyzeTutorQuery('Cómo se hace la seña de dinosaurio');
+    expect(analysis.isLexicalSignQuery).toBe(true);
+    const emptyCtx = searchVerifiedCatalog(
+      analysis.combinedSearchQuery,
+      EXTENDED_CATALOG,
+      analysis.searchTokens,
+      analysis.lexicalSignCandidates,
+    );
+    expect(emptyCtx.senas).toHaveLength(0);
+    const decision = evaluateQueryPolicy(analysis, emptyCtx);
+    expect(decision).toEqual({
+      kind: 'direct_reply',
+      origen: 'limite_catalogo',
+      answer: MISSING_SIGN_REPLY,
+    });
+  });
+
+  test('Escenario 5: "Qué es ordera" → "Puedes ampliar este concepto" → "¿Cuál es la diferencia?" rota secciones y deduplica tarjetas', () => {
+    // Turno 1: errata "ordera"
+    const a1 = analyzeTutorQuery('Qué es ordera');
+    const c1 = searchVerifiedCatalog(a1.combinedSearchQuery, EXTENDED_CATALOG, a1.searchTokens);
+    expect(evaluateQueryPolicy(a1, c1).kind).toBe('llm_catalog');
+    expect(c1.articulos.map((a) => a.slug)).toContain('conceptos-y-terminologia-sorda');
+
+    // Turno 2: seguimiento con palabra referencial "concepto"
+    const historyTurn2 = [
+      { role: 'user' as const, text: 'Qué es ordera' },
+      {
+        role: 'assistant' as const,
+        text: 'La sordera se describe desde dos marcos: el enfoque clínico que mide decibeles y el enfoque cultural y lingüístico de la comunidad Sorda.',
+      },
+    ];
+    const a2 = analyzeTutorQuery('Puedes ampliar este concepto', historyTurn2);
+    expect(a2.isFollowUp).toBe(true);
+    expect(a2.intent).toBe('expand');
+
+    const article = EXTENDED_CATALOG.articulos.find(
+      (a) => a.slug === 'conceptos-y-terminologia-sorda',
+    )!;
+    const expandedSections = selectArticleSectionsForPrompt(article, {
+      intent: 'expand',
+      searchTokens: a2.searchTokens,
+      history: historyTurn2,
+      maxChars: 900,
+    });
+    expect(expandedSections).toMatch(/hipoacusia|Terminología respetuosa/i);
+
+    // Deduplicación de tarjeta repetida en turno consecutivo
+    const deduped = applyAllowlistToCards(
+      [{ type: 'articulo', id: 'conceptos-y-terminologia-sorda', label: 'Cultura: Conceptos' }],
+      c1,
+      true,
+      {
+        recentCardKeys: ['articulo:conceptos-y-terminologia-sorda'],
+        question: 'Puedes ampliar este concepto',
+      },
+    );
+    expect(deduped).toHaveLength(0);
+
+    // Artículos solo-tutor nunca generan tarjeta clicable
+    const tutorOnlyArticle = EXTENDED_CATALOG.articulos.find(
+      (a) => a.slug === 'tutor-gramatica-practica-lsn',
+    )!;
+    expect(isTutorOnlyArticle(tutorOnlyArticle)).toBe(true);
+    const blockedCards = applyAllowlistToCards(
+      [{ type: 'articulo', id: 'tutor-gramatica-practica-lsn', label: 'Gramática' }],
+      { ...c1, articulos: [tutorOnlyArticle], totalMatches: 1 },
+      true,
+    );
+    expect(blockedCards).toHaveLength(0);
+
+    // Turno 3: comparación
+    const a3 = analyzeTutorQuery('¿Cuál es la diferencia?', historyTurn2);
+    expect(a3.intent).toBe('compare');
+    expect(a3.isFollowUp).toBe(true);
+  });
+
+  test('Escenario 6: fuera de dominio real activa Nivel 3', () => {
+    const analysis = analyzeTutorQuery('Dame una receta de gallo pinto');
+    const decision = evaluateQueryPolicy(analysis, {
+      senas: [],
+      articulos: [],
+      directorio: [],
+      faq: [],
+      recursos: [],
+      totalMatches: 0,
+    });
+    expect(decision).toEqual({
+      kind: 'direct_reply',
+      origen: 'fuera_de_dominio',
+      answer: OUT_OF_DOMAIN_REPLY,
+    });
   });
 });

@@ -217,16 +217,16 @@ describe('Tutor y Recursos — subnavegación y estado inicial', () => {
     });
 
     const text = getText(renderer);
-    expect(text).toContain('En LSN, HOLA se forma');
-    expect(text).toContain('Diccionario: HOLA');
-    expect(text).toContain('Practicar con cámara');
+    expect(text).toContain('LETRA A');
+    expect(text).toContain('Diccionario: LETRA A');
+    expect(text).toContain('Practicar LETRA A con cámara');
     expect(text).not.toContain(TUTOR_PRIVACY_LINE);
     expect(text).not.toMatch(FORBIDDEN_UI_TERMS);
 
     const referenceCards = renderer.container.queryAll(
       (node) =>
-        node.props?.accessibilityLabel === 'Diccionario: HOLA' ||
-        node.props?.accessibilityLabel === 'Practicar con cámara',
+        node.props?.accessibilityLabel === 'Diccionario: LETRA A' ||
+        node.props?.accessibilityLabel === 'Practicar LETRA A con cámara',
     );
     expect(referenceCards.length).toBeLessThanOrEqual(2);
     expect(referenceCards.length).toBeGreaterThanOrEqual(1);
@@ -277,6 +277,9 @@ describe('Tutor y Recursos — subnavegación y estado inicial', () => {
     expect(communityRepository.askTutorOnline).toHaveBeenCalledWith(
       '¿Cómo practico saludos?',
       [],
+      expect.objectContaining({
+        recentCardKeys: [],
+      }),
     );
     expect(text).toContain('En LSN puedes saludar con HOLA llevando la mano a la sien.');
     expect(text).toContain('Diccionario: HOLA');
@@ -340,12 +343,18 @@ describe('Tutor y Recursos — subnavegación y estado inicial', () => {
       await flushAsync();
     });
 
-    // El turno de error (429) no debe colarse como respuesta assistant del historial
-    expect(askSpy).toHaveBeenNthCalledWith(3, '¿y esa se practica con cámara?', [
-      { role: 'user', text: '¿Cómo se dice HOLA?' },
-      { role: 'assistant', text: 'En LSN puedes saludar con HOLA.' },
-      { role: 'user', text: '¿Error temporal?' },
-    ]);
+    // El turno fallido (429) excluye tanto el error como la pregunta huérfana del historial
+    expect(askSpy).toHaveBeenNthCalledWith(
+      3,
+      '¿y esa se practica con cámara?',
+      [
+        { role: 'user', text: '¿Cómo se dice HOLA?' },
+        { role: 'assistant', text: 'En LSN puedes saludar con HOLA.' },
+      ],
+      expect.objectContaining({
+        recentCardKeys: ['sena:sena-hola'],
+      }),
+    );
 
     const resetBtn = renderer.container.queryAll(
       (node) => node.props?.accessibilityLabel === 'Iniciar nueva conversación',
@@ -477,22 +486,15 @@ describe('Tutor y Recursos — subnavegación y estado inicial', () => {
     });
     useSyncStore.setState({ isOnline: false, pendingQueueCount: 0 });
     const offlineRenderer = await renderSection();
-    const offlineInput = offlineRenderer.container.queryAll(
-      (node) => node.props?.accessibilityLabel === 'Escribe tu duda sobre LSN',
+    const offlineText = getText(offlineRenderer);
+    expect(offlineText).toContain(TUTOR_OFFLINE_LINE);
+    expect(offlineText).toContain('Ver Preguntas');
+    expect(offlineText).toContain('Abrir Diccionario');
+    const offlineSend = offlineRenderer.container.queryAll(
+      (node) => node.props?.accessibilityLabel === 'Enviar pregunta',
     )[0];
-    await act(async () => {
-      (offlineInput?.props?.onChangeText as (v: string) => void)('¿Hola?');
-      await flushAsync();
-    });
-    await act(async () => {
-      pressNode(
-        offlineRenderer.container.queryAll(
-          (node) => node.props?.accessibilityLabel === 'Enviar pregunta',
-        )[0],
-      );
-      await flushAsync();
-    });
-    expect(getText(offlineRenderer)).toContain(TUTOR_OFFLINE_REPLY);
+    expect(offlineSend?.props?.accessibilityState?.disabled).toBe(true);
+    expect(communityRepository.askTutorOnline).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -565,5 +567,95 @@ describe('Tutor y Recursos — Preguntas y Recursos offline', () => {
       await flushAsync();
     });
     expect(getText(renderer)).toContain(TUTOR_RESOURCE_UNAVAILABLE_MESSAGE);
+  });
+
+  test('Recursos muestra chips de filtro por tipo, filtra correctamente y respeta respiro inferior', async () => {
+    const { StyleSheet } = require('react-native');
+    const multiResources = [
+      {
+        ...FALLBACK_RESOURCES[0]!,
+        id: 'res-doc-filter',
+        slug: 'guia-lsn',
+        titulo: 'Guía PDF de prueba',
+        tipo_recurso: 'DOCUMENTO' as const,
+        storage_path: 'guias/guia.pdf',
+        es_local_bundle: false,
+      },
+      {
+        ...FALLBACK_RESOURCES[0]!,
+        id: 'res-img-filter',
+        slug: 'lamina-saludos',
+        titulo: 'Lámina de saludos',
+        descripcion: 'Imagen de apoyo.',
+        tipo_recurso: 'IMAGEN' as const,
+        storage_path: 'laminas/saludos.webp',
+        mime_type: 'image/webp',
+        es_local_bundle: false,
+      },
+      {
+        ...FALLBACK_RESOURCES[0]!,
+        id: 'res-link-filter',
+        slug: 'portal-lsn',
+        titulo: 'Portal informativo LSN',
+        descripcion: 'Enlace oficial.',
+        tipo_recurso: 'ENLACE' as const,
+        storage_path: null,
+        url_externa: 'https://example.org/lsn',
+        es_local_bundle: false,
+      },
+    ];
+
+    jest
+      .spyOn(communityRepository, 'loadOfflineCommunityContent')
+      .mockResolvedValue({
+        articulos: [],
+        directorio: [],
+        faq: [...FALLBACK_FAQ],
+        recursos: multiResources,
+      });
+
+    const renderer = await renderSection();
+    const tabs = renderer.container.queryAll(
+      (node) => node.props?.accessibilityRole === 'tab',
+    );
+    await act(async () => {
+      pressNode(tabs[2]);
+      await flushAsync();
+    });
+
+    const initialText = getText(renderer);
+    expect(initialText).toContain('Todos');
+    expect(initialText).toContain('Documentos');
+    expect(initialText).toContain('Imágenes');
+    expect(initialText).toContain('Enlaces');
+    expect(initialText).toContain('Guía PDF de prueba');
+    expect(initialText).toContain('Lámina de saludos');
+    expect(initialText).toContain('Portal informativo LSN');
+    expect(initialText).not.toMatch(FORBIDDEN_UI_TERMS);
+
+    const imagesChip = renderer.container.queryAll(
+      (node) =>
+        node.props?.accessibilityLabel === 'Filtrar recursos por Imágenes',
+    )[0];
+    expect(imagesChip).toBeDefined();
+    await act(async () => {
+      pressNode(imagesChip);
+      await flushAsync();
+    });
+
+    const filteredText = getText(renderer);
+    expect(filteredText).toContain('Lámina de saludos');
+    expect(filteredText).not.toContain('Guía PDF de prueba');
+    expect(filteredText).not.toContain('Portal informativo LSN');
+
+    const flatList = renderer.container.queryAll(
+      (node) => node.props?.contentContainerStyle !== undefined && node.props?.renderItem !== undefined,
+    )[0];
+    const paddingBottom = (
+      StyleSheet.flatten(flatList?.props?.contentContainerStyle) as
+        | { paddingBottom?: number }
+        | undefined
+    )?.paddingBottom;
+    expect(paddingBottom).toBeGreaterThanOrEqual(20);
   });
 });

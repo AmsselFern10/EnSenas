@@ -236,7 +236,9 @@ describe('Mapa y Directorio UI — filtros compactos y detalle', () => {
     });
 
     const carazoOption = renderer.container.queryAll(
-      (node) => node.props?.accessibilityLabel === 'Departamento: Carazo',
+      (node) =>
+        typeof node.props?.accessibilityLabel === 'string' &&
+        node.props.accessibilityLabel.startsWith('Departamento: Carazo'),
     )[0];
     expect(carazoOption).toBeDefined();
     await act(async () => {
@@ -258,7 +260,7 @@ describe('Mapa y Directorio UI — filtros compactos y detalle', () => {
     // Sin selección inicial, el mapa queda despejado.
     expect(
       renderer.container.queryAll(
-        (node) => node.props?.accessibilityLabel === 'Abrir en Maps',
+        (node) => node.props?.accessibilityLabel === 'Abrir en Google Maps',
       ),
     ).toHaveLength(0);
 
@@ -294,20 +296,22 @@ describe('Mapa y Directorio UI — filtros compactos y detalle', () => {
     expect(text).not.toContain('Canales digitales oficiales');
 
     const openMaps = renderer.container.queryAll(
-      (node) => node.props?.accessibilityLabel === 'Abrir en Maps',
+      (node) => node.props?.accessibilityLabel === 'Abrir en Google Maps',
     );
     const callButton = renderer.container.queryAll(
       (node) => node.props?.accessibilityLabel === 'Llamar',
     );
     const copyAddress = renderer.container.queryAll(
-      (node) => node.props?.accessibilityLabel === 'Copiar',
+      (node) => node.props?.accessibilityLabel === 'Copiar dirección',
     );
     expect(openMaps.length).toBeGreaterThan(0);
     expect(callButton.length).toBeGreaterThan(0);
     expect(copyAddress.length).toBeGreaterThan(0);
 
     const closeButton = renderer.container.queryAll(
-      (node) => node.props?.accessibilityLabel === 'Cerrar ficha',
+      (node) =>
+        node.props?.accessibilityLabel === 'Cerrar ficha' ||
+        node.props?.accessibilityLabel === 'Cerrar',
     )[0];
     expect(closeButton).toBeDefined();
     await act(async () => {
@@ -316,7 +320,7 @@ describe('Mapa y Directorio UI — filtros compactos y detalle', () => {
     });
     expect(
       renderer.container.queryAll(
-        (node) => node.props?.accessibilityLabel === 'Abrir en Maps',
+        (node) => node.props?.accessibilityLabel === 'Abrir en Google Maps',
       ),
     ).toHaveLength(0);
   });
@@ -372,7 +376,7 @@ describe('Mapa y Directorio UI — filtros compactos y detalle', () => {
     expect(getText(renderer)).toContain('Asociación Dos');
     expect(
       renderer.container.queryAll(
-        (node) => node.props?.accessibilityLabel === 'Abrir en Maps',
+        (node) => node.props?.accessibilityLabel === 'Abrir en Google Maps',
       ).length,
     ).toBeGreaterThan(0);
   });
@@ -394,8 +398,8 @@ describe('Mapa y Directorio UI — filtros compactos y detalle', () => {
     const renderer = await renderMap();
     const searchInput = renderer.container.queryAll(
       (node) =>
-        node.props?.accessibilityLabel ===
-        'Buscar nombre o municipio...',
+        typeof node.props?.accessibilityLabel === 'string' &&
+        node.props.accessibilityLabel.startsWith('Buscar institución'),
     )[0];
     const onChangeText = searchInput?.props?.onChangeText as
       | ((value: string) => void)
@@ -523,7 +527,7 @@ describe('Mapa y Directorio UI — Cerca de mí y nota de privacidad', () => {
     });
 
     const textWithLocation = getText(renderer);
-    expect(textWithLocation).toContain('Ubicación temporal activa');
+    expect(textWithLocation).toContain('Ubicación activa');
     expect(textWithLocation).not.toContain(
       'Tu ubicación solo se usa en este momento y no se guarda',
     );
@@ -536,7 +540,7 @@ describe('Mapa y Directorio UI — Cerca de mí y nota de privacidad', () => {
       pressNode(clearButton);
       await flushAsync();
     });
-    expect(getText(renderer)).not.toContain('Ubicación temporal activa');
+    expect(getText(renderer)).not.toContain('Ubicación activa');
   });
 
   test('la nota de privacidad se oculta automáticamente y el temporizador se limpia al desmontar', async () => {
@@ -597,13 +601,17 @@ describe('Mapa y Directorio UI — Cerca de mí y nota de privacidad', () => {
     // Seleccionada inicialmente.
     expect(
       renderer.container.queryAll(
-        (node) => node.props?.accessibilityLabel === 'Cerrar ficha',
+        (node) =>
+          node.props?.accessibilityLabel === 'Cerrar ficha' ||
+          node.props?.accessibilityLabel === 'Cerrar',
       ).length,
     ).toBeGreaterThan(0);
 
     // El usuario cierra la ficha.
     const closeButton = renderer.container.queryAll(
-      (node) => node.props?.accessibilityLabel === 'Cerrar ficha',
+      (node) =>
+        node.props?.accessibilityLabel === 'Cerrar ficha' ||
+        node.props?.accessibilityLabel === 'Cerrar',
     )[0];
     await act(async () => {
       pressNode(closeButton);
@@ -611,7 +619,7 @@ describe('Mapa y Directorio UI — Cerca de mí y nota de privacidad', () => {
     });
     expect(
       renderer.container.queryAll(
-        (node) => node.props?.accessibilityLabel === 'Cerrar ficha',
+        (node) => node.props?.accessibilityLabel === 'Abrir en Google Maps',
       ),
     ).toHaveLength(0);
 
@@ -628,7 +636,7 @@ describe('Mapa y Directorio UI — Cerca de mí y nota de privacidad', () => {
     // La ficha inicial NO vuelve a seleccionarse.
     expect(
       renderer.container.queryAll(
-        (node) => node.props?.accessibilityLabel === 'Cerrar ficha',
+        (node) => node.props?.accessibilityLabel === 'Abrir en Google Maps',
       ),
     ).toHaveLength(0);
   });

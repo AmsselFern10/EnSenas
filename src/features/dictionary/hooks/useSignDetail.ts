@@ -79,7 +79,9 @@ export function useSignDetail(signId: string, context?: SignDetailContext) {
     [multimedia, sena],
   );
 
-  const [selectedTabId, setSelectedTabId] = useState<string>('');
+  const [selectedTabId, setSelectedTabId] = useState<string>(
+    () => mediaTabs[0]?.id ?? '',
+  );
   const [resolvedUris, setResolvedUris] = useState<Record<string, string>>({});
   const [posterUri, setPosterUri] = useState<string | null>(null);
   const [mediaStatus, setMediaStatus] = useState<MediaResolutionStatus>('idle');
@@ -97,12 +99,18 @@ export function useSignDetail(signId: string, context?: SignDetailContext) {
 
   useEffect(() => {
     setIsPlaying(!reducedMotion);
-    setIsFullscreen(false);
-    setSelectedTabId('');
+  }, [reducedMotion]);
+
+  // Al cambiar de seña: limpiar URIs resueltas para no acumular entradas
+  // antiguas en memoria durante la navegación con Anterior/Siguiente.
+  useEffect(() => {
+    setResolvedUris((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     setMediaError(null);
     setPosterUri(null);
     setCellularOverrideTabIds([]);
-  }, [reducedMotion, signId]);
+    setRetryTick(0);
+    setIsFullscreen(false);
+  }, [signId]);
 
   useEffect(() => {
     if (mediaTabs.length > 0) {

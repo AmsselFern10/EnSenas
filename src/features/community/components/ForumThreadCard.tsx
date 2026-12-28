@@ -1,26 +1,13 @@
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withTiming,
-} from 'react-native-reanimated';
-import {
-  ChatCircle,
-  EyeSlash,
-  Flag,
-  PencilSimple,
-  Trash,
-} from 'phosphor-react-native';
+import { ChatCircle, DotsThree, EyeSlash } from 'phosphor-react-native';
 import type { ForumThreadView } from '@/data/repositories/communityRepository';
 import type { TipoVoto } from '@/data/supabase/types';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { MOTION_DURATION, MOTION_EASING, MOTION_SCALE } from '@/ui/tokens/motion';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
 import {
-  canEditForumContent,
+  FORUM_DEFAULT_AUTHOR_ALIAS,
   formatForumRelativeTime,
   getForumTagLabel,
   wasForumContentEdited,
@@ -29,342 +16,241 @@ import { ForumVotePill } from './ForumVotePill';
 
 interface ForumThreadCardProps {
   thread: ForumThreadView;
-  index: number;
-  currentUserId: string | null;
-  isAuthenticated: boolean;
   activeVote: TipoVoto | null;
   alreadyReported: boolean;
   onOpenThread: (threadId: string) => void;
   onVote: (threadId: string, tipoVoto: TipoVoto) => void;
-  onRequestEdit: (thread: ForumThreadView) => void;
-  onRequestDelete: (thread: ForumThreadView) => void;
-  onRequestReport: (thread: ForumThreadView) => void;
+  onOpenMenu: (thread: ForumThreadView) => void;
 }
 
+/**
+ * Tarjeta limpia y escaneable del listado del Foro (antimaximalismo):
+ * - Fila 1: insignia discreta del tema (izq.) + menú `•••` (der., 48×48 dp).
+ * - Fila 2: siempre dedicada a `Autor · tiempo [· editado]`.
+ * - Cuerpo: título (máx. 3 líneas) y extracto (máx. 3 líneas).
+ * - Pie minimalista: control de votos plano + contador ligero de comentarios.
+ */
 export const ForumThreadCard = memo(function ForumThreadCard({
   thread,
-  index,
-  currentUserId,
-  isAuthenticated,
   activeVote,
   alreadyReported,
   onOpenThread,
   onVote,
-  onRequestEdit,
-  onRequestDelete,
-  onRequestReport,
+  onOpenMenu,
 }: ForumThreadCardProps) {
-  const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
+  const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
   const [focused, setFocused] = useState(false);
 
-  const enterOpacity = useSharedValue<number>(0);
-  const enterScale = useSharedValue<number>(MOTION_SCALE.enterStart);
-
-  useEffect(() => {
-    if (reducedMotion) {
-      enterScale.value = 1;
-      enterOpacity.value = 0;
-      enterOpacity.value = withTiming(1, {
-        duration: Math.min(MOTION_DURATION.reducedFade, 180),
-        easing: MOTION_EASING.easeOut,
-      });
-      return;
-    }
-    const delay = Math.min(index, 6) * MOTION_DURATION.staggerStep;
-    enterOpacity.value = 0;
-    enterScale.value = MOTION_SCALE.enterStart;
-    enterOpacity.value = withDelay(
-      delay,
-      withTiming(1, {
-        duration: MOTION_DURATION.cardEnter,
-        easing: MOTION_EASING.easeOut,
-      }),
-    );
-    enterScale.value = withDelay(
-      delay,
-      withTiming(1, {
-        duration: MOTION_DURATION.cardEnter,
-        easing: MOTION_EASING.easeOut,
-      }),
-    );
-  }, [enterOpacity, enterScale, index, reducedMotion]);
-
-  const enterStyle = useAnimatedStyle(() => ({
-    opacity: enterOpacity.value,
-    transform: [{ scale: enterScale.value }],
-  }));
-
-  const isAuthor = Boolean(currentUserId && thread.usuario_id === currentUserId);
   const isHiddenPreventive = thread.estado === 'OCULTO_PREVENTIVO';
-  const editCheck = canEditForumContent({
-    authorId: thread.usuario_id,
-    currentUserId,
-    isAuthenticated,
-    estado: thread.estado,
-    createdAt: thread.created_at,
-  });
   const isEdited = wasForumContentEdited(thread.created_at, thread.updated_at);
   const relativeTime = formatForumRelativeTime(thread.created_at);
   const tagLabel = getForumTagLabel(thread.etiqueta);
-  const previewBody = thread.extracto ?? thread.cuerpo;
+  const previewBody =
+    typeof thread.extracto === 'string' && thread.extracto.trim().length > 0
+      ? thread.extracto
+      : thread.cuerpo;
   const statusAnnouncement = isHiddenPreventive ? ' En revisión.' : '';
+  const reportedAnnouncement = alreadyReported ? ' Reportada.' : '';
 
   return (
-    <Animated.View style={enterStyle}>
-      <View
-        style={[
-          styles.card,
-          {
-            backgroundColor: colors.surface,
-            borderColor: focused ? colors.primary : colors.border,
-            borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
-          },
-        ]}
-      >
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.surface,
+          borderColor: focused ? colors.primary : colors.border,
+          borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
+        },
+      ]}
+    >
+      {/* Fila 1: insignia de tema + menú contextual */}
+      <View style={styles.topRow}>
+        <View style={styles.badgesGroup}>
+          <View
+            style={[
+              styles.tagPill,
+              {
+                backgroundColor: colors.secondarySoft,
+                borderColor: colors.secondaryBorder,
+                borderWidth,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.tagText,
+                {
+                  color: colors.secondary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              {tagLabel}
+            </Text>
+          </View>
+
+          {isHiddenPreventive ? (
+            <View
+              style={[
+                styles.hiddenPill,
+                {
+                  backgroundColor: colors.warningSoft,
+                  borderColor: colors.warning,
+                  borderWidth,
+                },
+              ]}
+            >
+              <EyeSlash size={13} color={colors.warningText} weight="bold" />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.hiddenText,
+                  {
+                    color: colors.warningText,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                  },
+                ]}
+              >
+                En revisión
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${tagLabel}.${statusAnnouncement} ${thread.titulo}. Por ${thread.autor_alias ?? 'Aprendiz EnSeñas'}, ${relativeTime}. ${thread.votos_count} Me gusta. ${thread.respuestas_count} respuestas.`}
-          accessibilityHint="Abre el detalle del hilo y los comentarios"
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          accessibilityLabel={`Más opciones para ${thread.titulo}`}
+          onPress={() => {
+            triggerSelectionHaptic();
+            onOpenMenu(thread);
+          }}
+          style={({ pressed }) => [
+            styles.menuBtn,
+            { opacity: pressed ? 0.65 : 1 },
+          ]}
+        >
+          <DotsThree size={24} color={colors.textSecondary} weight="bold" />
+        </Pressable>
+      </View>
+
+      {/* Fila 2 + Cuerpo clicables */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${tagLabel}.${statusAnnouncement}${reportedAnnouncement} ${thread.titulo}. Por ${thread.autor_alias ?? FORUM_DEFAULT_AUTHOR_ALIAS}, ${relativeTime}. ${thread.votos_count} votos. ${thread.respuestas_count} comentarios.`}
+        accessibilityHint="Abre el detalle de la conversación"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onPress={() => {
+          triggerSelectionHaptic();
+          onOpenThread(thread.id);
+        }}
+        style={({ pressed }) => [
+          styles.bodyPressArea,
+          { opacity: pressed ? 0.84 : 1 },
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.authorTime,
+            {
+              color: colors.textSecondary,
+              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+            },
+          ]}
+        >
+          {`${thread.autor_alias ?? FORUM_DEFAULT_AUTHOR_ALIAS} · ${relativeTime}${isEdited ? ' · editado' : ''}`}
+        </Text>
+
+        <Text
+          numberOfLines={3}
+          style={[
+            styles.title,
+            {
+              color: colors.textPrimary,
+              fontSize: scaleFont(BASE_FONT_SIZES.rowTitle + 1, 'rowTitle'),
+            },
+          ]}
+        >
+          {thread.titulo}
+        </Text>
+
+        <Text
+          numberOfLines={3}
+          style={[
+            styles.bodyPreview,
+            {
+              color: colors.textSecondary,
+              fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+            },
+          ]}
+        >
+          {previewBody}
+        </Text>
+      </Pressable>
+
+      {/* Pie minimalista: voto plano + contador ligero sin borde */}
+      <View style={styles.footerRow}>
+        <ForumVotePill
+          count={thread.votos_count}
+          activeVote={activeVote}
+          disabled={isHiddenPreventive}
+          onVote={(tipo) => onVote(thread.id, tipo)}
+        />
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Ver ${thread.respuestas_count} comentarios`}
           onPress={() => {
             triggerSelectionHaptic();
             onOpenThread(thread.id);
           }}
           style={({ pressed }) => [
-            styles.cardPressArea,
-            { opacity: pressed ? 0.84 : 1 },
+            styles.commentsCounter,
+            { opacity: pressed ? 0.72 : 1 },
           ]}
         >
-          <View style={styles.metaRow}>
-            <View
-              style={[
-                styles.tagPill,
-                {
-                  backgroundColor: colors.secondarySoft,
-                  borderColor: colors.secondaryBorder,
-                  borderWidth,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tagText,
-                  {
-                    color: colors.secondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                  },
-                ]}
-              >
-                {tagLabel}
-              </Text>
-            </View>
-
-            {isHiddenPreventive ? (
-              <View
-                style={[
-                  styles.hiddenPill,
-                  {
-                    backgroundColor: colors.warningSoft,
-                    borderColor: colors.warning,
-                    borderWidth,
-                  },
-                ]}
-              >
-                <EyeSlash size={13} color={colors.warningText} weight="bold" />
-                <Text
-                  style={[
-                    styles.hiddenText,
-                    {
-                      color: colors.warningText,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                    },
-                  ]}
-                >
-                  En revisión
-                </Text>
-              </View>
-            ) : null}
-
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.authorTime,
-                {
-                  color: colors.textSecondary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                },
-              ]}
-            >
-              {`${thread.autor_alias ?? 'Aprendiz EnSeñas'} · ${relativeTime}${isEdited ? ' · editado' : ''}`}
-            </Text>
-          </View>
-
+          <ChatCircle size={19} color={colors.textSecondary} weight="regular" />
           <Text
             style={[
-              styles.title,
-              {
-                color: colors.textPrimary,
-                fontSize: scaleFont(BASE_FONT_SIZES.rowTitle + 1, 'rowTitle'),
-              },
-            ]}
-          >
-            {thread.titulo}
-          </Text>
-
-          <Text
-            numberOfLines={3}
-            style={[
-              styles.bodyPreview,
+              styles.commentsCounterText,
               {
                 color: colors.textSecondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
               },
             ]}
           >
-            {previewBody}
+            {`${thread.respuestas_count}`}
           </Text>
         </Pressable>
-
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-        <View style={styles.footerRow}>
-          <View style={styles.leftActions}>
-            <ForumVotePill
-              count={thread.votos_count}
-              activeVote={activeVote}
-              disabled={isHiddenPreventive}
-              onVote={(tipo) => onVote(thread.id, tipo)}
-            />
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Ver ${thread.respuestas_count} comentarios`}
-              onPress={() => {
-                triggerSelectionHaptic();
-                onOpenThread(thread.id);
-              }}
-              style={({ pressed }) => [
-                styles.actionChip,
-                {
-                  backgroundColor: colors.chipNeutral,
-                  borderColor: colors.border,
-                  borderWidth,
-                  opacity: pressed ? 0.78 : 1,
-                },
-              ]}
-            >
-              <ChatCircle size={17} color={colors.textSecondary} weight="regular" />
-              <Text
-                style={[
-                  styles.actionChipText,
-                  {
-                    color: colors.textPrimary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                {`${thread.respuestas_count}`}
-              </Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.rightActions}>
-            {isAuthor ? (
-              <>
-                {editCheck.allowed ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Editar publicación"
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      onRequestEdit(thread);
-                    }}
-                    style={({ pressed }) => [
-                      styles.iconActionBtn,
-                      {
-                        backgroundColor: colors.primarySoft,
-                        borderColor: colors.primary,
-                        borderWidth,
-                        opacity: pressed ? 0.78 : 1,
-                      },
-                    ]}
-                  >
-                    <PencilSimple size={17} color={colors.primary} weight="bold" />
-                  </Pressable>
-                ) : null}
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Eliminar publicación"
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    onRequestDelete(thread);
-                  }}
-                  style={({ pressed }) => [
-                    styles.iconActionBtn,
-                    {
-                      backgroundColor: colors.errorSoft,
-                      borderColor: colors.error,
-                      borderWidth,
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
-                >
-                  <Trash size={17} color={colors.error} weight="bold" />
-                </Pressable>
-              </>
-            ) : !isHiddenPreventive ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  alreadyReported ? 'Publicación reportada' : 'Reportar publicación'
-                }
-                onPress={() => {
-                  triggerSelectionHaptic();
-                  onRequestReport(thread);
-                }}
-                style={({ pressed }) => [
-                  styles.iconActionBtn,
-                  {
-                    backgroundColor: alreadyReported
-                      ? colors.warningSoft
-                      : colors.chipNeutral,
-                    borderColor: alreadyReported ? colors.warning : colors.border,
-                    borderWidth,
-                    opacity: pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <Flag
-                  size={17}
-                  color={alreadyReported ? colors.warningText : colors.textSecondary}
-                  weight={alreadyReported ? 'fill' : 'regular'}
-                />
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
       </View>
-    </Animated.View>
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
   card: {
     borderRadius: RADII.cardLarge,
-    overflow: 'hidden',
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.xs,
+    paddingBottom: SPACING.sm,
+    gap: SPACING.xs,
   },
-  cardPressArea: {
-    padding: SPACING.md,
-    gap: SPACING.xs + 2,
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
-  metaRow: {
+  badgesGroup: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: SPACING.xs + 2,
+    gap: SPACING.xs,
   },
   tagPill: {
     borderRadius: RADII.pill,
@@ -385,8 +271,20 @@ const styles = StyleSheet.create({
   hiddenText: {
     fontFamily: FONT_FAMILY.bold,
   },
+  menuBtn: {
+    width: TOUCH_TARGET.minSize,
+    height: TOUCH_TARGET.minSize,
+    marginRight: -SPACING.xs,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  bodyPressArea: {
+    gap: SPACING.xs + 1,
+    paddingBottom: SPACING.xs,
+  },
   authorTime: {
-    flexShrink: 1,
     fontFamily: FONT_FAMILY.medium,
   },
   title: {
@@ -397,48 +295,23 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
     lineHeight: LINE_HEIGHTS.body,
   },
-  divider: {
-    height: 1,
-  },
   footerRow: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    paddingTop: SPACING.xs,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
+    gap: SPACING.md,
   },
-  leftActions: {
+  commentsCounter: {
+    minHeight: TOUCH_TARGET.minSize,
+    minWidth: TOUCH_TARGET.minSize,
+    paddingHorizontal: SPACING.sm,
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
-  },
-  rightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
     gap: SPACING.xs + 2,
   },
-  actionChip: {
-    minHeight: TOUCH_TARGET.minSize,
-    minWidth: TOUCH_TARGET.minSize,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADII.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-  },
-  actionChipText: {
+  commentsCounterText: {
     fontFamily: FONT_FAMILY.semiBold,
     fontVariant: ['tabular-nums'],
-  },
-  iconActionBtn: {
-    minWidth: TOUCH_TARGET.minSize,
-    minHeight: TOUCH_TARGET.minSize,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

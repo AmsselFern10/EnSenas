@@ -1,8 +1,5 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -103,12 +100,13 @@ export const ForumCommentEditSheet = memo(function ForumCommentEditSheet({
     }
   };
 
+  const isSaveDisabled = !isDirty || !validation.valid;
+
   return (
     <BottomSheetModal
       visible={visible}
       onClose={handleRequestClose}
       title="Editar comentario"
-      scrollable={false}
       footer={
         confirmDiscard ? (
           <View style={styles.footerActions}>
@@ -129,132 +127,107 @@ export const ForumCommentEditSheet = memo(function ForumCommentEditSheet({
             />
           </View>
         ) : (
-          <View style={styles.footerActions}>
-            <PrimaryButton
-              label="Guardar cambios"
-              onPress={handleConfirm}
-              loading={submitting}
-              disabled={!isDirty}
-            />
-            <SecondaryButton
-              label="Cancelar"
-              onPress={handleRequestClose}
-              disabled={submitting}
-            />
-          </View>
+          <PrimaryButton
+            label="Guardar cambios"
+            onPress={handleConfirm}
+            loading={submitting}
+            disabled={isSaveDisabled}
+          />
         )
       }
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardWrap}
-      >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.content}
+      {submitError ? (
+        <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <MultichannelFeedback tone="error" message={submitError} />
+        </View>
+      ) : null}
+
+      {remainingEditMinutes !== null ? (
+        <MultichannelFeedback
+          tone="info"
+          message={`Te quedan aproximadamente ${remainingEditMinutes} min para editar este comentario.`}
+        />
+      ) : null}
+
+      <View style={styles.labelRow}>
+        <Text
+          nativeID="forum-comment-edit-label"
+          style={[
+            styles.label,
+            {
+              color: colors.textPrimary,
+              fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+            },
+          ]}
         >
-          {submitError ? (
-            <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
-              <MultichannelFeedback tone="error" message={submitError} />
-            </View>
-          ) : null}
+          Tu comentario
+        </Text>
+        <Text
+          style={[
+            styles.counterText,
+            {
+              color: colors.textSecondary,
+              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+            },
+          ]}
+        >
+          {`${content.trim().length}/${FORUM_COMMENT_MAX_LENGTH}`}
+        </Text>
+      </View>
 
-          {remainingEditMinutes !== null ? (
-            <MultichannelFeedback
-              tone="info"
-              message={`Te quedan aproximadamente ${remainingEditMinutes} min para editar este comentario.`}
-            />
-          ) : null}
+      <TextInput
+        accessibilityLabel="Editar comentario"
+        accessibilityLabelledBy="forum-comment-edit-label"
+        value={content}
+        onChangeText={(value) => {
+          setContent(value);
+          if (submitError) setSubmitError(null);
+          if (confirmDiscard) setConfirmDiscard(false);
+        }}
+        placeholder="Actualiza tu comentario..."
+        placeholderTextColor={colors.textSecondary}
+        multiline
+        textAlignVertical="top"
+        maxLength={FORUM_COMMENT_MAX_LENGTH}
+        style={[
+          styles.textarea,
+          {
+            backgroundColor: colors.background,
+            borderColor:
+              showError && validation.error ? colors.error : colors.border,
+            borderWidth,
+            color: colors.textPrimary,
+          },
+        ]}
+      />
 
-          <View style={styles.labelRow}>
-            <Text
-              nativeID="forum-comment-edit-label"
-              style={[
-                styles.label,
-                {
-                  color: colors.textPrimary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-                },
-              ]}
-            >
-              Tu comentario
-            </Text>
-            <Text
-              style={[
-                styles.counterText,
-                {
-                  color: colors.textSecondary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                },
-              ]}
-            >
-              {`${content.trim().length}/${FORUM_COMMENT_MAX_LENGTH}`}
-            </Text>
-          </View>
+      {showError && validation.error ? (
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.errorText,
+            {
+              color: colors.error,
+              fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+            },
+          ]}
+        >
+          {validation.error}
+        </Text>
+      ) : null}
 
-          <TextInput
-            accessibilityLabel="Editar comentario"
-            accessibilityLabelledBy="forum-comment-edit-label"
-            value={content}
-            onChangeText={(value) => {
-              setContent(value);
-              if (submitError) setSubmitError(null);
-              if (confirmDiscard) setConfirmDiscard(false);
-            }}
-            placeholder="Actualiza tu comentario..."
-            placeholderTextColor={colors.textSecondary}
-            multiline
-            textAlignVertical="top"
-            maxLength={FORUM_COMMENT_MAX_LENGTH}
-            style={[
-              styles.textarea,
-              {
-                backgroundColor: colors.background,
-                borderColor:
-                  showError && validation.error ? colors.error : colors.border,
-                borderWidth,
-                color: colors.textPrimary,
-              },
-            ]}
-          />
-
-          {showError && validation.error ? (
-            <Text
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-              style={[
-                styles.errorText,
-                {
-                  color: colors.error,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                },
-              ]}
-            >
-              {validation.error}
-            </Text>
-          ) : null}
-
-          {validation.pedagogicalNotice ? (
-            <MultichannelFeedback
-              tone="info"
-              message={validation.pedagogicalNotice}
-            />
-          ) : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
+      {validation.pedagogicalNotice ? (
+        <MultichannelFeedback
+          tone="info"
+          message={validation.pedagogicalNotice}
+        />
+      ) : null}
     </BottomSheetModal>
   );
 });
 
 const styles = StyleSheet.create({
-  keyboardWrap: {
-    flexShrink: 1,
-  },
-  content: {
-    gap: SPACING.sm + 2,
-    paddingBottom: SPACING.xs,
-  },
   labelRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -87,45 +87,87 @@ async function fetchCatalogCandidates(
   userClient: ReturnType<typeof createClient>,
   query: string,
   tokens: string[],
+  lexicalCandidates: string[] = [],
 ): Promise<{ ok: true; snapshot: VerifiedCatalogSnapshot } | { ok: false }> {
-  // Fase B: 1 solo roundtrip usando RPC SECURITY INVOKER + índices GIN pg_trgm (respeta RLS)
-  if (tokens.length > 0 || query.trim().length > 0) {
+  const cleanLexical = Array.from(
+    new Set(
+      lexicalCandidates
+        .map((c) => c.trim().toUpperCase())
+        .filter((c) => c.length > 0 && c.length <= 40),
+    ),
+  ).slice(0, 8);
+
+  const runRpc = async (): Promise<VerifiedCatalogSnapshot | null> => {
+    if (tokens.length === 0 && query.trim().length === 0) {
+      return { senas: [], articulos: [], directorio: [], faq: [], recursos: [] };
+    }
     const rpcRes = await userClient.rpc('buscar_contexto_tutor', {
       p_query: query,
       p_tokens: tokens.slice(0, 12),
     });
-
-    if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === 'object') {
-      const payload = rpcRes.data as {
-        senas?: unknown;
-        articulos?: unknown;
-        directorio?: unknown;
-        faq?: unknown;
-        recursos?: unknown;
-      };
-      return {
-        ok: true,
-        snapshot: {
-          senas: Array.isArray(payload.senas) ? (payload.senas as CatalogSenaRow[]) : [],
-          articulos: Array.isArray(payload.articulos)
-            ? (payload.articulos as CatalogArticleRow[])
-            : [],
-          directorio: Array.isArray(payload.directorio)
-            ? (payload.directorio as CatalogDirectoryRow[])
-            : [],
-          faq: Array.isArray(payload.faq) ? (payload.faq as CatalogFaqRow[]) : [],
-          recursos: Array.isArray(payload.recursos)
-            ? (payload.recursos as CatalogResourceRow[])
-            : [],
-        },
-      };
+    if (rpcRes.error || !rpcRes.data || typeof rpcRes.data !== 'object') {
+      return null;
     }
+    const payload = rpcRes.data as {
+      senas?: unknown;
+      articulos?: unknown;
+      directorio?: unknown;
+      faq?: unknown;
+      recursos?: unknown;
+    };
+    return {
+      senas: Array.isArray(payload.senas) ? (payload.senas as CatalogSenaRow[]) : [],
+      articulos: Array.isArray(payload.articulos)
+        ? (payload.articulos as CatalogArticleRow[])
+        : [],
+      directorio: Array.isArray(payload.directorio)
+        ? (payload.directorio as CatalogDirectoryRow[])
+        : [],
+      faq: Array.isArray(payload.faq) ? (payload.faq as CatalogFaqRow[]) : [],
+      recursos: Array.isArray(payload.recursos)
+        ? (payload.recursos as CatalogResourceRow[])
+        : [],
+    };
+  };
+
+  const runLexicalLookup = async (): Promise<CatalogSenaRow[]> => {
+    if (cleanLexical.length === 0) return [];
+    const { data, error } = await userClient
+      .from('senas')
+      .select(
+        'id, glosa, nombre_comun, tipo, definicion, contexto_uso, advertencia, configuracion_mano, punto_articulacion, orientacion_palma, movimiento_trazo, soporta_camara',
+      )
+      .eq('activo', true)
+      .in('glosa', cleanLexical)
+      .limit(6);
+    if (error || !Array.isArray(data)) return [];
+    return data as CatalogSenaRow[];
+  };
+
+  // Fase B: RPC + consulta léxica exacta en PARALELO (soporta tokens de 1 carácter como A–Z, Ñ, 0–9)
+  const [rpcSnapshot, lexicalSenas] = await Promise.all([
+    runRpc(),
+    runLexicalLookup(),
+  ]);
+
+  if (rpcSnapshot) {
+    const mergedSenas: CatalogSenaRow[] = [];
+    const seenIds = new Set<string>();
+    for (const s of [...lexicalSenas, ...rpcSnapshot.senas]) {
+      if (!s || seenIds.has(s.id)) continue;
+      seenIds.add(s.id);
+      mergedSenas.push(s);
+    }
+    return {
+      ok: true,
+      snapshot: {
+        ...rpcSnapshot,
+        senas: mergedSenas,
+      },
+    };
   }
 
   // Respaldo seguro si la RPC no estuviera disponible temporalmente.
-  // Para articulos_culturales usamos service_role (solo lectura, columnas mínimas)
-  // filtrando únicamente activo = true para mantener paridad con buscar_contexto_tutor
-  // y poder consultar artículos marcados como «Solo Tutor LSN» (visible_en_app = false).
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
   const articlesClient =
@@ -142,12 +184,12 @@ async function fetchCatalogCandidates(
         'id, glosa, nombre_comun, tipo, definicion, contexto_uso, advertencia, configuracion_mano, punto_articulacion, orientacion_palma, movimiento_trazo, soporta_camara',
       )
       .eq('activo', true)
-      .limit(80),
+      .limit(160),
     articlesClient
       .from('articulos_culturales')
-      .select('id, slug, tipo, titulo, subtitulo, cuerpo_markdown')
+      .select('id, slug, tipo, titulo, subtitulo, cuerpo_markdown, visible_en_app')
       .eq('activo', true)
-      .limit(20),
+      .limit(25),
     userClient
       .from('directorio_apoyo')
       .select('id, nombre, tipo, departamento, municipio, direccion, telefono')
@@ -177,10 +219,18 @@ async function fetchCatalogCandidates(
     return { ok: false };
   }
 
+  const mergedFallbackSenas: CatalogSenaRow[] = [];
+  const seenFallbackIds = new Set<string>();
+  for (const s of [...lexicalSenas, ...((senasRes.data ?? []) as CatalogSenaRow[])]) {
+    if (!s || seenFallbackIds.has(s.id)) continue;
+    seenFallbackIds.add(s.id);
+    mergedFallbackSenas.push(s);
+  }
+
   return {
     ok: true,
     snapshot: {
-      senas: (senasRes.data ?? []) as CatalogSenaRow[],
+      senas: mergedFallbackSenas,
       articulos: (artRes.data ?? []) as CatalogArticleRow[],
       directorio: (dirRes.data ?? []) as CatalogDirectoryRow[],
       faq: (faqRes.data ?? []) as CatalogFaqRow[],
@@ -338,11 +388,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
   }
 
-  // 2. Fase B: pre-filtrado servidor en PostgreSQL (1 roundtrip, respeta RLS)
+  // 2. Fase B: pre-filtrado servidor en PostgreSQL (RPC + consulta léxica exacta en paralelo)
   const catalogRes = await fetchCatalogCandidates(
     userClient,
     analysis.combinedSearchQuery,
     analysis.searchTokens,
+    analysis.lexicalSignCandidates,
   );
   if (!catalogRes.ok) {
     return jsonResponse(
@@ -355,11 +406,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
   }
 
-  // 3. Scoring difuso + umbral mínimo en memoria
+  // 3. Scoring difuso + boost léxico exacto (soporta 1 carácter A–Z, Ñ, 0–9)
   const context = searchVerifiedCatalog(
     analysis.combinedSearchQuery,
     catalogRes.snapshot,
     analysis.searchTokens,
+    analysis.lexicalSignCandidates,
   );
 
   // 4. Política híbrida en 3 niveles y 6 líneas rojas
@@ -409,6 +461,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     fallbackModel,
     intent: analysis.intent,
     history: validated.history,
+    searchTokens: analysis.searchTokens,
+    recentCardKeys: validated.recentCardKeys,
     mode: policy.kind === 'llm_catalog' ? 'catalog' : 'general',
     allowCards: policy.allowCards,
     origen: policy.origen,

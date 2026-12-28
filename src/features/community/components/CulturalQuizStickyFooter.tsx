@@ -1,22 +1,27 @@
 import React, { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { ArrowRight } from 'phosphor-react-native';
+import { ArrowCounterClockwise, ArrowRight } from 'phosphor-react-native';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { SPACING } from '@/ui/tokens/spacing';
+import { SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import { CULTURAL_QUIZ_ROUND_SIZE } from '../utils/culturalQuiz';
 
 export interface CulturalQuizStickyFooterProps {
   storedProgress?: { score: number; total: number } | null;
+  questionCount?: number;
   onStartQuiz: () => void;
 }
 
 /**
- * Barra inferior fija del lector de Cultura con el acceso siempre visible al
- * quiz corto y el último resultado local si ya se completó.
+ * Barra inferior fija del lector de Cultura:
+ * - Sin intento previo: `Quiz · 5 preguntas` + `Comenzar quiz`.
+ * - Con intento previo: `Último intento · X de Y` (respeta `total` histórico,
+ *   incluido `total === 3`) + `Repetir quiz`.
  */
 export const CulturalQuizStickyFooter = memo(function CulturalQuizStickyFooter({
   storedProgress = null,
+  questionCount = CULTURAL_QUIZ_ROUND_SIZE,
   onStartQuiz,
 }: CulturalQuizStickyFooterProps) {
   const { colors, scaleFont } = useAppTheme();
@@ -25,11 +30,17 @@ export const CulturalQuizStickyFooter = memo(function CulturalQuizStickyFooter({
     Number.isFinite(storedProgress.score) &&
     Number.isFinite(storedProgress.total) &&
     storedProgress.total > 0;
+  const resolvedCount =
+    Number.isFinite(questionCount) && questionCount > 0
+      ? Math.round(questionCount)
+      : CULTURAL_QUIZ_ROUND_SIZE;
 
   const summaryText =
     hasProgress && storedProgress
-      ? `Quiz completado · ${storedProgress.score} de ${storedProgress.total}`
-      : 'Quiz corto · 3–5 preguntas';
+      ? `Último intento · ${storedProgress.score} de ${storedProgress.total}`
+      : `Quiz · ${resolvedCount} ${resolvedCount === 1 ? 'pregunta' : 'preguntas'}`;
+
+  const buttonLabel = hasProgress ? 'Repetir quiz' : 'Comenzar quiz';
 
   return (
     <View style={styles.container}>
@@ -48,10 +59,21 @@ export const CulturalQuizStickyFooter = memo(function CulturalQuizStickyFooter({
       </Text>
 
       <PrimaryButton
-        label="Comenzar quiz"
+        label={buttonLabel}
+        accessibilityLabel={buttonLabel}
         onPress={onStartQuiz}
         style={styles.actionButton}
-        icon={<ArrowRight size={18} color={colors.onPrimary} weight="bold" />}
+        icon={
+          hasProgress ? (
+            <ArrowCounterClockwise
+              size={18}
+              color={colors.onPrimary}
+              weight="bold"
+            />
+          ) : (
+            <ArrowRight size={18} color={colors.onPrimary} weight="bold" />
+          )
+        }
       />
     </View>
   );
@@ -71,7 +93,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   actionButton: {
-    minHeight: 44,
+    minHeight: TOUCH_TARGET.minSize,
     paddingHorizontal: SPACING.md,
     flexShrink: 0,
   },

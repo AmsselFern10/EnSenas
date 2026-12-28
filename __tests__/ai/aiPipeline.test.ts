@@ -33,7 +33,7 @@ function makeHandLandmarks(offsetX = 0, offsetY = 0, scale = 1): Landmark3D[] {
 }
 
 describe('Capa src/ai/ — normalización, estabilidad y pipeline', () => {
-  test('buildStaticFeatureVector genera 104 floats finitos con muñeca en origen', () => {
+  test('buildStaticFeatureVector genera 100 floats finitos con muñeca en origen', () => {
     const hand = makeHandLandmarks(0.4, 0.7, 1);
     const vec = buildStaticFeatureVector(hand, 'Right');
     expect(vec).not.toBeNull();
@@ -65,7 +65,7 @@ describe('Capa src/ai/ — normalización, estabilidad y pipeline', () => {
     expect(selectActiveHand([lowHand, highHand])).toBe(highHand);
   });
 
-  test('buildDynamicFeatureTensor genera 30 * 93 floats con trayectoria inicial en cero', () => {
+  test('buildDynamicFeatureTensor genera 30 * 112 floats con trayectoria inicial en cero', () => {
     const seq = Array.from({ length: 18 }, (_, i) => ({
       landmarks: i === 6 ? null : makeHandLandmarks(0.3 + i * 0.01, 0.7, 1),
       handedness: 'Right' as const,
@@ -76,8 +76,11 @@ describe('Capa src/ai/ — normalización, estabilidad y pipeline', () => {
       AI_FEATURE_CONTRACT.dynamic_window_frames *
         AI_FEATURE_CONTRACT.dynamic_input_dim,
     );
-    // t=0: trayectoria_muneca (84..86) y velocidades (87..92) son 0.
-    for (let idx = 84; idx <= 92; idx += 1) {
+    // t=0: trayectoria (63..65), vel_w (66..68), tips_disp (69..80) y tips_spd (108..111) son 0.
+    for (let idx = 63; idx <= 80; idx += 1) {
+      expect(tensor![idx]).toBe(0);
+    }
+    for (let idx = 108; idx <= 111; idx += 1) {
       expect(tensor![idx]).toBe(0);
     }
   });
@@ -129,16 +132,19 @@ describe('Capa src/ai/ — normalización, estabilidad y pipeline', () => {
       isContractCompatible({
         contract_version: AI_FEATURE_CONTRACT.contract_version,
         scale_method: AI_FEATURE_CONTRACT.scale_method,
-        static_input_dim: 104,
+        static_input_dim: 100,
         dynamic_window_frames: 30,
-        dynamic_input_dim: 93,
+        dynamic_input_dim: 112,
       }),
     ).toBe(true);
     expect(isContractCompatible({ contract_version: '0.0.1' })).toBe(false);
-    expect(isValidInputTensor('static', new Float32Array(104))).toBe(true);
-    expect(isValidInputTensor('static', new Float32Array(10))).toBe(false);
+    expect(isValidInputTensor('static_alphabet', new Float32Array(100))).toBe(true);
+    expect(isValidInputTensor('static_numbers', new Float32Array(100))).toBe(true);
+    expect(isValidInputTensor('static_alphabet', new Float32Array(10))).toBe(false);
+    expect(isValidInputTensor('dynamic', new Float32Array(30 * 112))).toBe(true);
+    expect(isValidInputTensor('courtesy_body', new Float32Array(40 * 186))).toBe(true);
 
-    const unavailable = createUnavailableRunner('static', ['A']);
+    const unavailable = createUnavailableRunner('static_alphabet', ['A']);
     const fallbackPipeline = new SignFramePipeline({ runner: unavailable });
     const fallbackRes = fallbackPipeline.processHands(
       [{ landmarks: makeHandLandmarks(0.5, 0.6), handedness: 'Right' }],
@@ -148,7 +154,7 @@ describe('Capa src/ai/ — normalización, estabilidad y pipeline', () => {
 
     const mockRunner: TfliteInferenceRunner = {
       isReady: true,
-      kind: 'static',
+      kind: 'static_alphabet',
       labels: ['A', 'B'],
       run: () => ({ probabilities: new Float32Array([0.96, 0.04]), latencyMs: 4 }),
       dispose: () => {},

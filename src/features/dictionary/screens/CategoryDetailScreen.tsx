@@ -1,7 +1,6 @@
 import React, { memo, useCallback } from 'react';
 import {
   FlatList,
-  Platform,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -45,7 +44,7 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
     activeCategory,
     filteredSigns,
     favoritesSet,
-    cameraCategoryIds,
+    cameraModelCategoryIds,
     searchQuery,
     setSearchQuery,
     isSearching,
@@ -76,7 +75,10 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
 
   const handlePressCamera = useCallback(
     (sena: Sena) => {
-      if (sena.soporta_camara !== true || !cameraCategoryIds.has(sena.categoria_id)) {
+      if (
+        sena.soporta_camara !== true ||
+        !cameraModelCategoryIds.has(sena.categoria_id)
+      ) {
         return;
       }
       router.push(
@@ -88,7 +90,7 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
         }) as Href,
       );
     },
-    [cameraCategoryIds],
+    [cameraModelCategoryIds],
   );
 
   const handlePracticeCategory = useCallback(() => {
@@ -107,7 +109,7 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
         isFavorite={favoritesSet.has(item.id)}
         supportsCamera={
           item.soporta_camara === true &&
-          cameraCategoryIds.has(item.categoria_id)
+          cameraModelCategoryIds.has(item.categoria_id)
         }
         onPress={handleOpenSign}
         onToggleFavorite={(id) => void toggleFavorite(id)}
@@ -115,7 +117,7 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
       />
     ),
     [
-      cameraCategoryIds,
+      cameraModelCategoryIds,
       favoritesSet,
       handleOpenSign,
       handlePressCamera,
@@ -164,7 +166,7 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
         initialNumToRender={10}
         maxToRenderPerBatch={10}
         windowSize={7}
-        removeClippedSubviews={Platform.OS === 'android'}
+        removeClippedSubviews={false}
         contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
         ItemSeparatorComponent={SignListSeparator}
         ListEmptyComponent={

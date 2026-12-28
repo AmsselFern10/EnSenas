@@ -19,7 +19,9 @@ import {
   createDebouncedScheduler,
   type DebouncedScheduler,
   filterForumThreads,
+  FORUM_DEFAULT_AUTHOR_ALIAS,
   FORUM_SEARCH_DEBOUNCE_MS,
+  FORUM_SEARCH_QUERY_MAX_LENGTH,
   type ForumDateRangeFilter,
   type ForumSortOrder,
   type ForumTagFilter,
@@ -35,8 +37,10 @@ import {
   type ForumCreateThreadResult,
   type ForumFeedController,
   type ForumInteractionsSnapshot,
+  getForumFeedDirtyAt,
   mapInteractionsToState,
   mergeUniqueThreads,
+  subscribeForumThreadPatches,
 } from './forumFeedTypes';
 
 export type {
@@ -54,12 +58,13 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
 
   const isAuthenticated = session?.mode === 'auth' && Boolean(session.userId);
   const currentUserId = isAuthenticated ? session.userId : null;
-  const currentAlias = session?.alias?.trim() || 'Aprendiz EnSeñas';
+  const currentAlias = session?.alias?.trim() || FORUM_DEFAULT_AUTHOR_ALIAS;
 
   const [rawThreads, setRawThreads] = useState<ForumThreadView[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [isFetchingMore, setIsFetchingMore] = useState<boolean>(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [fromCache, setFromCache] = useState<boolean>(false);
   const [tagFilter, setTagFilter] = useState<ForumTagFilter>('ALL');
@@ -114,6 +119,98 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
       searchSchedulerRef.current?.cancel();
       voteLocksRef.current.clear();
     };
+  }, []);
+
+  // Sincronización instantánea desde Detalle sin recargar todo el foro
+  useEffect(() => {
+    return subscribeForumThreadPatches((event) => {
+      if (!mountedRef.current) return;
+      switch (event.kind) {
+        case 'upsert':
+          setRawThreads((prev) => {
+            const exists = prev.some((item) => item.id === event.thread.id);
+            return exists
+              ? prev.map((item) =>
+                  item.id === event.thread.id
+                    ? { ...item, ...event.thread }
+                    : item,
+                )
+              : [event.thread, ...prev];
+          });
+          break;
+        case 'delete':
+          setRawThreads((prev) =>
+            prev.filter((item) => item.id !== event.hiloId),
+          );
+          setUserVotes((prev) => {
+            if (!(event.hiloId in prev)) return prev;
+            const next = { ...prev };
+            delete next[event.hiloId];
+            return next;
+          });
+          setReportedThreads((prev) => {
+            if (!(event.hiloId in prev)) return prev;
+            const next = { ...prev };
+            delete next[event.hiloId];
+            return next;
+          });
+          break;
+        case 'vote':
+          setUserVotes((prev) => {
+            const next = { ...prev };
+            if (event.nextVote) {
+              next[event.hiloId] = event.nextVote;
+            } else {
+              delete next[event.hiloId];
+            }
+            return next;
+          });
+          setRawThreads((prev) =>
+            prev.map((item) =>
+              item.id === event.hiloId
+                ? { ...item, votos_count: event.nextCount }
+                : item,
+            ),
+          );
+          break;
+        case 'comment_delta':
+          setRawThreads((prev) =>
+            prev.map((item) =>
+              item.id === event.hiloId
+                ? {
+                    ...item,
+                    respuestas_count: Math.max(
+                      0,
+                      (item.respuestas_count ?? 0) + event.delta,
+                    ),
+                  }
+                : item,
+            ),
+          );
+          break;
+        case 'comment_count':
+          setRawThreads((prev) =>
+            prev.map((item) =>
+              item.id === event.hiloId
+                ? { ...item, respuestas_count: Math.max(0, event.count) }
+                : item,
+            ),
+          );
+          break;
+        case 'report':
+          setReportedThreads((prev) => ({ ...prev, [event.hiloId]: true }));
+          if (event.becameHidden) {
+            setRawThreads((prev) =>
+              prev.map((item) =>
+                item.id === event.hiloId
+                  ? { ...item, estado: 'OCULTO_PREVENTIVO' }
+                  : item,
+              ),
+            );
+          }
+          break;
+      }
+    });
   }, []);
 
   const hasActiveServerQuery = useMemo(
@@ -212,9 +309,11 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
   const loadFeed = useCallback(
     async (isPullRefresh: boolean = false, force: boolean = false) => {
       const now = Date.now();
+      const dirtyAfterFetch = getForumFeedDirtyAt() > lastFetchedMsRef.current;
       if (
         !isPullRefresh &&
         !force &&
+        !dirtyAfterFetch &&
         lastQuerySignatureRef.current === querySignature &&
         lastFetchedMsRef.current > 0 &&
         now - lastFetchedMsRef.current < FORUM_FOCUS_TTL_MS &&
@@ -269,7 +368,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
 
         if (!mountedRef.current || requestId !== requestSeqRef.current) return;
 
-        const replaceList = isPullRefresh || hasActiveServerQuery;
+        const replaceList = isPullRefresh || hasActiveServerQuery || !page.fromCache;
         if (replaceList) {
           setRawThreads(page.threads);
         } else {
@@ -342,7 +441,6 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
       hasMountedQueryRef.current = true;
       return;
     }
-    if (!isOnline) return;
     void loadFeed(false, true);
   }, [enabled, isOnline, loadFeed, querySignature]);
 
@@ -370,6 +468,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
     const cursor = nextCursorRef.current;
     isFetchingMoreRef.current = true;
     setIsFetchingMore(true);
+    setLoadMoreError(null);
 
     try {
       const page = await communityRepository.fetchForumThreads({
@@ -382,8 +481,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
 
       if (page.fromCache) {
         setFromCache(true);
-        setHasMore(false);
-        hasMoreRef.current = false;
+        setLoadMoreError('No pudimos cargar más publicaciones sin conexión.');
         return;
       }
 
@@ -408,8 +506,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
       setHasMore(stillHasMore);
     } catch {
       if (mountedRef.current && requestId === moreRequestSeqRef.current) {
-        setHasMore(false);
-        hasMoreRef.current = false;
+        setLoadMoreError('No pudimos cargar más publicaciones. Intenta de nuevo.');
       }
     } finally {
       if (requestId === moreRequestSeqRef.current) {
@@ -464,7 +561,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
   );
 
   const setSearchQuery = useCallback((query: string) => {
-    const clean = query.slice(0, 100);
+    const clean = query.slice(0, FORUM_SEARCH_QUERY_MAX_LENGTH);
     setSearchQueryState(clean);
     searchSchedulerRef.current?.schedule(clean);
   }, []);
@@ -525,6 +622,11 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
         setBannerNotice({ tone: 'info', message });
         return { ok: false, error: message };
       }
+      if (!isOnline) {
+        const message = 'Necesitas conexión a internet para publicar en el foro.';
+        setBannerNotice({ tone: 'warning', message });
+        return { ok: false, error: message };
+      }
 
       const validation = validateThreadDraft(input);
       if (!validation.valid) {
@@ -565,7 +667,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
         writeLockRef.current = false;
       }
     },
-    [currentAlias, currentUserId, isAuthenticated],
+    [currentAlias, currentUserId, isAuthenticated, isOnline],
   );
 
   const editThread = useCallback(
@@ -575,6 +677,11 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
     ): Promise<ForumActionResult> => {
       if (writeLockRef.current) {
         return { ok: false, error: 'Espera un momento mientras se guarda la acción anterior.' };
+      }
+      if (!isOnline) {
+        const message = 'Necesitas conexión a internet para editar tu publicación.';
+        setBannerNotice({ tone: 'warning', message });
+        return { ok: false, error: message };
       }
       const target = rawThreadsRef.current.find((t) => t.id === hiloId);
       if (!target) {
@@ -632,13 +739,18 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
         writeLockRef.current = false;
       }
     },
-    [currentUserId, isAuthenticated],
+    [currentUserId, isAuthenticated, isOnline],
   );
 
   const deleteThread = useCallback(
     async (hiloId: string): Promise<ForumActionResult> => {
       if (writeLockRef.current) {
         return { ok: false, error: 'Espera un momento mientras se guarda la acción anterior.' };
+      }
+      if (!isOnline) {
+        const message = 'Necesitas conexión a internet para eliminar tu publicación.';
+        setBannerNotice({ tone: 'warning', message });
+        return { ok: false, error: message };
       }
       const target = rawThreadsRef.current.find((t) => t.id === hiloId);
       const eligibility = canDeleteForumContent({
@@ -683,12 +795,19 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
         writeLockRef.current = false;
       }
     },
-    [currentUserId, isAuthenticated],
+    [currentUserId, isAuthenticated, isOnline],
   );
 
   const toggleVote = useCallback(
     async (hiloId: string, tipoVoto: TipoVoto) => {
       if (!isAuthenticated || !currentUserId) return;
+      if (!isOnline) {
+        setBannerNotice({
+          tone: 'info',
+          message: 'Necesitas conexión a internet para votar.',
+        });
+        return;
+      }
       if (voteLocksRef.current.has(hiloId)) return;
 
       const target = rawThreadsRef.current.find((t) => t.id === hiloId);
@@ -766,7 +885,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
         voteLocksRef.current.delete(hiloId);
       }
     },
-    [currentUserId, isAuthenticated],
+    [currentUserId, isAuthenticated, isOnline],
   );
 
   const reportThread = useCallback(
@@ -777,6 +896,11 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
     ): Promise<ForumActionResult> => {
       if (writeLockRef.current) {
         return { ok: false, error: 'Espera un momento mientras se guarda la acción anterior.' };
+      }
+      if (!isOnline) {
+        const message = 'Necesitas conexión a internet para reportar contenido.';
+        setBannerNotice({ tone: 'warning', message });
+        return { ok: false, error: message };
       }
       const target = rawThreadsRef.current.find((t) => t.id === hiloId);
       if (!target) {
@@ -844,13 +968,21 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
         writeLockRef.current = false;
       }
     },
-    [currentUserId, isAuthenticated],
+    [currentUserId, isAuthenticated, isOnline],
   );
 
   const refresh = useCallback(
-    (isPullRefresh?: boolean) => loadFeed(Boolean(isPullRefresh), true),
+    (isPullRefresh?: boolean) => {
+      setLoadMoreError(null);
+      return loadFeed(Boolean(isPullRefresh), true);
+    },
     [loadFeed],
   );
+
+  const retryLoadMore = useCallback(() => {
+    setLoadMoreError(null);
+    return loadMore();
+  }, [loadMore]);
 
   return {
     threads: filteredThreads,
@@ -858,6 +990,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
     loading,
     refreshing,
     isFetchingMore,
+    loadMoreError,
     hasMore,
     fromCache,
     isOnline,
@@ -882,6 +1015,7 @@ export function useForumFeed(enabled: boolean = true): ForumFeedController {
     clearBannerNotice,
     refresh,
     loadMore,
+    retryLoadMore,
     resolveFullThreadForEdit,
     createThread,
     editThread,

@@ -1,4 +1,5 @@
 import type { DirectorioApoyo, TipoInstitucionApoyo } from '@/data/supabase/types';
+import { normalizeSearchText } from '@/utils/text';
 
 export type SocialChannelPlatform = 'facebook' | 'instagram' | 'web';
 
@@ -43,15 +44,88 @@ export const NICARAGUA_BOUNDS: GeoBounds = {
 export const MAP_VIEWBOX_WIDTH = 360;
 export const MAP_VIEWBOX_HEIGHT = 300;
 export const MAP_PROJECTION_PADDING = 24;
-export const MAP_CLUSTER_RADIUS_PX = 38;
+export const MAP_CLUSTER_RADIUS_PX = 48;
 export const MAP_MIN_ZOOM = 1;
-export const MAP_MAX_ZOOM = 3.2;
-export const MAP_ZOOM_STEP = 0.45;
+export const MAP_MAX_ZOOM = 3.6;
+export const MAP_ZOOM_STEP = 0.5;
 export const MAP_PIN_MIN_SEPARATION_PX = 52;
-/** Área visual y táctil constante de pines/clústeres, independiente del zoom. */
-export const MAP_PIN_HIT_SIZE = 44;
-export const MAP_SPIDERFY_RADIUS_PX = 36;
-export const MAP_CLUSTER_TARGET_SPREAD_PX = 54;
+/** Área visual y táctil constante de pines/clústeres, independiente del zoom (>= 48 dp). */
+export const MAP_PIN_HIT_SIZE = 48;
+export const MAP_SPIDERFY_RADIUS_PX = 38;
+export const MAP_CLUSTER_TARGET_SPREAD_PX = 58;
+
+const NICARAGUA_COS_LAT = Math.cos((12.875 * Math.PI) / 180);
+
+export interface MapFitFrame {
+  viewportWidth: number;
+  viewportHeight: number;
+  scale: number;
+  originX: number;
+  originY: number;
+  drawWidth: number;
+  drawHeight: number;
+  bounds: GeoBounds;
+}
+
+export interface MapFitPadding {
+  top?: number;
+  right?: number;
+  bottom?: number;
+  left?: number;
+}
+
+/**
+ * Calcula un encuadre responsivo (fit-to-bounds) de Nicaragua dentro de las
+ * dimensiones reales del contenedor, compensando la relación cos(lat) para
+ * evitar deformación y eliminando franjas muertas superiores o inferiores.
+ */
+export function computeMapFitFrame(
+  viewportWidth: number,
+  viewportHeight: number,
+  padding: MapFitPadding = {},
+  bounds: GeoBounds = NICARAGUA_BOUNDS,
+): MapFitFrame {
+  const safeW = Math.max(120, viewportWidth);
+  const safeH = Math.max(120, viewportHeight);
+  const padTop = padding.top ?? 18;
+  const padRight = padding.right ?? 58;
+  const padBottom = padding.bottom ?? 18;
+  const padLeft = padding.left ?? 18;
+
+  const usableW = Math.max(40, safeW - padLeft - padRight);
+  const usableH = Math.max(40, safeH - padTop - padBottom);
+
+  const geoW = Math.max(0.01, (bounds.maxLng - bounds.minLng) * NICARAGUA_COS_LAT);
+  const geoH = Math.max(0.01, bounds.maxLat - bounds.minLat);
+
+  const scale = Math.min(usableW / geoW, usableH / geoH);
+  const drawWidth = geoW * scale;
+  const drawHeight = geoH * scale;
+  const originX = padLeft + (usableW - drawWidth) / 2;
+  const originY = padTop + (usableH - drawHeight) / 2;
+
+  return {
+    viewportWidth: safeW,
+    viewportHeight: safeH,
+    scale,
+    originX,
+    originY,
+    drawWidth,
+    drawHeight,
+    bounds,
+  };
+}
+
+export function projectGeoToViewport(
+  lat: number,
+  lng: number,
+  frame: MapFitFrame,
+): ProjectedMapPoint {
+  const x =
+    frame.originX + (lng - frame.bounds.minLng) * NICARAGUA_COS_LAT * frame.scale;
+  const y = frame.originY + (frame.bounds.maxLat - lat) * frame.scale;
+  return { x, y };
+}
 
 export const DIRECTORY_TYPE_LABELS: Readonly<Record<TipoInstitucionApoyo, string>> = {
   ASOCIACION_SORDOS: 'Asociación',
@@ -64,19 +138,44 @@ export const DIRECTORY_TYPE_FILTER_CHIPS: readonly {
   label: string;
 }[] = [
   { value: 'ALL', label: 'Todas' },
-  { value: 'ASOCIACION_SORDOS', label: 'Asociaciones' },
   { value: 'ESCUELA_ESPECIAL', label: 'Escuelas' },
+  { value: 'ASOCIACION_SORDOS', label: 'Asociaciones' },
   { value: 'INSTITUCION_APOYO', label: 'Apoyo' },
 ];
 
+/**
+ * Formatea municipio y departamento evitando repeticiones como
+ * "Granada, Granada" o "Estelí, Estelí".
+ */
+export function formatDirectoryLocation(
+  municipio: string | null | undefined,
+  departamento: string | null | undefined,
+): string {
+  const mun = typeof municipio === 'string' ? municipio.trim() : '';
+  const dep = typeof departamento === 'string' ? departamento.trim() : '';
+  if (!mun) return dep;
+  if (!dep) return mun;
+  if (normalizeDirectoryText(mun) === normalizeDirectoryText(dep)) {
+    return mun;
+  }
+  return `${mun}, ${dep}`;
+}
+
+export function getDepartmentCounts(
+  entries: readonly DirectoryInstitutionExtended[],
+): Record<string, number> {
+  const counts: Record<string, number> = { ALL: entries.length };
+  for (const item of entries) {
+    const clean = item.departamento.trim();
+    if (!clean) continue;
+    counts[clean] = (counts[clean] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export function normalizeDirectoryText(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  return raw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizeSearchText(raw);
 }
 
 export function slugifyInstitutionName(raw: unknown): string {
@@ -502,7 +601,8 @@ export interface MapPinCluster {
 /**
  * Agrupa pines usando distancia en píxeles de pantalla:
  * `Math.hypot((x1 - x2) * scale, (y1 - y2) * scale) < radiusPx`.
- * Un radio de 38 px equivale al umbral táctil visual del clúster.
+ * Ejecuta una fusión iterativa de centroides cercanos para garantizar que
+ * dos burbujas visibles nunca se solapen tras agrupar puntos.
  */
 export function clusterNearbyMapPins(
   pins: readonly PositionedMapPin[],
@@ -541,6 +641,34 @@ export function clusterNearbyMapPins(
       });
     }
   }
+
+  // Pasada iterativa para fusionar centroides que quedaron demasiado cerca
+  // tras promediar las posiciones de los ítems incorporados.
+  let merged = true;
+  while (merged && clusters.length > 1) {
+    merged = false;
+    for (let i = 0; i < clusters.length && !merged; i += 1) {
+      for (let j = i + 1; j < clusters.length; j += 1) {
+        const a = clusters[i]!;
+        const b = clusters[j]!;
+        const dist = Math.hypot(
+          (a.x - b.x) * safeScale,
+          (a.y - b.y) * safeScale,
+        );
+        if (dist < safeRadius) {
+          const combined = [...a.items, ...b.items];
+          const count = combined.length;
+          a.items = combined;
+          a.x = combined.reduce((sum, item) => sum + item.x, 0) / count;
+          a.y = combined.reduce((sum, item) => sum + item.y, 0) / count;
+          clusters.splice(j, 1);
+          merged = true;
+          break;
+        }
+      }
+    }
+  }
+
   return clusters;
 }
 
@@ -662,19 +790,21 @@ export function clampMapTransform(
   transform: MapTransform,
   viewportWidth: number,
   viewportHeight: number,
+  extraBottomPan: number = 0,
 ): MapTransform {
   const safeZoom = Number.isFinite(transform.zoom)
     ? Math.max(MAP_MIN_ZOOM, Math.min(MAP_MAX_ZOOM, transform.zoom))
     : MAP_MIN_ZOOM;
 
   const maxPanX = Math.max(0, ((safeZoom - 1) * Math.max(1, viewportWidth)) / 2);
-  const maxPanY = Math.max(0, ((safeZoom - 1) * Math.max(1, viewportHeight)) / 2);
+  const maxPanYTop = Math.max(0, ((safeZoom - 1) * Math.max(1, viewportHeight)) / 2);
+  const maxPanYBottom = maxPanYTop + Math.max(0, extraBottomPan);
 
   const safePanX = Number.isFinite(transform.panX)
     ? Math.max(-maxPanX, Math.min(maxPanX, transform.panX))
     : 0;
   const safePanY = Number.isFinite(transform.panY)
-    ? Math.max(-maxPanY, Math.min(maxPanY, transform.panY))
+    ? Math.max(-maxPanYBottom, Math.min(maxPanYTop, transform.panY))
     : 0;
 
   return {

@@ -439,8 +439,8 @@ describe('Mapa y Directorio — 4. Seguridad de enlaces de redes sociales y Goog
     expect(clusters[1]?.items).toHaveLength(1);
   });
 
-  test('agrupa por distancia en píxeles de pantalla multiplicando por scale y usa pin táctil de 44 dp', () => {
-    expect(MAP_PIN_HIT_SIZE).toBe(44);
+  test('agrupa por distancia en píxeles de pantalla multiplicando por scale y usa pin táctil de 48 dp', () => {
+    expect(MAP_PIN_HIT_SIZE).toBe(48);
     const instA = sanitizeDirectoryEntries([
       makeRawRow({ id: 's1', latitud: 12.136, longitud: -86.251 }),
     ])[0]!;
@@ -453,11 +453,9 @@ describe('Mapa y Directorio — 4. Seguridad de enlaces de redes sociales y Goog
     ];
 
     // Distancia base 30 px < 38: se agrupan en zoom 1.
-    expect(
-      clusterNearbyMapPins(pins, MAP_CLUSTER_RADIUS_PX, 1),
-    ).toHaveLength(1);
+    expect(clusterNearbyMapPins(pins, 38, 1)).toHaveLength(1);
     // A scale 1.5 la distancia en pantalla es 45 px >= 38: se separan.
-    const separated = clusterNearbyMapPins(pins, MAP_CLUSTER_RADIUS_PX, 1.5);
+    const separated = clusterNearbyMapPins(pins, 38, 1.5);
     expect(separated).toHaveLength(2);
     expect(separated.map((cluster) => cluster.items.length)).toEqual([1, 1]);
   });

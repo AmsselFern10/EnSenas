@@ -1,9 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -145,12 +142,13 @@ export const ForumThreadFormSheet = memo(function ForumThreadFormSheet({
     mode === 'edit' ? 'Editar publicación' : 'Nueva publicación';
   const submitLabel = mode === 'edit' ? 'Guardar cambios' : 'Publicar en el foro';
 
+  const isSubmitDisabled = !validation.valid || (mode === 'edit' && !isDirty);
+
   return (
     <BottomSheetModal
       visible={visible}
       onClose={handleRequestClose}
       title={titleLabel}
-      scrollable={false}
       footer={
         confirmDiscard ? (
           <View style={styles.footerActions}>
@@ -171,263 +169,241 @@ export const ForumThreadFormSheet = memo(function ForumThreadFormSheet({
             />
           </View>
         ) : (
-          <View style={styles.footerActions}>
-            <PrimaryButton
-              label={submitLabel}
-              onPress={handleConfirm}
-              loading={submitting}
-              disabled={mode === 'edit' && !isDirty}
-            />
-            <SecondaryButton
-              label="Cancelar"
-              onPress={handleRequestClose}
-              disabled={submitting}
-            />
-          </View>
+          <PrimaryButton
+            label={submitLabel}
+            onPress={handleConfirm}
+            loading={submitting}
+            disabled={isSubmitDisabled}
+          />
         )
       }
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardWrap}
-      >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.formScroll}
+      {submitError ? (
+        <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <MultichannelFeedback tone="error" message={submitError} />
+        </View>
+      ) : null}
+
+      {mode === 'edit' && remainingEditMinutes !== null ? (
+        <MultichannelFeedback
+          tone="info"
+          message={`Te quedan aproximadamente ${remainingEditMinutes} min para editar esta publicación.`}
+        />
+      ) : null}
+
+      <View style={styles.fieldGroup}>
+        <Text
+          style={[
+            styles.label,
+            {
+              color: colors.textPrimary,
+              fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+            },
+          ]}
         >
-          {submitError ? (
-            <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
-              <MultichannelFeedback tone="error" message={submitError} />
-            </View>
-          ) : null}
+          Tema
+        </Text>
+        <View accessibilityRole="radiogroup" style={styles.chipsGrid}>
+          {FORUM_TAG_DEFINITIONS.map((tag) => {
+            const selected = etiqueta === tag.value;
+            const focused = focusedTag === tag.value;
+            return (
+              <Pressable
+                key={tag.value}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                accessibilityLabel={`${tag.label}. ${tag.description}`}
+                onFocus={() => setFocusedTag(tag.value)}
+                onBlur={() => setFocusedTag(null)}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setEtiqueta(tag.value);
+                }}
+                style={({ pressed }) => [
+                  styles.tagChip,
+                  {
+                    backgroundColor: selected
+                      ? colors.primary
+                      : colors.chipNeutral,
+                    borderColor: focused
+                      ? colors.primary
+                      : selected
+                        ? colors.primary
+                        : colors.border,
+                    borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.tagChipText,
+                    {
+                      color: selected
+                        ? colors.onPrimary
+                        : colors.chipNeutralText,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    },
+                  ]}
+                >
+                  {tag.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
 
-          {mode === 'edit' && remainingEditMinutes !== null ? (
-            <MultichannelFeedback
-              tone="info"
-              message={`Te quedan aproximadamente ${remainingEditMinutes} min para editar esta publicación.`}
-            />
-          ) : null}
+      <View style={styles.fieldGroup}>
+        <View style={styles.labelRow}>
+          <Text
+            nativeID="forum-thread-title-label"
+            style={[
+              styles.label,
+              {
+                color: colors.textPrimary,
+                fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+              },
+            ]}
+          >
+            Título
+          </Text>
+          <Text
+            style={[
+              styles.counterText,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              },
+            ]}
+          >
+            {`${titulo.trim().length}/${FORUM_TITLE_MAX_LENGTH}`}
+          </Text>
+        </View>
+        <TextInput
+          accessibilityLabel="Título de la publicación"
+          accessibilityLabelledBy="forum-thread-title-label"
+          value={titulo}
+          onChangeText={(value) => {
+            setTitulo(value);
+            if (submitError) setSubmitError(null);
+            if (confirmDiscard) setConfirmDiscard(false);
+          }}
+          placeholder="Título breve y claro"
+          placeholderTextColor={colors.textSecondary}
+          maxLength={FORUM_TITLE_MAX_LENGTH}
+          style={[
+            styles.input,
+            {
+              backgroundColor: colors.background,
+              borderColor:
+                showErrors && validation.errors.titulo
+                  ? colors.error
+                  : colors.border,
+              borderWidth,
+              color: colors.textPrimary,
+            },
+          ]}
+        />
+        {showErrors && validation.errors.titulo ? (
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.errorText,
+              {
+                color: colors.error,
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              },
+            ]}
+          >
+            {validation.errors.titulo}
+          </Text>
+        ) : null}
+      </View>
 
-          <View style={styles.fieldGroup}>
-            <Text
-              style={[
-                styles.label,
-                {
-                  color: colors.textPrimary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-                },
-              ]}
-            >
-              Tema
-            </Text>
-            <View accessibilityRole="radiogroup" style={styles.chipsWrap}>
-              {FORUM_TAG_DEFINITIONS.map((tag) => {
-                const selected = etiqueta === tag.value;
-                const focused = focusedTag === tag.value;
-                return (
-                  <Pressable
-                    key={tag.value}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: selected }}
-                    accessibilityLabel={`${tag.label}. ${tag.description}`}
-                    onFocus={() => setFocusedTag(tag.value)}
-                    onBlur={() => setFocusedTag(null)}
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      setEtiqueta(tag.value);
-                    }}
-                    style={({ pressed }) => [
-                      styles.tagChip,
-                      {
-                        backgroundColor: selected
-                          ? colors.primarySoft
-                          : colors.chipNeutral,
-                        borderColor:
-                          focused || selected ? colors.primary : colors.border,
-                        borderWidth:
-                          focused || selected ? Math.max(borderWidth, 2) : borderWidth,
-                        opacity: pressed ? 0.8 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.tagChipText,
-                        {
-                          color: selected
-                            ? colors.primary
-                            : colors.chipNeutralText,
-                          fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                        },
-                      ]}
-                    >
-                      {tag.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+      <View style={styles.fieldGroup}>
+        <View style={styles.labelRow}>
+          <Text
+            nativeID="forum-thread-body-label"
+            style={[
+              styles.label,
+              {
+                color: colors.textPrimary,
+                fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+              },
+            ]}
+          >
+            Mensaje
+          </Text>
+          <Text
+            style={[
+              styles.counterText,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              },
+            ]}
+          >
+            {`${cuerpo.trim().length}/${FORUM_BODY_MAX_LENGTH}`}
+          </Text>
+        </View>
+        <TextInput
+          accessibilityLabel="Mensaje de la publicación"
+          accessibilityLabelledBy="forum-thread-body-label"
+          value={cuerpo}
+          onChangeText={(value) => {
+            setCuerpo(value);
+            if (submitError) setSubmitError(null);
+            if (confirmDiscard) setConfirmDiscard(false);
+          }}
+          placeholder="Escribe tu mensaje con respeto..."
+          placeholderTextColor={colors.textSecondary}
+          multiline
+          textAlignVertical="top"
+          maxLength={FORUM_BODY_MAX_LENGTH}
+          style={[
+            styles.textarea,
+            {
+              backgroundColor: colors.background,
+              borderColor:
+                showErrors && validation.errors.cuerpo
+                  ? colors.error
+                  : colors.border,
+              borderWidth,
+              color: colors.textPrimary,
+            },
+          ]}
+        />
+        {showErrors && validation.errors.cuerpo ? (
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.errorText,
+              {
+                color: colors.error,
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              },
+            ]}
+          >
+            {validation.errors.cuerpo}
+          </Text>
+        ) : null}
+      </View>
 
-          <View style={styles.fieldGroup}>
-            <View style={styles.labelRow}>
-              <Text
-                nativeID="forum-thread-title-label"
-                style={[
-                  styles.label,
-                  {
-                    color: colors.textPrimary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-                  },
-                ]}
-              >
-                Título
-              </Text>
-              <Text
-                style={[
-                  styles.counterText,
-                  {
-                    color: colors.textSecondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                  },
-                ]}
-              >
-                {`${titulo.trim().length}/${FORUM_TITLE_MAX_LENGTH}`}
-              </Text>
-            </View>
-            <TextInput
-              accessibilityLabel="Título de la publicación"
-              accessibilityLabelledBy="forum-thread-title-label"
-              value={titulo}
-              onChangeText={(value) => {
-                setTitulo(value);
-                if (submitError) setSubmitError(null);
-                if (confirmDiscard) setConfirmDiscard(false);
-              }}
-              placeholder="Ej. ¿Cómo practican la diferencia entre HOLA y ADIÓS?"
-              placeholderTextColor={colors.textSecondary}
-              maxLength={FORUM_TITLE_MAX_LENGTH}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.background,
-                  borderColor:
-                    showErrors && validation.errors.titulo
-                      ? colors.error
-                      : colors.border,
-                  borderWidth,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-            {showErrors && validation.errors.titulo ? (
-              <Text
-                accessibilityRole="alert"
-                accessibilityLiveRegion="polite"
-                style={[
-                  styles.errorText,
-                  {
-                    color: colors.error,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                {validation.errors.titulo}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <View style={styles.labelRow}>
-              <Text
-                nativeID="forum-thread-body-label"
-                style={[
-                  styles.label,
-                  {
-                    color: colors.textPrimary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-                  },
-                ]}
-              >
-                Mensaje
-              </Text>
-              <Text
-                style={[
-                  styles.counterText,
-                  {
-                    color: colors.textSecondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                  },
-                ]}
-              >
-                {`${cuerpo.trim().length}/${FORUM_BODY_MAX_LENGTH}`}
-              </Text>
-            </View>
-            <TextInput
-              accessibilityLabel="Mensaje de la publicación"
-              accessibilityLabelledBy="forum-thread-body-label"
-              value={cuerpo}
-              onChangeText={(value) => {
-                setCuerpo(value);
-                if (submitError) setSubmitError(null);
-                if (confirmDiscard) setConfirmDiscard(false);
-              }}
-              placeholder="Comparte tu duda, consejo o experiencia con respeto..."
-              placeholderTextColor={colors.textSecondary}
-              multiline
-              textAlignVertical="top"
-              maxLength={FORUM_BODY_MAX_LENGTH}
-              style={[
-                styles.textarea,
-                {
-                  backgroundColor: colors.background,
-                  borderColor:
-                    showErrors && validation.errors.cuerpo
-                      ? colors.error
-                      : colors.border,
-                  borderWidth,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-            {showErrors && validation.errors.cuerpo ? (
-              <Text
-                accessibilityRole="alert"
-                accessibilityLiveRegion="polite"
-                style={[
-                  styles.errorText,
-                  {
-                    color: colors.error,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                {validation.errors.cuerpo}
-              </Text>
-            ) : null}
-          </View>
-
-          {validation.pedagogicalNotice ? (
-            <MultichannelFeedback
-              tone="info"
-              message={validation.pedagogicalNotice}
-            />
-          ) : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
+      {validation.pedagogicalNotice ? (
+        <MultichannelFeedback
+          tone="info"
+          message={validation.pedagogicalNotice}
+        />
+      ) : null}
     </BottomSheetModal>
   );
 });
 
 const styles = StyleSheet.create({
-  keyboardWrap: {
-    flexShrink: 1,
-  },
-  formScroll: {
-    gap: SPACING.md,
-    paddingBottom: SPACING.xs,
-  },
   fieldGroup: {
     gap: SPACING.xs + 2,
   },
@@ -444,14 +420,16 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
     fontVariant: ['tabular-nums'],
   },
-  chipsWrap: {
+  chipsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: SPACING.sm,
   },
   tagChip: {
+    flexBasis: '47%',
+    flexGrow: 1,
     minHeight: TOUCH_TARGET.minSize,
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: SPACING.sm + 2,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',

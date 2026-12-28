@@ -271,7 +271,7 @@ describe('Banner unificado CurvedTabBanner', () => {
     expect(hasMinHeightStyle(compactRenderer, TAB_BANNER_MIN_HEIGHT)).toBe(false);
   });
 
-  test('selector de Comunidad muestra las 4 pestañas con Asistente y sin recorte', async () => {
+  test('selector de Comunidad muestra las 4 pestañas con Ayuda y sin recorte', async () => {
     const renderer = await renderElement(
       <CommunityPortalSelector selected="CULTURA" onSelect={jest.fn()} />,
     );
@@ -284,7 +284,7 @@ describe('Banner unificado CurvedTabBanner', () => {
       'Cultura, sección activa',
       'Foro',
       'Mapa',
-      'Asistente',
+      'Ayuda',
     ]);
 
     // En texto EXTRA_GRANDE se usa ScrollView horizontal como respaldo.
@@ -298,25 +298,18 @@ describe('Banner unificado CurvedTabBanner', () => {
     expect(extraTabs).toHaveLength(4);
     expect(
       extraTabs.map((node) => node.props?.accessibilityLabel),
-    ).toContain('Asistente');
+    ).toContain('Ayuda');
   });
 });
 
-describe('Comunidad — banner colapsable y filtros de Cultura', () => {
-  test('Cultura y Foro muestran la Fila 1 completa; Mapa y Asistente van en modo compacto', async () => {
-    for (const section of ['CULTURA', 'FORO'] as const) {
-      const renderer = await renderElement(
-        <CommunityScreen initialSection={section} />,
-      );
-      const titleNodes = renderer.container.queryAll(
-        (node) =>
-          node.props?.accessibilityRole === 'header' &&
-          node.props?.children === 'Comunidad',
-      );
-      expect(titleNodes.length).toBeGreaterThan(0);
-    }
-
-    for (const section of ['MAPA', 'TUTOR_RECURSOS'] as const) {
+describe('Comunidad — banner compacto unificado y filtros de Cultura', () => {
+  test('Cultura, Foro, Mapa y Ayuda comparten el banner compacto sin cabecera duplicada', async () => {
+    for (const section of [
+      'CULTURA',
+      'FORO',
+      'MAPA',
+      'TUTOR_RECURSOS',
+    ] as const) {
       const renderer = await renderElement(
         <CommunityScreen initialSection={section as CommunityPortalSectionKey} />,
       );
@@ -327,6 +320,43 @@ describe('Comunidad — banner colapsable y filtros de Cultura', () => {
       );
       expect(titleNodes).toHaveLength(0);
     }
+  });
+
+  test('el índice de Cultura oculta el puntaje del quiz y respeta respiro inferior', async () => {
+    const { usePracticeStore } = require('@/store/usePracticeStore');
+    usePracticeStore.setState({
+      culturalQuizProgress: {
+        'historia-del-lsn': {
+          score: 2,
+          total: 3,
+          completedAt: '2026-12-20T10:00:00Z',
+        },
+        leyes: {
+          score: 5,
+          total: 5,
+          completedAt: '2026-12-25T10:00:00Z',
+        },
+      },
+      hydrated: true,
+    });
+
+    const renderer = await renderElement(
+      <CommunityScreen initialSection="CULTURA" />,
+    );
+    const text = getText(renderer);
+    expect(text).toContain('Historia del LSN');
+    expect(text).not.toContain('Quiz: 2 de 3');
+    expect(text).not.toContain('Quiz: 5 de 5');
+
+    const scrollView = renderer.container.queryAll(
+      (node) => node.props?.contentContainerStyle !== undefined,
+    )[0];
+    const paddingBottom = (
+      StyleSheet.flatten(scrollView?.props?.contentContainerStyle) as
+        | { paddingBottom?: number }
+        | undefined
+    )?.paddingBottom;
+    expect(paddingBottom).toBeGreaterThanOrEqual(60);
   });
 
   test('oculta los filtros de Cultura con ≤ 6 apartados y los muestra con > 6', async () => {
@@ -363,12 +393,13 @@ describe('Comunidad — banner colapsable y filtros de Cultura', () => {
       'Filtrar cultura por Todos',
       'Filtrar cultura por Historia',
       'Filtrar cultura por Marco legal',
+      'Filtrar cultura por Conceptos',
       'Filtrar cultura por Convivencia',
       'Filtrar cultura por Mitos y realidades',
     ]);
   });
 
-  test('ningún contenedor de sección usa accessibilityLiveRegion y el banner colapsado ajusta paddingTop y accesibilidad', async () => {
+  test('ningún contenedor de sección usa accessibilityLiveRegion', async () => {
     const renderer = await renderElement(
       <CommunityScreen initialSection="CULTURA" />,
     );
@@ -376,7 +407,6 @@ describe('Comunidad — banner colapsable y filtros de Cultura', () => {
     const liveRegions = renderer.container.queryAll(
       (node) => node.props?.accessibilityLiveRegion === 'polite',
     );
-    // Solo los avisos puntuales pueden ser live regions, no los contenedores de sección.
     const containerLiveRegions = liveRegions.filter((node) => {
       const flat = StyleSheet.flatten(node.props?.style) as
         | { flex?: number; paddingHorizontal?: number }
@@ -384,86 +414,5 @@ describe('Comunidad — banner colapsable y filtros de Cultura', () => {
       return flat?.flex === 1 || flat?.paddingHorizontal === 16;
     });
     expect(containerLiveRegions).toHaveLength(0);
-
-    const scrollView = renderer.container.queryAll(
-      (node) => typeof node.props?.onScroll === 'function',
-    )[0];
-    expect(scrollView).toBeDefined();
-
-    const expandedPadding = (
-      StyleSheet.flatten(scrollView.props.contentContainerStyle) as {
-        paddingTop?: number;
-      }
-    )?.paddingTop;
-
-    // Simular scroll hacia abajo para colapsar el banner.
-    await act(async () => {
-      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 40 } } });
-      scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 220 } } });
-      await flushAsync();
-    });
-
-    const scrollViewAfter = renderer.container.queryAll(
-      (node) => typeof node.props?.onScroll === 'function',
-    )[0];
-    const collapsedPadding = (
-      StyleSheet.flatten(scrollViewAfter.props.contentContainerStyle) as {
-        paddingTop?: number;
-      }
-    )?.paddingTop;
-    expect(typeof expandedPadding).toBe('number');
-    expect(typeof collapsedPadding).toBe('number');
-    expect(collapsedPadding!).toBeLessThan(expandedPadding!);
-  });
-
-  test('con reducedMotion alterna accessibilityElementsHidden e importantForAccessibility entre capas', async () => {
-    const reanimated = jest.requireMock('react-native-reanimated') as {
-      useReducedMotion: () => boolean;
-    };
-    const spy = jest.spyOn(reanimated, 'useReducedMotion').mockReturnValue(true);
-
-    try {
-      const renderer = await renderElement(
-        <CommunityScreen initialSection="CULTURA" />,
-      );
-
-      const getLayers = () =>
-        renderer.container.queryAll(
-          (node) =>
-            typeof node.props?.accessibilityElementsHidden === 'boolean' &&
-            typeof node.props?.importantForAccessibility === 'string',
-        );
-
-      // Estado expandido: capa compacta oculta, capa expandida accesible.
-      const expandedLayers = getLayers();
-      expect(expandedLayers).toHaveLength(2);
-      expect(expandedLayers[0].props.accessibilityElementsHidden).toBe(true);
-      expect(expandedLayers[0].props.importantForAccessibility).toBe(
-        'no-hide-descendants',
-      );
-      expect(expandedLayers[1].props.accessibilityElementsHidden).toBe(false);
-      expect(expandedLayers[1].props.importantForAccessibility).toBe('auto');
-
-      const scrollView = renderer.container.queryAll(
-        (node) => typeof node.props?.onScroll === 'function',
-      )[0];
-      await act(async () => {
-        scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 40 } } });
-        scrollView.props.onScroll({ nativeEvent: { contentOffset: { y: 220 } } });
-        await flushAsync();
-      });
-
-      // Estado colapsado: capa compacta accesible, capa expandida oculta.
-      const collapsedLayers = getLayers();
-      expect(collapsedLayers).toHaveLength(2);
-      expect(collapsedLayers[0].props.accessibilityElementsHidden).toBe(false);
-      expect(collapsedLayers[0].props.importantForAccessibility).toBe('auto');
-      expect(collapsedLayers[1].props.accessibilityElementsHidden).toBe(true);
-      expect(collapsedLayers[1].props.importantForAccessibility).toBe(
-        'no-hide-descendants',
-      );
-    } finally {
-      spy.mockRestore();
-    }
   });
 });

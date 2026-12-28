@@ -20,18 +20,28 @@ import {
 } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import {
+  BASE_FONT_SIZES,
+  FONT_FAMILY,
+  getLineHeightForFontSize,
+} from '@/ui/tokens/typography';
 import {
   type DirectoryInstitutionWithDistance,
   type DirectorySocialChannel,
+  formatDirectoryLocation,
   getDirectoryTypeLabel,
   isWithinNicaraguaBounds,
   type SocialChannelPlatform,
 } from '../utils/directoryMap';
+import {
+  DirectoryTypeIcon,
+  getDirectoryTypeColors,
+} from './DirectoryTypeIcon';
 
 interface DirectoryInstitutionCardProps {
   item: DirectoryInstitutionWithDistance;
   isCopied: boolean;
+  mode?: 'card' | 'sheet';
   onOpenMaps: () => void;
   onCallPhone?: () => void;
   onCopyAddress: () => void;
@@ -48,16 +58,16 @@ function SocialPlatformIcon({
 }) {
   switch (platform) {
     case 'facebook':
-      return <FacebookLogo size={15} color={color} weight="bold" />;
+      return <FacebookLogo size={16} color={color} weight="bold" />;
     case 'instagram':
-      return <InstagramLogo size={15} color={color} weight="bold" />;
+      return <InstagramLogo size={16} color={color} weight="bold" />;
     case 'web':
     default:
-      return <Globe size={15} color={color} weight="bold" />;
+      return <Globe size={16} color={color} weight="bold" />;
   }
 }
 
-interface CompactActionButtonProps {
+interface ActionButtonProps {
   label: string;
   accessibilityLabel: string;
   onPress: () => void;
@@ -66,18 +76,22 @@ interface CompactActionButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-function CompactActionButton({
+function ActionButton({
   label,
   accessibilityLabel,
   onPress,
   icon,
   variant = 'secondary',
   style,
-}: CompactActionButtonProps) {
+}: ActionButtonProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
   const isPrimary = variant === 'primary';
   const textColor = isPrimary ? colors.onPrimary : colors.textPrimary;
+  const fontSize = scaleFont(
+    isPrimary ? BASE_FONT_SIZES.rowTitle : BASE_FONT_SIZES.label + 1,
+    isPrimary ? 'rowTitle' : 'label',
+  );
 
   return (
     <Pressable
@@ -88,11 +102,11 @@ function CompactActionButton({
         onPress();
       }}
       style={({ pressed }) => [
-        styles.actionButton,
+        isPrimary ? styles.primaryActionButton : styles.secondaryActionButton,
         {
           backgroundColor: isPrimary ? colors.primary : colors.surface,
           borderColor: isPrimary ? colors.primary : colors.border,
-          borderWidth: Math.max(borderWidth, 1.5),
+          borderWidth: Math.max(borderWidth, 1),
           opacity: pressed ? 0.8 : 1,
         },
         style,
@@ -102,12 +116,14 @@ function CompactActionButton({
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.82}
+        minimumFontScale={0.85}
         style={[
           styles.actionButtonText,
           {
             color: textColor,
-            fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+            fontSize,
+            lineHeight: getLineHeightForFontSize(fontSize, 1.25),
+            fontFamily: isPrimary ? FONT_FAMILY.bold : FONT_FAMILY.semiBold,
           },
         ]}
       >
@@ -118,13 +134,14 @@ function CompactActionButton({
 }
 
 /**
- * Ficha compacta de institución para el mapa y el directorio.
- * Incluye cierre opcional y las acciones Abrir en Maps / Copiar / Llamar en
- * una sola fila horizontal.
+ * Ficha de institución unificada para hoja inferior móvil (`mode="sheet"`)
+ * y panel lateral en tablet (`mode="card"`). Comparte la paleta semántica de
+ * pines y filas de lista mediante `getDirectoryTypeColors`.
  */
 export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
   item,
   isCopied,
+  mode = 'card',
   onOpenMaps,
   onCallPhone,
   onCopyAddress,
@@ -137,17 +154,35 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
 
   const inst = item.institution;
   const typeLabel = getDirectoryTypeLabel(inst.tipo);
+  const { accent: typeAccent, soft: typeSoft } = getDirectoryTypeColors(
+    inst.tipo,
+    colors,
+  );
+  const locationLabel = formatDirectoryLocation(
+    inst.municipio,
+    inst.departamento,
+  );
+  const isSheet = mode === 'sheet';
+
+  const labelFontSize = scaleFont(BASE_FONT_SIZES.label, 'label');
+  const titleFontSize = scaleFont(BASE_FONT_SIZES.topbar, 'topbar');
+  const bodyFontSize = scaleFont(BASE_FONT_SIZES.body, 'body');
+  const metaFontSize = scaleFont(BASE_FONT_SIZES.label + 1, 'label');
 
   return (
     <View
       accessibilityLiveRegion="polite"
       style={[
-        styles.card,
-        {
-          backgroundColor: colors.surface,
-          borderColor: item.isNearest ? colors.success : colors.border,
-          borderWidth: item.isNearest ? Math.max(borderWidth, 2) : borderWidth,
-        },
+        isSheet ? styles.sheetContainer : styles.card,
+        isSheet
+          ? null
+          : {
+              backgroundColor: colors.surface,
+              borderColor: item.isNearest ? colors.success : colors.border,
+              borderWidth: item.isNearest
+                ? Math.max(borderWidth, 2)
+                : borderWidth,
+            },
       ]}
     >
       <View style={styles.topRow}>
@@ -156,19 +191,26 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
             style={[
               styles.typeChip,
               {
-                backgroundColor: colors.secondarySoft,
-                borderColor: colors.secondaryBorder,
+                backgroundColor: typeSoft,
+                borderColor: typeAccent,
                 borderWidth,
               },
             ]}
           >
+            <DirectoryTypeIcon
+              tipo={inst.tipo}
+              color={typeAccent}
+              size={14}
+              weight="fill"
+            />
             <Text
               numberOfLines={1}
               style={[
                 styles.typeChipText,
                 {
-                  color: colors.secondary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                  color: typeAccent,
+                  fontSize: labelFontSize,
+                  lineHeight: getLineHeightForFontSize(labelFontSize, 1.25),
                 },
               ]}
             >
@@ -193,7 +235,8 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
                   styles.nearestChipText,
                   {
                     color: colors.success,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    fontSize: labelFontSize,
+                    lineHeight: getLineHeightForFontSize(labelFontSize, 1.25),
                   },
                 ]}
               >
@@ -209,7 +252,8 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
                 styles.distanceText,
                 {
                   color: colors.primary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                  fontSize: labelFontSize,
+                  lineHeight: getLineHeightForFontSize(labelFontSize, 1.25),
                 },
               ]}
             >
@@ -222,7 +266,6 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Cerrar ficha"
-            hitSlop={6}
             onPress={() => {
               triggerSelectionHaptic();
               onClose();
@@ -237,54 +280,77 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
               },
             ]}
           >
-            <X size={16} color={colors.textSecondary} weight="bold" />
+            <X size={18} color={colors.textSecondary} weight="bold" />
           </Pressable>
         ) : null}
       </View>
 
       <Text
         accessibilityRole="header"
-        numberOfLines={2}
         style={[
           styles.title,
           {
             color: colors.textPrimary,
-            fontSize: scaleFont(BASE_FONT_SIZES.rowTitle + 1, 'rowTitle'),
+            fontSize: titleFontSize,
+            lineHeight: getLineHeightForFontSize(titleFontSize, 1.28),
           },
         ]}
       >
         {inst.nombre}
       </Text>
 
-      <View style={styles.locationRow}>
-        <MapPin size={15} color={colors.primary} weight="duotone" />
+      <View style={styles.metaStack}>
+        {locationLabel ? (
+          <View style={styles.metaRow}>
+            <MapPin size={16} color={typeAccent} weight="duotone" />
+            <Text
+              style={[
+                styles.locationSubtext,
+                {
+                  color: colors.textSecondary,
+                  fontSize: metaFontSize,
+                  lineHeight: getLineHeightForFontSize(metaFontSize, 1.35),
+                },
+              ]}
+            >
+              {locationLabel}
+            </Text>
+          </View>
+        ) : null}
+
         <Text
-          numberOfLines={1}
+          selectable
           style={[
-            styles.locationSubtext,
+            styles.addressText,
             {
-              color: colors.textSecondary,
-              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              color: colors.textPrimary,
+              fontSize: bodyFontSize,
+              lineHeight: getLineHeightForFontSize(bodyFontSize, 1.45),
             },
           ]}
         >
-          {`${inst.municipio}, ${inst.departamento}`}
+          {inst.direccion}
         </Text>
-      </View>
 
-      <Text
-        selectable
-        numberOfLines={2}
-        style={[
-          styles.addressText,
-          {
-            color: colors.textPrimary,
-            fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-          },
-        ]}
-      >
-        {inst.direccion}
-      </Text>
+        {inst.telefono ? (
+          <View style={styles.metaRow}>
+            <Phone size={15} color={colors.textSecondary} weight="regular" />
+            <Text
+              selectable
+              style={[
+                styles.phoneText,
+                {
+                  color: colors.textSecondary,
+                  fontSize: metaFontSize,
+                  lineHeight: getLineHeightForFontSize(metaFontSize, 1.35),
+                },
+              ]}
+            >
+              {inst.telefono}
+            </Text>
+          </View>
+        ) : null}
+      </View>
 
       {!inst.hasValidCoordinates ? (
         <Text
@@ -292,11 +358,12 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
             styles.noteText,
             {
               color: colors.textSecondary,
-              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              fontSize: labelFontSize,
+              lineHeight: getLineHeightForFontSize(labelFontSize, 1.35),
             },
           ]}
         >
-          Ubicación en mapa por confirmar
+          Ubicación en mapa por confirmar.
         </Text>
       ) : !isWithinNicaraguaBounds(inst.latitud, inst.longitud) ? (
         <Text
@@ -304,7 +371,8 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
             styles.noteText,
             {
               color: colors.textSecondary,
-              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              fontSize: labelFontSize,
+              lineHeight: getLineHeightForFontSize(labelFontSize, 1.35),
             },
           ]}
         >
@@ -349,7 +417,8 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
                     styles.socialBtnText,
                     {
                       color: colors.primary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      fontSize: metaFontSize,
+                      lineHeight: getLineHeightForFontSize(metaFontSize, 1.25),
                     },
                   ]}
                 >
@@ -361,55 +430,64 @@ export const DirectoryInstitutionCard = memo(function DirectoryInstitutionCard({
         </View>
       ) : null}
 
-      <View style={styles.actionsRow}>
-        <CompactActionButton
-          label="Abrir en Maps"
-          accessibilityLabel="Abrir en Maps"
+      <View style={styles.actionsBlock}>
+        <ActionButton
+          label="Abrir en Google Maps"
+          accessibilityLabel="Abrir en Google Maps"
           onPress={onOpenMaps}
           variant="primary"
-          style={styles.primaryAction}
           icon={
-            <ArrowSquareOut size={14} color={colors.onPrimary} weight="bold" />
+            <ArrowSquareOut size={18} color={colors.onPrimary} weight="bold" />
           }
         />
 
-        <CompactActionButton
-          label={isCopied ? 'Copiado' : 'Copiar'}
-          accessibilityLabel="Copiar"
-          onPress={onCopyAddress}
-          icon={
-            isCopied ? (
-              <Check size={14} color={colors.success} weight="bold" />
-            ) : (
-              <Copy size={14} color={colors.textPrimary} weight="bold" />
-            )
-          }
-          style={styles.secondaryAction}
-        />
+        <View style={styles.secondaryActionsRow}>
+          {inst.telefono ? (
+            <ActionButton
+              label="Llamar"
+              accessibilityLabel="Llamar"
+              onPress={() => onCallPhone?.()}
+              icon={
+                <Phone size={16} color={colors.textPrimary} weight="bold" />
+              }
+              style={styles.secondaryActionFlex}
+            />
+          ) : null}
 
-        {inst.telefono ? (
-          <CompactActionButton
-            label="Llamar"
-            accessibilityLabel="Llamar"
-            onPress={() => onCallPhone?.()}
-            icon={<Phone size={14} color={colors.textPrimary} weight="bold" />}
-            style={styles.secondaryAction}
+          <ActionButton
+            label={isCopied ? 'Dirección copiada' : 'Copiar dirección'}
+            accessibilityLabel={
+              isCopied ? 'Dirección copiada' : 'Copiar dirección'
+            }
+            onPress={onCopyAddress}
+            icon={
+              isCopied ? (
+                <Check size={16} color={colors.success} weight="bold" />
+              ) : (
+                <Copy size={16} color={colors.textPrimary} weight="bold" />
+              )
+            }
+            style={styles.secondaryActionFlex}
           />
-        ) : null}
+        </View>
       </View>
     </View>
   );
 });
 
 const styles = StyleSheet.create({
+  sheetContainer: {
+    gap: SPACING.md,
+  },
   card: {
     borderRadius: RADII.cardLarge,
-    padding: SPACING.md,
-    gap: SPACING.xs + 2,
+    padding: SPACING.lg,
+    gap: SPACING.sm + 2,
   },
   topRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: SPACING.sm,
   },
   badgesRow: {
@@ -421,24 +499,28 @@ const styles = StyleSheet.create({
     gap: SPACING.xs + 2,
   },
   closeButton: {
-    width: 34,
-    height: 34,
+    width: TOUCH_TARGET.minSize,
+    height: TOUCH_TARGET.minSize,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   typeChip: {
     borderRadius: RADII.pill,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 2,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: SPACING.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
   },
   typeChipText: {
     fontFamily: FONT_FAMILY.bold,
   },
   nearestChip: {
     borderRadius: RADII.pill,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 2,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: SPACING.xs,
   },
   nearestChipText: {
     fontFamily: FONT_FAMILY.bold,
@@ -449,20 +531,26 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: FONT_FAMILY.bold,
-    lineHeight: LINE_HEIGHTS.body,
   },
-  locationRow: {
+  metaStack: {
+    gap: SPACING.xs + 2,
+  },
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs,
+    gap: SPACING.xs + 2,
   },
   locationSubtext: {
     flex: 1,
+    minWidth: 0,
     fontFamily: FONT_FAMILY.semiBold,
   },
   addressText: {
     fontFamily: FONT_FAMILY.regular,
-    lineHeight: LINE_HEIGHTS.compact,
+  },
+  phoneText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontVariant: ['tabular-nums'],
   },
   noteText: {
     fontFamily: FONT_FAMILY.medium,
@@ -470,44 +558,53 @@ const styles = StyleSheet.create({
   socialButtonsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.xs + 2,
+    gap: SPACING.sm,
   },
   socialBtn: {
-    minHeight: 34,
-    paddingHorizontal: SPACING.sm,
+    minHeight: TOUCH_TARGET.minSize,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.button,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs,
+    gap: SPACING.xs + 2,
   },
   socialBtnText: {
     fontFamily: FONT_FAMILY.semiBold,
   },
-  actionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs + 2,
-    marginTop: 2,
+  actionsBlock: {
+    gap: SPACING.sm,
+    marginTop: SPACING.xs,
   },
-  actionButton: {
-    minHeight: 44,
+  primaryActionButton: {
+    width: '100%',
+    minHeight: TOUCH_TARGET.primaryButtonHeight,
     borderRadius: RADII.button,
-    paddingHorizontal: 6,
+    paddingHorizontal: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: SPACING.sm,
+  },
+  secondaryActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: SPACING.sm,
+  },
+  secondaryActionFlex: {
+    flex: 1,
+    minWidth: 0,
+  },
+  secondaryActionButton: {
+    minHeight: TOUCH_TARGET.minSize,
+    borderRadius: RADII.button,
+    paddingHorizontal: SPACING.sm + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs + 2,
   },
   actionButtonText: {
-    fontFamily: FONT_FAMILY.bold,
     flexShrink: 1,
-  },
-  primaryAction: {
-    flexGrow: 1.35,
-    flexBasis: 0,
-  },
-  secondaryAction: {
-    flexGrow: 1,
-    flexBasis: 0,
+    textAlign: 'center',
   },
 });

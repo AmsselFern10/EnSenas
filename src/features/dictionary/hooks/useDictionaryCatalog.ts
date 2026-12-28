@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { isCameraEnabledCategoryName } from '@/ai/contract';
+import {
+  isActiveCameraModelCategoryName,
+  isCameraEnabledCategoryName,
+} from '@/ai/contract';
 import { useDictionaryStore } from '@/store/useDictionaryStore';
 import { useSessionStore } from '@/store/useSessionStore';
 import {
@@ -110,12 +113,33 @@ export function useDictionaryCatalog({
     return ids;
   }, [categorias, senas]);
 
+  // Categorías con modelo IA activo real (para habilitar u ocultar el acceso
+  // directo a cámara en tarjetas y fichas sin abrir una práctica no soportada).
+  const cameraModelCategoryIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const cat of categorias) {
+      if (
+        cat.activo === true &&
+        isActiveCameraModelCategoryName(cat.nombre) &&
+        categorySupportsCamera(cat.id, senas)
+      ) {
+        ids.add(cat.id);
+      }
+    }
+    return ids;
+  }, [categorias, senas]);
+
   const isSearching = debouncedQuery.trim().length > 0;
   const shouldComputeCategories =
     !categoryId &&
     !isSearching &&
     selectedGroup !== 'FAVORITAS' &&
     selectedGroup !== 'CON_CAMARA';
+
+  const activeSignsCount = useMemo(
+    () => senas.reduce((count, s) => (s.activo ? count + 1 : count), 0),
+    [senas],
+  );
 
   const filteredCategories = useMemo(
     () =>
@@ -141,28 +165,30 @@ export function useDictionaryCatalog({
     ],
   );
 
-  const filteredSigns = useMemo(
-    () =>
-      filterSigns({
-        senas,
-        categorias,
-        favorites,
-        categoryId,
-        group: categoryId ? 'TODAS' : selectedGroup,
-        query: debouncedQuery,
-        searchIndex,
-        isCameraCategory: isCameraEnabledCategoryName,
-      }),
-    [
+  const filteredSigns = useMemo(() => {
+    // En la cuadrícula de categorías no se necesita el listado de señas:
+    // se evita el cómputo completo y se usa `activeSignsCount` para el subtítulo.
+    if (shouldComputeCategories) return [];
+    return filterSigns({
       senas,
       categorias,
       favorites,
       categoryId,
-      selectedGroup,
-      debouncedQuery,
+      group: categoryId ? 'TODAS' : selectedGroup,
+      query: debouncedQuery,
       searchIndex,
-    ],
-  );
+      isCameraCategory: isCameraEnabledCategoryName,
+    });
+  }, [
+    shouldComputeCategories,
+    senas,
+    categorias,
+    favorites,
+    categoryId,
+    selectedGroup,
+    debouncedQuery,
+    searchIndex,
+  ]);
 
   const toggleFavorite = useCallback(
     async (senaId: string) => {
@@ -188,6 +214,8 @@ export function useDictionaryCatalog({
     categoryMap,
     activeCategory,
     cameraCategoryIds,
+    cameraModelCategoryIds,
+    activeSignsCount,
     filteredCategories,
     filteredSigns,
     selectedGroup,

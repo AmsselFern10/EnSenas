@@ -31,6 +31,7 @@ opencode.json
 supabase/.temp/
 
 # Logs y sistema
+logs_diagnostico/
 npm-debug.*
 yarn-debug.*
 yarn-error.*

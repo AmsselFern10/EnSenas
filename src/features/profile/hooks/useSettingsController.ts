@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, type LayoutChangeEvent } from 'react-native';
 import Constants from 'expo-constants';
+import {
+  type AiModelOverviewItem,
+  aiModelsRepository,
+} from '@/data/repositories/aiModelsRepository';
 import { checkIsWifiConnection } from '@/data/local/networkAdapter';
 import { resourceDownloads } from '@/data/local/resourceDownloads';
 import {
@@ -98,6 +102,13 @@ export function useSettingsController() {
   const [syncNotice, setSyncNotice] = useState<NoticeState | null>(null);
   const [privacyNotice, setPrivacyNotice] = useState<NoticeState | null>(null);
   const [downloadedResourcesBytes, setDownloadedResourcesBytes] = useState(0);
+  const [aiModelsOverview, setAiModelsOverview] = useState<{
+    items: AiModelOverviewItem[];
+    otaBytes: number;
+    bundledBytes: number;
+  }>({ items: [], otaBytes: 0, bundledBytes: 0 });
+  const [updatingModels, setUpdatingModels] = useState(false);
+  const [modelsNotice, setModelsNotice] = useState<NoticeState | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -118,6 +129,12 @@ export function useSettingsController() {
       .getDownloadedResourcesTotalBytes()
       .then((bytes) => {
         if (mountedRef.current) setDownloadedResourcesBytes(bytes);
+      })
+      .catch(() => {});
+    void aiModelsRepository
+      .getModelsOverview()
+      .then((overview) => {
+        if (mountedRef.current) setAiModelsOverview(overview);
       })
       .catch(() => {});
   }, [
@@ -495,6 +512,60 @@ export function useSettingsController() {
     }
   }, []);
 
+  const handleCheckModelUpdates = useCallback(async () => {
+    if (updatingModels) return;
+    setUpdatingModels(true);
+    setModelsNotice(null);
+    try {
+      const wifiOnly = preferences.wifi_only_downloads ?? true;
+      const result = await aiModelsRepository.syncActiveModels({ wifiOnly });
+      const overview = await aiModelsRepository.getModelsOverview();
+      if (!mountedRef.current) return;
+      setAiModelsOverview(overview);
+      switch (result.status) {
+        case 'updated':
+          setModelsNotice({
+            tone: 'success',
+            message: SETTINGS_COPY.aiModels.updatedSuccess,
+          });
+          break;
+        case 'up_to_date':
+          setModelsNotice({
+            tone: 'info',
+            message: SETTINGS_COPY.aiModels.upToDate,
+          });
+          break;
+        case 'skipped_cellular':
+          setModelsNotice({
+            tone: 'warning',
+            message: SETTINGS_COPY.aiModels.skippedCellular,
+          });
+          break;
+        case 'offline':
+          setModelsNotice({
+            tone: 'warning',
+            message: SETTINGS_COPY.aiModels.offline,
+          });
+          break;
+        case 'error':
+          setModelsNotice({
+            tone: 'warning',
+            message: SETTINGS_COPY.aiModels.error,
+          });
+          break;
+      }
+    } catch {
+      if (mountedRef.current) {
+        setModelsNotice({
+          tone: 'warning',
+          message: SETTINGS_COPY.aiModels.error,
+        });
+      }
+    } finally {
+      if (mountedRef.current) setUpdatingModels(false);
+    }
+  }, [preferences.wifi_only_downloads, updatingModels]);
+
   const handleVideosBlockLayout = useCallback((event: LayoutChangeEvent) => {
     setVideosBlockY(Math.ceil(event.nativeEvent.layout.y));
   }, []);
@@ -529,8 +600,13 @@ export function useSettingsController() {
     storageUsage,
     downloadedResourcesLabel: formatMegabytes(downloadedResourcesBytes),
     downloadedResourcesBytes,
+    aiModelsOverview,
+    aiModelsOtaLabel: formatMegabytes(aiModelsOverview.otaBytes),
+    updatingModels,
+    modelsNotice,
     appVersion,
     syncStatusText,
+    handleCheckModelUpdates,
     handleToggleReminder,
     handleOpenReminderSettings,
     handleDownloadAll,

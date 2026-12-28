@@ -26,6 +26,7 @@ export interface ForumFeedController {
   loading: boolean;
   refreshing: boolean;
   isFetchingMore: boolean;
+  loadMoreError: string | null;
   hasMore: boolean;
   fromCache: boolean;
   isOnline: boolean;
@@ -50,6 +51,7 @@ export interface ForumFeedController {
   clearBannerNotice: () => void;
   refresh: (isPullRefresh?: boolean) => Promise<void>;
   loadMore: () => Promise<void>;
+  retryLoadMore: () => Promise<void>;
   resolveFullThreadForEdit: (hiloId: string) => Promise<ForumThreadView | null>;
   createThread: (input: {
     titulo: string;
@@ -102,4 +104,44 @@ export function mergeUniqueThreads(
   const existingIds = new Set(base.map((item) => item.id));
   const fresh = incoming.filter((item) => !existingIds.has(item.id));
   return fresh.length > 0 ? [...base, ...fresh] : base.slice();
+}
+
+let forumFeedDirtyAt = 0;
+
+/**
+ * Marca el feed del foro como desactualizado tras una mutación en el detalle,
+ * para omitir el TTL de foco al volver a la lista.
+ */
+export function markForumFeedDirty(): void {
+  forumFeedDirtyAt = Date.now();
+}
+
+export function getForumFeedDirtyAt(): number {
+  return forumFeedDirtyAt;
+}
+
+export type ForumThreadPatchEvent =
+  | { kind: 'upsert'; thread: ForumThreadView }
+  | { kind: 'delete'; hiloId: string }
+  | { kind: 'vote'; hiloId: string; nextVote: TipoVoto | null; nextCount: number }
+  | { kind: 'comment_delta'; hiloId: string; delta: number }
+  | { kind: 'comment_count'; hiloId: string; count: number }
+  | { kind: 'report'; hiloId: string; becameHidden: boolean };
+
+type ForumPatchListener = (event: ForumThreadPatchEvent) => void;
+const forumPatchListeners = new Set<ForumPatchListener>();
+
+export function publishForumThreadPatch(event: ForumThreadPatchEvent): void {
+  for (const listener of forumPatchListeners) {
+    listener(event);
+  }
+}
+
+export function subscribeForumThreadPatches(
+  listener: ForumPatchListener,
+): () => void {
+  forumPatchListeners.add(listener);
+  return () => {
+    forumPatchListeners.delete(listener);
+  };
 }

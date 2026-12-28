@@ -9,21 +9,75 @@ import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typograp
 import type { ForumCommentNode } from '../utils/forumRules';
 import { ForumCommentCard } from './ForumCommentCard';
 
+export interface ForumCommentBranchProps {
+  node: ForumCommentNode<ForumCommentView>;
+  threadIsActive: boolean;
+  commentVotes: Record<string, TipoVoto>;
+  onReply: (comment: ForumCommentView) => void;
+  onVote: (commentId: string, vote: TipoVoto) => void;
+  onOpenMenu: (comment: ForumCommentView, isReply: boolean) => void;
+}
+
+/**
+ * Rama de comentario nivel 1 + respuestas nivel 2 con línea guía vertical
+ * continua para diferenciar con claridad la jerarquía sin bordes pesados.
+ */
+export const ForumCommentBranch = memo(function ForumCommentBranch({
+  node,
+  threadIsActive,
+  commentVotes,
+  onReply,
+  onVote,
+  onOpenMenu,
+}: ForumCommentBranchProps) {
+  const { colors } = useAppTheme();
+
+  return (
+    <View style={styles.commentBranch}>
+      <ForumCommentCard
+        comment={node.comment}
+        isReply={false}
+        canAcceptReply={threadIsActive && node.comment.estado === 'ACTIVO'}
+        activeVote={commentVotes[node.comment.id] ?? null}
+        onReply={onReply}
+        onVote={onVote}
+        onOpenMenu={onOpenMenu}
+      />
+
+      {node.replies.length > 0 ? (
+        <View
+          style={[
+            styles.repliesRail,
+            { borderLeftColor: colors.secondaryBorder },
+          ]}
+        >
+          {node.replies.map((reply) => (
+            <ForumCommentCard
+              key={reply.id}
+              comment={reply}
+              isReply
+              canAcceptReply={false}
+              activeVote={commentVotes[reply.id] ?? null}
+              onVote={onVote}
+              onOpenMenu={onOpenMenu}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
 export interface ForumThreadCommentsSectionProps {
   visibleCommentCount: number;
   commentTree: readonly ForumCommentNode<ForumCommentView>[];
   threadIsActive: boolean;
-  currentUserId: string | null;
-  isAuthenticated: boolean;
   commentVotes: Record<string, TipoVoto>;
-  reportedComments: Record<string, boolean>;
   hasMoreComments: boolean;
   loadingMoreComments: boolean;
   onReply: (comment: ForumCommentView) => void;
   onVote: (commentId: string, vote: TipoVoto) => void;
-  onRequestEdit: (comment: ForumCommentView) => void;
-  onRequestDelete: (comment: ForumCommentView) => void;
-  onRequestReport: (comment: ForumCommentView, isReply: boolean) => void;
+  onOpenMenu: (comment: ForumCommentView, isReply: boolean) => void;
   onLoadMore: () => void;
 }
 
@@ -31,17 +85,12 @@ export const ForumThreadCommentsSection = memo(function ForumThreadCommentsSecti
   visibleCommentCount,
   commentTree,
   threadIsActive,
-  currentUserId,
-  isAuthenticated,
   commentVotes,
-  reportedComments,
   hasMoreComments,
   loadingMoreComments,
   onReply,
   onVote,
-  onRequestEdit,
-  onRequestDelete,
-  onRequestReport,
+  onOpenMenu,
   onLoadMore,
 }: ForumThreadCommentsSectionProps) {
   const { colors, borderWidth, scaleFont } = useAppTheme();
@@ -88,41 +137,15 @@ export const ForumThreadCommentsSection = memo(function ForumThreadCommentsSecti
       ) : (
         <View style={styles.commentsList}>
           {commentTree.map((node) => (
-            <View key={node.comment.id} style={styles.commentBranch}>
-              <ForumCommentCard
-                comment={node.comment}
-                isReply={false}
-                currentUserId={currentUserId}
-                isAuthenticated={isAuthenticated}
-                canAcceptReply={
-                  threadIsActive && node.comment.estado === 'ACTIVO'
-                }
-                activeVote={commentVotes[node.comment.id] ?? null}
-                alreadyReported={Boolean(reportedComments[node.comment.id])}
-                onReply={onReply}
-                onVote={onVote}
-                onRequestEdit={onRequestEdit}
-                onRequestDelete={onRequestDelete}
-                onRequestReport={(c) => onRequestReport(c, false)}
-              />
-
-              {node.replies.map((reply) => (
-                <ForumCommentCard
-                  key={reply.id}
-                  comment={reply}
-                  isReply
-                  currentUserId={currentUserId}
-                  isAuthenticated={isAuthenticated}
-                  canAcceptReply={false}
-                  activeVote={commentVotes[reply.id] ?? null}
-                  alreadyReported={Boolean(reportedComments[reply.id])}
-                  onVote={onVote}
-                  onRequestEdit={onRequestEdit}
-                  onRequestDelete={onRequestDelete}
-                  onRequestReport={(c) => onRequestReport(c, true)}
-                />
-              ))}
-            </View>
+            <ForumCommentBranch
+              key={node.comment.id}
+              node={node}
+              threadIsActive={threadIsActive}
+              commentVotes={commentVotes}
+              onReply={onReply}
+              onVote={onVote}
+              onOpenMenu={onOpenMenu}
+            />
           ))}
 
           {hasMoreComments ? (
@@ -165,6 +188,12 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   commentBranch: {
+    gap: SPACING.sm,
+  },
+  repliesRail: {
+    marginLeft: SPACING.md,
+    paddingLeft: SPACING.sm,
+    borderLeftWidth: 2,
     gap: SPACING.sm,
   },
   loadMoreCommentsRow: {

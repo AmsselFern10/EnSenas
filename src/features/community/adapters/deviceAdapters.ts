@@ -215,7 +215,7 @@ export function createDefaultLocationProvider(): LocationProvider | null {
   }
 
   return {
-    requestPermission: async () => ({ state: 'undetermined' }),
+    requestPermission: async () => ({ state: 'granted' }),
     getCurrentCoordinates: (timeoutMs: number) =>
       new Promise<DeviceCoordinates | null>((resolve, reject) => {
         geolocation.getCurrentPosition?.(

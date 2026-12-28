@@ -7,12 +7,21 @@ import type {
 } from '@/data/supabase/types';
 import {
   applyVoteTransition,
+  FORUM_BODY_MAX_LENGTH,
+  FORUM_BODY_MIN_LENGTH,
+  FORUM_COMMENT_LIMIT,
+  FORUM_COMMENT_MAX_LENGTH,
+  FORUM_COMMENT_MIN_LENGTH,
+  FORUM_DEFAULT_AUTHOR_ALIAS,
   FORUM_EDIT_WINDOW_MS,
   FORUM_MAX_COMMENT_DEPTH,
   FORUM_REPORT_DETAIL_MAX_LENGTH,
   FORUM_REPORT_DETAIL_MIN_LENGTH,
   FORUM_REPORT_THRESHOLD,
   FORUM_SEARCH_QUERY_MAX_LENGTH,
+  FORUM_TITLE_MAX_LENGTH,
+  FORUM_TITLE_MIN_LENGTH,
+  FORUM_UNSAFE_LINK_ERROR_MESSAGE,
   type ForumDateRangeFilter,
   type ForumSortOrder,
   hasUnsafeForumLink,
@@ -27,12 +36,21 @@ import { normalizeSearchText } from '@/utils/text';
 
 export {
   applyVoteTransition,
+  FORUM_BODY_MAX_LENGTH,
+  FORUM_BODY_MIN_LENGTH,
+  FORUM_COMMENT_LIMIT,
+  FORUM_COMMENT_MAX_LENGTH,
+  FORUM_COMMENT_MIN_LENGTH,
+  FORUM_DEFAULT_AUTHOR_ALIAS,
   FORUM_EDIT_WINDOW_MS,
   FORUM_MAX_COMMENT_DEPTH,
   FORUM_REPORT_DETAIL_MAX_LENGTH,
   FORUM_REPORT_DETAIL_MIN_LENGTH,
   FORUM_REPORT_THRESHOLD,
   FORUM_SEARCH_QUERY_MAX_LENGTH,
+  FORUM_TITLE_MAX_LENGTH,
+  FORUM_TITLE_MIN_LENGTH,
+  FORUM_UNSAFE_LINK_ERROR_MESSAGE,
   type ForumDateRangeFilter,
   type ForumSortOrder,
   hasUnsafeForumLink,
@@ -44,25 +62,18 @@ export {
   type VoteTransitionResult,
 };
 
-export const FORUM_TITLE_MIN_LENGTH = 5;
-export const FORUM_TITLE_MAX_LENGTH = 150;
-export const FORUM_BODY_MIN_LENGTH = 1;
-export const FORUM_BODY_MAX_LENGTH = 5000;
-export const FORUM_COMMENT_MIN_LENGTH = 1;
-export const FORUM_COMMENT_MAX_LENGTH = 2000;
-
 export type ForumTagFilter =
   | 'ALL'
   | 'LIKED'
   | 'MY_POSTS'
   | EtiquetaForo;
 
-export const FORUM_SEARCH_DEBOUNCE_MS = 250;
+export const FORUM_SEARCH_DEBOUNCE_MS = 350;
 
 export const FORUM_SORT_OPTIONS: readonly { value: ForumSortOrder; label: string }[] = [
   { value: 'RECIENTES', label: 'Recientes' },
   { value: 'ANTIGUOS', label: 'Antiguos' },
-  { value: 'MAS_VOTADOS', label: 'Más Me gusta' },
+  { value: 'MAS_VOTADOS', label: 'Más votados' },
 ];
 
 export const FORUM_DATE_RANGE_OPTIONS: readonly { value: ForumDateRangeFilter; label: string }[] = [
@@ -103,11 +114,12 @@ export const FORUM_TAG_DEFINITIONS: readonly ForumTagDefinition[] = [
 
 /**
  * Chips de tema visibles en la fila horizontal del Foro:
- * Todos | Dudas de señas | Consejos | Experiencias.
+ * Todos | Comunidad | Dudas de señas | Consejos | Experiencias.
  * Los filtros adicionales viven en la hoja inferior de filtros.
  */
 export const FORUM_FILTER_CHIPS: readonly { value: ForumTagFilter; label: string }[] = [
   { value: 'ALL', label: 'Todos' },
+  { value: 'COMUNIDAD', label: 'Comunidad' },
   { value: 'DUDAS_SENAS', label: 'Dudas de señas' },
   { value: 'CONSEJOS', label: 'Consejos' },
   { value: 'EXPERIENCIAS', label: 'Experiencias' },
@@ -535,8 +547,9 @@ export function canEditForumContent(
     };
   }
 
-  const elapsedMs = nowMs - createdMs;
-  if (elapsedMs < 0 || elapsedMs > windowMs) {
+  const CLOCK_SKEW_TOLERANCE_MS = 5 * 60 * 1000;
+  const rawElapsedMs = nowMs - createdMs;
+  if (rawElapsedMs < -CLOCK_SKEW_TOLERANCE_MS || rawElapsedMs > windowMs) {
     return {
       allowed: false,
       reason: 'WINDOW_EXPIRED',
@@ -545,6 +558,7 @@ export function canEditForumContent(
     };
   }
 
+  const elapsedMs = Math.max(0, rawElapsedMs);
   const remainingMs = Math.max(0, windowMs - elapsedMs);
   return {
     allowed: true,
@@ -718,6 +732,9 @@ export function checkPedagogicalLexicon(text: string): string | null {
   }
   if (/\blengua\s+de\s+senas\b/.test(normalized)) {
     return 'Sugerencia de identidad: en Nicaragua se denomina oficialmente Lenguaje de Señas Nicaragüense (LSN).';
+  }
+  if (/\b(?:persona|personas|comunidad)\s+sord[oa]s?\b/.test(text)) {
+    return 'Sugerencia de identidad: escribe «Sorda» o «Sordo» con «S» mayúscula para reconocer la identidad cultural de la comunidad Sorda.';
   }
   return null;
 }

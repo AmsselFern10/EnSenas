@@ -17,6 +17,8 @@ import {
   canEditForumContent,
   canReplyToComment,
   canReportForumContent,
+  FORUM_COMMENT_LIMIT,
+  FORUM_DEFAULT_AUTHOR_ALIAS,
   type ForumCommentNode,
   isContentVisibleToViewer,
   validateCommentDraft,
@@ -24,6 +26,7 @@ import {
   validateThreadDraft,
 } from '../utils/forumRules';
 import type { ForumActionResult, ForumBannerNotice } from './useForumFeed';
+import { publishForumThreadPatch } from './forumFeedTypes';
 
 export interface ForumThreadDetailController {
   thread: ForumThreadView | null;
@@ -83,7 +86,7 @@ export function useForumThreadDetail(
 
   const isAuthenticated = session?.mode === 'auth' && Boolean(session.userId);
   const currentUserId = isAuthenticated ? session.userId : null;
-  const currentAlias = session?.alias?.trim() || 'Aprendiz EnSeñas';
+  const currentAlias = session?.alias?.trim() || FORUM_DEFAULT_AUTHOR_ALIAS;
 
   const [thread, setThread] = useState<ForumThreadView | null>(null);
   const [comments, setComments] = useState<ForumCommentView[]>([]);
@@ -101,6 +104,7 @@ export function useForumThreadDetail(
   const mountedRef = useRef(true);
   const hasLoadedThreadRef = useRef(false);
   const requestSeqRef = useRef(0);
+  const loadMoreSeqRef = useRef(0);
   const commentsCursorRef = useRef<ForumCommentCursor | null>(null);
   const loadingMoreCommentsRef = useRef(false);
   const writeLockRef = useRef(false);
@@ -122,6 +126,8 @@ export function useForumThreadDetail(
 
   const loadDetail = useCallback(async () => {
     const requestId = ++requestSeqRef.current;
+    loadMoreSeqRef.current += 1;
+    loadingMoreCommentsRef.current = false;
     if (!cleanThreadId) {
       setThread(null);
       setComments([]);
@@ -160,7 +166,7 @@ export function useForumThreadDetail(
       commentsCursorRef.current = lastComment
         ? { createdAt: lastComment.created_at, id: lastComment.id }
         : null;
-      setHasMoreComments(!detail.fromCache && detail.comments.length >= 100);
+      setHasMoreComments(!detail.fromCache && detail.comments.length >= FORUM_COMMENT_LIMIT);
       setThreadVote(detail.userVotes[`thread:${cleanThreadId}`] ?? null);
       setCommentVotes(nextCommentVotes);
       setThreadReported(Boolean(detail.reportedTargets[`thread:${cleanThreadId}`]));
@@ -220,6 +226,7 @@ export function useForumThreadDetail(
     if (!cleanThreadId || !isOnline || loadingMoreCommentsRef.current || !commentsCursorRef.current) {
       return;
     }
+    const loadMoreId = ++loadMoreSeqRef.current;
     loadingMoreCommentsRef.current = true;
     setLoadingMoreComments(true);
     try {
@@ -227,7 +234,7 @@ export function useForumThreadDetail(
         limit: FORUM_COMMENT_PAGE_SIZE,
         afterCursor: commentsCursorRef.current,
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || loadMoreId !== loadMoreSeqRef.current) return;
       if (page.comments.length > 0) {
         setComments((prev) => {
           const seen = new Set(prev.map((item) => item.id));
@@ -239,7 +246,7 @@ export function useForumThreadDetail(
             currentUserId,
             { commentIds: page.comments.map((c) => c.id) },
           );
-          if (mountedRef.current) {
+          if (mountedRef.current && loadMoreId === loadMoreSeqRef.current) {
             setCommentVotes((prev) => {
               const next = { ...prev };
               for (const [key, vote] of Object.entries(extraInteractions.userVotes)) {
@@ -261,19 +268,22 @@ export function useForumThreadDetail(
           }
         }
       }
+      if (!mountedRef.current || loadMoreId !== loadMoreSeqRef.current) return;
       commentsCursorRef.current = page.nextCursor;
       setHasMoreComments(page.hasMore);
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && loadMoreId === loadMoreSeqRef.current) {
         setBannerNotice({
           tone: 'info',
           message: 'No pudimos cargar más comentarios en este momento.',
         });
       }
     } finally {
-      loadingMoreCommentsRef.current = false;
-      if (mountedRef.current) {
-        setLoadingMoreComments(false);
+      if (loadMoreId === loadMoreSeqRef.current) {
+        loadingMoreCommentsRef.current = false;
+        if (mountedRef.current) {
+          setLoadingMoreComments(false);
+        }
       }
     }
   }, [cleanThreadId, currentUserId, isOnline]);
@@ -289,6 +299,11 @@ export function useForumThreadDetail(
       if (!isAuthenticated || !currentUserId) {
         const message = 'Inicia sesión con tu cuenta para escribir comentarios.';
         setBannerNotice({ tone: 'info', message });
+        return { ok: false, error: message };
+      }
+      if (!isOnline) {
+        const message = 'Necesitas conexión a internet para comentar. Tu borrador sigue aquí.';
+        setBannerNotice({ tone: 'warning', message });
         return { ok: false, error: message };
       }
 
@@ -320,6 +335,7 @@ export function useForumThreadDetail(
           parentCommentId,
           currentAlias,
         );
+        publishForumThreadPatch({ kind: 'comment_delta', hiloId: cleanThreadId, delta: 1 });
         if (!mountedRef.current) return { ok: true };
         setComments((prev) => [
           ...prev.filter((c) => c.id !== created.id),
@@ -348,7 +364,7 @@ export function useForumThreadDetail(
         writeLockRef.current = false;
       }
     },
-    [cleanThreadId, comments, currentAlias, currentUserId, isAuthenticated, thread],
+    [cleanThreadId, comments, currentAlias, currentUserId, isAuthenticated, isOnline, thread],
   );
 
   const editThread = useCallback(
@@ -360,6 +376,11 @@ export function useForumThreadDetail(
       if (writeLockRef.current || !thread) {
         return { ok: false, error: 'Espera un momento antes de guardar los cambios.' };
       }
+      if (!isOnline) {
+        const message = 'Necesitas conexión a internet para editar la publicación.';
+        setBannerNotice({ tone: 'warning', message });
+        return { ok: false, error: message };
+      }
       const eligibility = canEditForumContent({
         authorId: thread.usuario_id,
         currentUserId,
@@ -368,6 +389,9 @@ export function useForumThreadDetail(
         createdAt: thread.created_at,
       });
       if (!eligibility.allowed) {
+        if (mountedRef.current) {
+          setBannerNotice({ tone: 'info', message: eligibility.message });
+        }
         return { ok: false, error: eligibility.message };
       }
 
@@ -392,6 +416,7 @@ export function useForumThreadDetail(
             etiqueta: input.etiqueta,
           },
         );
+        publishForumThreadPatch({ kind: 'upsert', thread: updated });
         if (!mountedRef.current) return { ok: true };
         setThread(updated);
         setBannerNotice({ tone: 'success', message: 'Publicación actualizada.' });
@@ -406,13 +431,18 @@ export function useForumThreadDetail(
         writeLockRef.current = false;
       }
     },
-    [currentUserId, isAuthenticated, thread],
+    [currentUserId, isAuthenticated, isOnline, thread],
   );
 
   const editComment = useCallback(
     async (comentarioId: string, contenido: string): Promise<ForumActionResult> => {
       if (writeLockRef.current) {
         return { ok: false, error: 'Espera un momento antes de guardar los cambios.' };
+      }
+      if (!isOnline) {
+        const message = 'Necesitas conexión a internet para editar tu comentario.';
+        setBannerNotice({ tone: 'warning', message });
+        return { ok: false, error: message };
       }
       const target = comments.find((c) => c.id === comentarioId);
       if (!target) {
@@ -427,6 +457,9 @@ export function useForumThreadDetail(
         createdAt: target.created_at,
       });
       if (!eligibility.allowed) {
+        if (mountedRef.current) {
+          setBannerNotice({ tone: 'info', message: eligibility.message });
+        }
         return { ok: false, error: eligibility.message };
       }
 
@@ -462,12 +495,17 @@ export function useForumThreadDetail(
         writeLockRef.current = false;
       }
     },
-    [cleanThreadId, comments, currentUserId, isAuthenticated],
+    [cleanThreadId, comments, currentUserId, isAuthenticated, isOnline],
   );
 
   const deleteThread = useCallback(async (): Promise<ForumActionResult> => {
     if (writeLockRef.current || !thread) {
       return { ok: false, error: 'Espera un momento antes de eliminar.' };
+    }
+    if (!isOnline) {
+      const message = 'Necesitas conexión a internet para eliminar la publicación.';
+      setBannerNotice({ tone: 'warning', message });
+      return { ok: false, error: message };
     }
     const eligibility = canDeleteForumContent({
       authorId: thread.usuario_id,
@@ -482,6 +520,7 @@ export function useForumThreadDetail(
     writeLockRef.current = true;
     try {
       await communityRepository.deleteOwnThread(thread.id, currentUserId ?? undefined);
+      publishForumThreadPatch({ kind: 'delete', hiloId: thread.id });
       if (!mountedRef.current) return { ok: true };
       setThreadDeleted(true);
       setThread((prev) => (prev ? { ...prev, estado: 'ELIMINADO' } : prev));
@@ -512,6 +551,11 @@ export function useForumThreadDetail(
       if (!eligibility.allowed) {
         return { ok: false, error: eligibility.message };
       }
+      if (!isOnline) {
+        const message = 'Necesitas conexión a internet para eliminar este comentario.';
+        setBannerNotice({ tone: 'warning', message });
+        return { ok: false, error: message };
+      }
 
       writeLockRef.current = true;
       try {
@@ -528,6 +572,11 @@ export function useForumThreadDetail(
               : c,
           );
           const activeCount = next.filter((c) => c.estado === 'ACTIVO').length;
+          publishForumThreadPatch({
+            kind: 'comment_count',
+            hiloId: cleanThreadId,
+            count: activeCount,
+          });
           setThread((curr) => (curr ? { ...curr, respuestas_count: activeCount } : curr));
           return next;
         });
@@ -546,13 +595,20 @@ export function useForumThreadDetail(
         writeLockRef.current = false;
       }
     },
-    [cleanThreadId, comments, currentUserId, isAuthenticated],
+    [cleanThreadId, comments, currentUserId, isAuthenticated, isOnline],
   );
 
   const toggleThreadVote = useCallback(
     async (tipoVoto: TipoVoto) => {
       if (!thread || thread.estado !== 'ACTIVO') return;
       if (!isAuthenticated || !currentUserId) return;
+      if (!isOnline) {
+        setBannerNotice({
+          tone: 'info',
+          message: 'Necesitas conexión a internet para votar.',
+        });
+        return;
+      }
       const lockKey = `thread:${thread.id}`;
       if (voteLocksRef.current.has(lockKey)) return;
 
@@ -572,6 +628,12 @@ export function useForumThreadDetail(
           { hiloId: thread.id },
           tipoVoto,
         );
+        publishForumThreadPatch({
+          kind: 'vote',
+          hiloId: thread.id,
+          nextVote: confirmed.nextVote,
+          nextCount: confirmed.nextCount,
+        });
         if (!mountedRef.current) return;
         setThreadVote(confirmed.nextVote);
         setThread((prev) =>
@@ -592,12 +654,19 @@ export function useForumThreadDetail(
         voteLocksRef.current.delete(lockKey);
       }
     },
-    [currentUserId, isAuthenticated, thread, threadVote],
+    [currentUserId, isAuthenticated, isOnline, thread, threadVote],
   );
 
   const toggleCommentVote = useCallback(
     async (comentarioId: string, tipoVoto: TipoVoto) => {
       if (!isAuthenticated || !currentUserId) return;
+      if (!isOnline) {
+        setBannerNotice({
+          tone: 'info',
+          message: 'Necesitas conexión a internet para votar.',
+        });
+        return;
+      }
       const lockKey = `comment:${comentarioId}`;
       if (voteLocksRef.current.has(lockKey)) return;
 
@@ -683,6 +752,12 @@ export function useForumThreadDetail(
       if (writeLockRef.current || !thread) {
         return { ok: false, error: 'Espera un momento antes de enviar el reporte.' };
       }
+      if (!isOnline) {
+        return {
+          ok: false,
+          error: 'Necesitas conexión a internet para enviar un reporte.',
+        };
+      }
       const existingReporterIds =
         threadReported && currentUserId ? [currentUserId] : [];
       const eligibility = canReportForumContent({
@@ -713,6 +788,11 @@ export function useForumThreadDetail(
           motivo,
           detailValidation.sanitizedDetail,
         );
+        publishForumThreadPatch({
+          kind: 'report',
+          hiloId: thread.id,
+          becameHidden: result.becamePreventivelyHidden,
+        });
         if (!mountedRef.current) return { ok: true };
         setThreadReported(true);
         if (result.becamePreventivelyHidden) {
@@ -735,7 +815,7 @@ export function useForumThreadDetail(
         writeLockRef.current = false;
       }
     },
-    [currentUserId, isAuthenticated, thread, threadReported],
+    [currentUserId, isAuthenticated, isOnline, thread, threadReported],
   );
 
   const reportComment = useCallback(
@@ -746,6 +826,12 @@ export function useForumThreadDetail(
     ): Promise<ForumActionResult> => {
       if (writeLockRef.current) {
         return { ok: false, error: 'Espera un momento antes de enviar el reporte.' };
+      }
+      if (!isOnline) {
+        return {
+          ok: false,
+          error: 'Necesitas conexión a internet para enviar un reporte.',
+        };
       }
       const target = comments.find((c) => c.id === comentarioId);
       if (!target) {
@@ -808,7 +894,7 @@ export function useForumThreadDetail(
         writeLockRef.current = false;
       }
     },
-    [comments, currentUserId, isAuthenticated, reportedComments],
+    [comments, currentUserId, isAuthenticated, isOnline, reportedComments],
   );
 
   return {

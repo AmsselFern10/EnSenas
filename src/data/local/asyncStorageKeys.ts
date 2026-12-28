@@ -33,6 +33,7 @@ export const STORAGE_KEYS = {
   ULTIMA_SYNC: '@ultima_sync',
   LRU_MEDIA_INDEX: '@lru_media_index',
   ACTIVE_MODEL_META: '@active_model_meta',
+  AI_MODELS_MANIFEST: '@ensenas_ai_models_manifest',
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];

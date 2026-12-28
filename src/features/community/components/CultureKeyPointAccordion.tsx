@@ -30,7 +30,7 @@ export const CultureKeyPointAccordion = memo(function CultureKeyPointAccordion({
   point,
   index,
 }: CultureKeyPointAccordionProps) {
-  const { colors, reducedMotion, scaleFont, triggerSelectionHaptic } =
+  const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
   const [expanded, setExpanded] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -43,12 +43,12 @@ export const CultureKeyPointAccordion = memo(function CultureKeyPointAccordion({
       return;
     }
     contentOpacity.value = 0;
-    contentOpacity.value = withTiming(1, {
-      duration: reducedMotion
-        ? Math.min(MOTION_DURATION.reducedFade, 180)
-        : MOTION_DURATION.cardEnter,
-      easing: MOTION_EASING.easeOut,
-    });
+    contentOpacity.value = reducedMotion
+      ? 1
+      : withTiming(1, {
+          duration: MOTION_DURATION.cardEnter,
+          easing: MOTION_EASING.easeOut,
+        });
   }, [contentOpacity, expanded, reducedMotion]);
 
   const contentAnimatedStyle = useAnimatedStyle(() => ({
@@ -130,7 +130,7 @@ export const CultureKeyPointAccordion = memo(function CultureKeyPointAccordion({
           accessibilityLiveRegion="polite"
           style={[
             styles.body,
-            { borderTopColor: colors.border },
+            { borderTopColor: colors.border, borderTopWidth: borderWidth },
             contentAnimatedStyle,
           ]}
         >
@@ -177,7 +177,6 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.semiBold,
   },
   body: {
-    borderTopWidth: 1,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
   },

@@ -1,10 +1,16 @@
 import React, { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { CaretRight } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import {
+  BASE_FONT_SIZES,
+  FONT_FAMILY,
+  getLineHeightForFontSize,
+} from '@/ui/tokens/typography';
 import {
   type DirectoryInstitutionWithDistance,
+  formatDirectoryLocation,
   getDirectoryTypeLabel,
   isWithinNicaraguaBounds,
 } from '../utils/directoryMap';
@@ -29,17 +35,25 @@ export const DirectoryListRow = memo(function DirectoryListRow({
   const [focused, setFocused] = useState(false);
   const inst = entry.institution;
   const { accent, soft } = getDirectoryTypeColors(inst.tipo, colors);
+  const locationLabel = formatDirectoryLocation(
+    inst.municipio,
+    inst.departamento,
+  );
   const coordinateNote = !inst.hasValidCoordinates
     ? ' · Ubicación por confirmar'
     : !isWithinNicaraguaBounds(inst.latitud, inst.longitud)
       ? ' · Fuera del mapa referencial'
       : '';
 
+  const titleFontSize = scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle');
+  const subtitleFontSize = scaleFont(BASE_FONT_SIZES.label + 1, 'label');
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={`${inst.nombre}, ${getDirectoryTypeLabel(inst.tipo)} en ${inst.municipio}, ${inst.departamento}${entry.distanceLabel ? `, ${entry.distanceLabel}` : ''}`}
+      accessibilityLabel={`${inst.nombre}, ${getDirectoryTypeLabel(inst.tipo)}${locationLabel ? ` en ${locationLabel}` : ''}${entry.distanceLabel ? `, ${entry.distanceLabel}` : ''}`}
+      accessibilityHint="Abre el detalle de esta institución"
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onPress={() => {
@@ -50,11 +64,7 @@ export const DirectoryListRow = memo(function DirectoryListRow({
         styles.directoryRow,
         {
           backgroundColor: selected ? colors.primarySoft : colors.surface,
-          borderColor: focused
-            ? colors.primary
-            : selected
-              ? colors.primary
-              : colors.border,
+          borderColor: focused || selected ? colors.primary : colors.border,
           borderWidth:
             focused || selected ? Math.max(borderWidth, 2) : borderWidth,
           opacity: pressed ? 0.8 : 1,
@@ -62,7 +72,7 @@ export const DirectoryListRow = memo(function DirectoryListRow({
       ]}
     >
       <View style={[styles.rowIconBox, { backgroundColor: soft }]}>
-        <DirectoryTypeIcon tipo={inst.tipo} color={accent} size={18} />
+        <DirectoryTypeIcon tipo={inst.tipo} color={accent} size={19} weight="duotone" />
       </View>
 
       <View style={styles.rowTextCol}>
@@ -71,7 +81,8 @@ export const DirectoryListRow = memo(function DirectoryListRow({
             styles.rowTitle,
             {
               color: colors.textPrimary,
-              fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+              fontSize: titleFontSize,
+              lineHeight: getLineHeightForFontSize(titleFontSize, 1.3),
             },
           ]}
         >
@@ -82,13 +93,20 @@ export const DirectoryListRow = memo(function DirectoryListRow({
             styles.rowSubtitle,
             {
               color: colors.textSecondary,
-              fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              fontSize: subtitleFontSize,
+              lineHeight: getLineHeightForFontSize(subtitleFontSize, 1.35),
             },
           ]}
         >
-          {`${getDirectoryTypeLabel(inst.tipo)} · ${inst.municipio}, ${inst.departamento}${entry.distanceLabel ? ` · ${entry.distanceLabel}` : coordinateNote}`}
+          {`${getDirectoryTypeLabel(inst.tipo)}${locationLabel ? ` · ${locationLabel}` : ''}${entry.distanceLabel ? ` · ${entry.distanceLabel}` : coordinateNote}`}
         </Text>
       </View>
+
+      <CaretRight
+        size={18}
+        color={selected ? colors.primary : colors.textSecondary}
+        weight="bold"
+      />
     </Pressable>
   );
 });
@@ -96,7 +114,6 @@ export const DirectoryListRow = memo(function DirectoryListRow({
 export function DirectorySeparator() {
   return <View style={styles.listSeparator} />;
 }
-
 
 const styles = StyleSheet.create({
   listSeparator: {
@@ -117,6 +134,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   rowTextCol: {
     flex: 1,
@@ -125,10 +143,9 @@ const styles = StyleSheet.create({
   },
   rowTitle: {
     fontFamily: FONT_FAMILY.semiBold,
-    lineHeight: LINE_HEIGHTS.body,
   },
   rowSubtitle: {
     fontFamily: FONT_FAMILY.regular,
-    lineHeight: LINE_HEIGHTS.compact,
+    fontVariant: ['tabular-nums'],
   },
 });

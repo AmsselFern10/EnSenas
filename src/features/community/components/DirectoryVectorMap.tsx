@@ -12,21 +12,36 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Line, Path, Polygon, Rect } from 'react-native-svg';
+import Svg, { Path, Polygon } from 'react-native-svg';
 import { Crosshair, Minus, Plus } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { MOTION_DURATION, MOTION_EASING } from '@/ui/tokens/motion';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
-import { NICARAGUA_VECTOR_GEOMETRY } from '../constants/directoryChannels';
+import {
+  BASE_FONT_SIZES,
+  FONT_FAMILY,
+  getLineHeightForFontSize,
+} from '@/ui/tokens/typography';
+import {
+  type GeoPoint,
+  LAKE_MANAGUA_GEO,
+  LAKE_NICARAGUA_GEO,
+  NICARAGUA_MAP_LABELS_GEO,
+  NICARAGUA_OUTLINE_GEO,
+  NICARAGUA_REGION_LINES_GEO,
+  PACIFIC_HIGHWAY_GEO,
+} from '../constants/directoryChannels';
 import {
   buildMapSpiderfyOffsets,
   clampMapTransform,
   clusterNearbyMapPins,
   computeMapClusterFocus,
+  computeMapFitFrame,
   type DirectoryInstitutionWithDistance,
+  formatDirectoryLocation,
   getDirectoryTypeLabel,
   isWithinNicaraguaBounds,
+  type MapFitFrame,
   type MapPinCluster,
   type MapSpiderfyOffset,
   type MapTransform,
@@ -34,18 +49,195 @@ import {
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
   MAP_PIN_HIT_SIZE,
-  MAP_PROJECTION_PADDING,
   MAP_SPIDERFY_RADIUS_PX,
-  MAP_VIEWBOX_HEIGHT,
-  MAP_VIEWBOX_WIDTH,
   MAP_ZOOM_STEP,
   type PositionedMapPin,
-  projectGeoToMapPoint,
+  projectGeoToViewport,
 } from '../utils/directoryMap';
 import {
   DirectoryTypeIcon,
   getDirectoryTypeColors,
 } from './DirectoryTypeIcon';
+
+const LABEL_TIER_1_MIN_ZOOM = 1.35;
+const LABEL_TIER_2_MIN_ZOOM = 2.15;
+const MAP_BOTTOM_CONTROLS_INSET = 68;
+const MAP_EDGE_PADDING = 16;
+const LABEL_OFFSET_BELOW_PIN_PX = 25;
+const LABEL_HEIGHT_PX = 18;
+const BUBBLE_COLLISION_RADIUS_PX = 24;
+
+function geoPointsToViewportPolygon(
+  points: readonly GeoPoint[],
+  frame: MapFitFrame,
+): string {
+  return points
+    .map((pt) => {
+      const projected = projectGeoToViewport(pt.lat, pt.lng, frame);
+      return `${projected.x.toFixed(1)},${projected.y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+function geoPointsToViewportPath(
+  points: readonly GeoPoint[],
+  frame: MapFitFrame,
+): string {
+  return points
+    .map((pt, index) => {
+      const projected = projectGeoToViewport(pt.lat, pt.lng, frame);
+      return `${index === 0 ? 'M' : 'L'}${projected.x.toFixed(1)},${projected.y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+interface MapBaseSvgProps {
+  frame: MapFitFrame;
+  landFill: string;
+  landStroke: string;
+  regionStroke: string;
+  waterFill: string;
+  waterStroke: string;
+  corridorStroke: string;
+}
+
+const MapBaseSvg = memo(function MapBaseSvg({
+  frame,
+  landFill,
+  landStroke,
+  regionStroke,
+  waterFill,
+  waterStroke,
+  corridorStroke,
+}: MapBaseSvgProps) {
+  const shapes = useMemo(
+    () => ({
+      country: geoPointsToViewportPolygon(NICARAGUA_OUTLINE_GEO, frame),
+      lakeManagua: geoPointsToViewportPolygon(LAKE_MANAGUA_GEO, frame),
+      lakeNicaragua: geoPointsToViewportPolygon(LAKE_NICARAGUA_GEO, frame),
+      corridor: geoPointsToViewportPath(PACIFIC_HIGHWAY_GEO, frame),
+      regionLines: NICARAGUA_REGION_LINES_GEO.map((line) =>
+        geoPointsToViewportPath(line, frame),
+      ),
+    }),
+    [frame],
+  );
+
+  return (
+    <Svg
+      width={frame.viewportWidth}
+      height={frame.viewportHeight}
+      viewBox={`0 0 ${frame.viewportWidth} ${frame.viewportHeight}`}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Polygon
+        points={shapes.country}
+        fill={landFill}
+        stroke={landStroke}
+        strokeWidth={1.8}
+        strokeLinejoin="round"
+      />
+      {shapes.regionLines.map((d, index) => (
+        <Path
+          key={`reg-${index}`}
+          d={d}
+          fill="none"
+          stroke={regionStroke}
+          strokeWidth={0.9}
+          strokeDasharray="3 3"
+          strokeLinejoin="round"
+        />
+      ))}
+      <Polygon
+        points={shapes.lakeManagua}
+        fill={waterFill}
+        stroke={waterStroke}
+        strokeWidth={1}
+        strokeLinejoin="round"
+      />
+      <Polygon
+        points={shapes.lakeNicaragua}
+        fill={waterFill}
+        stroke={waterStroke}
+        strokeWidth={1}
+        strokeLinejoin="round"
+      />
+      <Path
+        d={shapes.corridor}
+        fill="none"
+        stroke={corridorStroke}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+});
+
+interface MapGeoLabelProps {
+  label: string;
+  baseX: number;
+  baseY: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  zoom: SharedValue<number>;
+  panX: SharedValue<number>;
+  panY: SharedValue<number>;
+}
+
+const MapGeoLabel = memo(function MapGeoLabel({
+  label,
+  baseX,
+  baseY,
+  viewportWidth,
+  viewportHeight,
+  zoom,
+  panX,
+  panY,
+}: MapGeoLabelProps) {
+  const { colors, scaleFont } = useAppTheme();
+  const fontSize = Math.min(13, scaleFont(BASE_FONT_SIZES.label - 1, 'label'));
+  const lineHeight = getLineHeightForFontSize(fontSize, 1.2);
+
+  const animatedPositionStyle = useAnimatedStyle(() => {
+    const screenX =
+      (baseX - viewportWidth / 2) * zoom.value + viewportWidth / 2 + panX.value;
+    const screenY =
+      (baseY - viewportHeight / 2) * zoom.value + viewportHeight / 2 + panY.value;
+    return {
+      transform: [
+        { translateX: screenX - 44 },
+        { translateY: screenY + LABEL_OFFSET_BELOW_PIN_PX },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.geoLabelWrap, animatedPositionStyle]}
+    >
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.geoLabelText,
+          {
+            color: colors.textSecondary,
+            backgroundColor: colors.surface,
+            fontSize,
+            lineHeight,
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </Animated.View>
+  );
+});
 
 interface DirectoryVectorMapProps {
   items: readonly DirectoryInstitutionWithDistance[];
@@ -53,6 +245,8 @@ interface DirectoryVectorMapProps {
   onSelectInstitution: (id: string) => void;
   onClearSelection?: () => void;
   bottomControlsOffset?: number;
+  /** Altura reservada por una hoja inferior abierta al centrar un pin seleccionado. */
+  focusBottomInset?: number;
 }
 
 interface MapPinMarkerProps {
@@ -102,11 +296,16 @@ const MapPinMarker = memo(function MapPinMarker({
       transform: [
         { translateX: screenX - MAP_PIN_HIT_SIZE / 2 },
         { translateY: screenY - MAP_PIN_HIT_SIZE / 2 },
+        { scale: selected ? 1.08 : 1 },
       ],
     };
   });
 
   const inst = item.institution;
+  const locationLabel = formatDirectoryLocation(
+    inst.municipio,
+    inst.departamento,
+  );
   const { accent: accentColor, soft: softColor } = getDirectoryTypeColors(
     inst.tipo,
     colors,
@@ -119,7 +318,7 @@ const MapPinMarker = memo(function MapPinMarker({
         {
           width: MAP_PIN_HIT_SIZE,
           height: MAP_PIN_HIT_SIZE,
-          zIndex: selected ? 6 : 4,
+          zIndex: selected ? 8 : 4,
         },
         animatedPositionStyle,
       ]}
@@ -127,8 +326,8 @@ const MapPinMarker = memo(function MapPinMarker({
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected }}
-        accessibilityLabel={`${inst.nombre}, ${getDirectoryTypeLabel(inst.tipo)} en ${inst.municipio}, ${inst.departamento}${item.isNearest && item.distanceLabel ? `, más cercana, ${item.distanceLabel}` : ''}`}
-        accessibilityHint="Selecciona esta institución para ver su detalle abajo"
+        accessibilityLabel={`${inst.nombre}, ${getDirectoryTypeLabel(inst.tipo)}${locationLabel ? ` en ${locationLabel}` : ''}${item.isNearest && item.distanceLabel ? `, más cercana, ${item.distanceLabel}` : ''}`}
+        accessibilityHint="Abre el detalle de esta institución"
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onPress={() => {
@@ -137,6 +336,18 @@ const MapPinMarker = memo(function MapPinMarker({
         }}
         style={styles.pinPressable}
       >
+        {selected ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.selectedRing,
+              {
+                borderColor: accentColor,
+                backgroundColor: softColor,
+              },
+            ]}
+          />
+        ) : null}
         <View
           style={[
             styles.pinBubble,
@@ -147,7 +358,7 @@ const MapPinMarker = memo(function MapPinMarker({
                 : selected
                   ? colors.surface
                   : accentColor,
-              borderWidth: focused || selected ? Math.max(borderWidth, 2) : 1.5,
+              borderWidth: focused || selected ? Math.max(borderWidth, 2) : Math.max(borderWidth, 1.5),
             },
           ]}
         >
@@ -266,9 +477,11 @@ interface SpiderfyState {
 }
 
 /**
- * Mapa vectorial local con pines de 44 × 44 dp constantes (independientes del
- * zoom), clustering por distancia en píxeles de pantalla, zoom animado al
- * bounding box y spiderfy radial cuando los puntos no se pueden separar más.
+ * Mapa vectorial local de Nicaragua (100 % offline):
+ * - Encuadre dinámico fit-to-bounds según dimensiones reales del contenedor.
+ * - Paneo y pinch-to-zoom nativos con SharedValues (sin re-renderizar SVG por frame).
+ * - Orientación geográfica progresiva (LOD) con líneas regionales y etiquetas por zoom.
+ * - Pines y controles táctiles constantes de 48 × 48 dp.
  */
 export const DirectoryVectorMap = memo(function DirectoryVectorMap({
   items,
@@ -276,11 +489,12 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
   onSelectInstitution,
   onClearSelection,
   bottomControlsOffset = 0,
+  focusBottomInset = 0,
 }: DirectoryVectorMapProps) {
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
 
-  const [viewportSize, setViewportSize] = useState({ width: 320, height: 300 });
+  const [viewportSize, setViewportSize] = useState({ width: 328, height: 420 });
   const [transform, setTransform] = useState<MapTransform>({
     zoom: 1,
     panX: 0,
@@ -299,11 +513,18 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
   const transformRef = useRef<MapTransform>(transform);
   transformRef.current = transform;
   const panOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const pinchStartRef = useRef<{ distance: number; zoom: number } | null>(null);
 
   const applyTransform = useCallback(
     (next: MapTransform, animate: boolean) => {
-      const clamped = clampMapTransform(next, viewportWidth, viewportHeight);
+      const clamped = clampMapTransform(
+        next,
+        viewportWidth,
+        viewportHeight,
+        focusBottomInset,
+      );
       setSpiderfy(null);
+      transformRef.current = clamped;
       setTransform(clamped);
       if (animate && !reducedMotion) {
         zoomSv.value = withTiming(clamped.zoom, {
@@ -325,6 +546,7 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
       }
     },
     [
+      focusBottomInset,
       panXSv,
       panYSv,
       reducedMotion,
@@ -337,17 +559,66 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          transformRef.current.zoom > 1.01 &&
-          (Math.abs(gesture.dx) > 4 || Math.abs(gesture.dy) > 4),
-        onPanResponderGrant: () => {
+        onMoveShouldSetPanResponder: (evt, gesture) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches && touches.length >= 2) return true;
+          return (
+            transformRef.current.zoom > 1.01 &&
+            (Math.abs(gesture.dx) > 4 || Math.abs(gesture.dy) > 4)
+          );
+        },
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (evt) => {
           panOriginRef.current = {
             x: transformRef.current.panX,
             y: transformRef.current.panY,
           };
+          const touches = evt.nativeEvent.touches;
+          if (touches && touches.length >= 2) {
+            const dx = touches[0].pageX - touches[1].pageX;
+            const dy = touches[0].pageY - touches[1].pageY;
+            pinchStartRef.current = {
+              distance: Math.max(12, Math.hypot(dx, dy)),
+              zoom: transformRef.current.zoom,
+            };
+          } else {
+            pinchStartRef.current = null;
+          }
           setSpiderfy(null);
         },
-        onPanResponderMove: (_, gesture) => {
+        onPanResponderMove: (evt, gesture) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches && touches.length >= 2) {
+            const dx = touches[0].pageX - touches[1].pageX;
+            const dy = touches[0].pageY - touches[1].pageY;
+            const distance = Math.max(12, Math.hypot(dx, dy));
+            if (!pinchStartRef.current) {
+              pinchStartRef.current = {
+                distance,
+                zoom: transformRef.current.zoom,
+              };
+            }
+            const nextZoom =
+              pinchStartRef.current.zoom *
+              (distance / pinchStartRef.current.distance);
+            const next = clampMapTransform(
+              {
+                zoom: nextZoom,
+                panX: panOriginRef.current.x + gesture.dx,
+                panY: panOriginRef.current.y + gesture.dy,
+              },
+              viewportWidth,
+              viewportHeight,
+              focusBottomInset,
+            );
+            transformRef.current = next;
+            zoomSv.value = next.zoom;
+            panXSv.value = next.panX;
+            panYSv.value = next.panY;
+            return;
+          }
+
+          pinchStartRef.current = null;
           const next = clampMapTransform(
             {
               zoom: transformRef.current.zoom,
@@ -356,14 +627,34 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
             },
             viewportWidth,
             viewportHeight,
+            focusBottomInset,
           );
-          setTransform(next);
+          transformRef.current = next;
           zoomSv.value = next.zoom;
           panXSv.value = next.panX;
           panYSv.value = next.panY;
         },
+        onPanResponderRelease: () => {
+          pinchStartRef.current = null;
+          setTransform(transformRef.current);
+        },
+        onPanResponderTerminate: () => {
+          pinchStartRef.current = null;
+          setTransform(transformRef.current);
+        },
       }),
-    [panXSv, panYSv, viewportHeight, viewportWidth, zoomSv],
+    [focusBottomInset, panXSv, panYSv, viewportHeight, viewportWidth, zoomSv],
+  );
+
+  const fitFrame = useMemo(
+    () =>
+      computeMapFitFrame(viewportWidth, viewportHeight, {
+        top: MAP_EDGE_PADDING,
+        right: MAP_EDGE_PADDING,
+        bottom: MAP_BOTTOM_CONTROLS_INSET,
+        left: MAP_EDGE_PADDING,
+      }),
+    [viewportHeight, viewportWidth],
   );
 
   const mappableItems = useMemo(
@@ -379,35 +670,21 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
     [items],
   );
 
-  const mapFit = useMemo(() => {
-    const scale = Math.min(
-      viewportWidth / MAP_VIEWBOX_WIDTH,
-      viewportHeight / MAP_VIEWBOX_HEIGHT,
-    );
-    return {
-      scale,
-      offsetX: (viewportWidth - MAP_VIEWBOX_WIDTH * scale) / 2,
-      offsetY: (viewportHeight - MAP_VIEWBOX_HEIGHT * scale) / 2,
-    };
-  }, [viewportHeight, viewportWidth]);
-
   const projectedPins = useMemo<PositionedMapPin[]>(
     () =>
       mappableItems.map((entry) => {
-        const point = projectGeoToMapPoint(
+        const point = projectGeoToViewport(
           entry.institution.latitud as number,
           entry.institution.longitud as number,
-          MAP_VIEWBOX_WIDTH,
-          MAP_VIEWBOX_HEIGHT,
-          MAP_PROJECTION_PADDING,
+          fitFrame,
         );
         return {
           institution: entry.institution,
-          x: mapFit.offsetX + point.x * mapFit.scale,
-          y: mapFit.offsetY + point.y * mapFit.scale,
+          x: point.x,
+          y: point.y,
         };
       }),
-    [mapFit, mappableItems],
+    [fitFrame, mappableItems],
   );
 
   const clusters = useMemo(
@@ -420,6 +697,92 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
     [projectedPins, transform.zoom],
   );
 
+  const visibleLabels = useMemo(() => {
+    if (transform.zoom < LABEL_TIER_1_MIN_ZOOM) return [];
+    const maxTier = transform.zoom >= LABEL_TIER_2_MIN_ZOOM ? 2 : 1;
+    const zoom = transform.zoom;
+    const panX = transform.panX;
+    const panY = transform.panY;
+
+    const toScreen = (x: number, y: number) => ({
+      sx: (x - viewportWidth / 2) * zoom + viewportWidth / 2 + panX,
+      sy: (y - viewportHeight / 2) * zoom + viewportHeight / 2 + panY,
+    });
+
+    // Burbujas activas (pines y clústeres) en coordenadas de pantalla.
+    const bubbleRects = clusters.map((cluster) => {
+      const { sx, sy } = toScreen(cluster.x, cluster.y);
+      return {
+        left: sx - BUBBLE_COLLISION_RADIUS_PX,
+        right: sx + BUBBLE_COLLISION_RADIUS_PX,
+        top: sy - BUBBLE_COLLISION_RADIUS_PX,
+        bottom: sy + BUBBLE_COLLISION_RADIUS_PX,
+      };
+    });
+
+    const controlsTop = viewportHeight - (bottomControlsOffset + 64);
+    const controlsLeft = viewportWidth - 176;
+
+    const overlaps = (
+      a: { left: number; right: number; top: number; bottom: number },
+      b: { left: number; right: number; top: number; bottom: number },
+    ) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+
+    const placedRects: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+    const accepted: Array<{ id: string; label: string; x: number; y: number }> = [];
+
+    const candidates = NICARAGUA_MAP_LABELS_GEO.filter((lbl) => lbl.tier <= maxTier)
+      .slice()
+      .sort((a, b) => a.tier - b.tier);
+
+    for (const lbl of candidates) {
+      const pt = projectGeoToViewport(lbl.lat, lbl.lng, fitFrame);
+      const { sx, sy } = toScreen(pt.x, pt.y);
+      const halfW = Math.max(24, lbl.label.length * 3.8 + 6);
+      const rect = {
+        left: sx - halfW,
+        right: sx + halfW,
+        top: sy + LABEL_OFFSET_BELOW_PIN_PX,
+        bottom: sy + LABEL_OFFSET_BELOW_PIN_PX + LABEL_HEIGHT_PX,
+      };
+
+      // Excluir etiquetas fuera del viewport o detrás de los controles.
+      if (
+        rect.left < 4 ||
+        rect.right > viewportWidth - 4 ||
+        rect.top < 4 ||
+        rect.bottom > viewportHeight - 4
+      ) {
+        continue;
+      }
+      if (rect.right > controlsLeft && rect.bottom > controlsTop) {
+        continue;
+      }
+
+      // Evitar colisión contra pines/clústeres y etiquetas previas.
+      if (bubbleRects.some((b) => overlaps(rect, b))) {
+        continue;
+      }
+      if (placedRects.some((p) => overlaps(rect, p))) {
+        continue;
+      }
+
+      placedRects.push(rect);
+      accepted.push({ id: lbl.id, label: lbl.label, x: pt.x, y: pt.y });
+    }
+
+    return accepted;
+  }, [
+    bottomControlsOffset,
+    clusters,
+    fitFrame,
+    transform.panX,
+    transform.panY,
+    transform.zoom,
+    viewportHeight,
+    viewportWidth,
+  ]);
+
   const entryById = useMemo(
     () => new Map(mappableItems.map((entry) => [entry.institution.id, entry])),
     [mappableItems],
@@ -428,6 +791,50 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
   useEffect(() => {
     setSpiderfy(null);
   }, [projectedPins]);
+
+  const lastCenteredKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId) {
+      lastCenteredKeyRef.current = null;
+      return;
+    }
+    const key = `${selectedId}|${focusBottomInset}`;
+    if (
+      lastCenteredKeyRef.current === key ||
+      viewportWidth <= 0 ||
+      viewportHeight <= 0
+    ) {
+      return;
+    }
+    const pin = projectedPins.find((p) => p.institution.id === selectedId);
+    if (!pin) return;
+    lastCenteredKeyRef.current = key;
+
+    const targetZoom = Math.max(transformRef.current.zoom, 1.6);
+    const visibleHeight = Math.max(120, viewportHeight - focusBottomInset);
+    const targetScreenY = visibleHeight * 0.48;
+    const desiredPanX = -(pin.x - viewportWidth / 2) * targetZoom;
+    const desiredPanY =
+      targetScreenY -
+      viewportHeight / 2 -
+      (pin.y - viewportHeight / 2) * targetZoom;
+
+    applyTransform(
+      {
+        zoom: targetZoom,
+        panX: desiredPanX,
+        panY: desiredPanY,
+      },
+      true,
+    );
+  }, [
+    applyTransform,
+    focusBottomInset,
+    projectedPins,
+    selectedId,
+    viewportHeight,
+    viewportWidth,
+  ]);
 
   const handleClusterPress = useCallback(
     (cluster: MapPinCluster) => {
@@ -438,10 +845,7 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
         viewportHeight,
         currentZoom,
       );
-      if (
-        focus.canSeparateByZoom &&
-        focus.target.zoom > currentZoom + 0.01
-      ) {
+      if (focus.canSeparateByZoom && focus.target.zoom > currentZoom + 0.01) {
         applyTransform(focus.target, true);
         return;
       }
@@ -503,13 +907,17 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
 
   const canZoomIn = transform.zoom < MAP_MAX_ZOOM - 0.01;
   const canZoomOut = transform.zoom > MAP_MIN_ZOOM + 0.01;
+  const isAtDefaultView =
+    transform.zoom <= MAP_MIN_ZOOM + 0.02 &&
+    Math.abs(transform.panX) <= 2 &&
+    Math.abs(transform.panY) <= 2;
 
   return (
     <View
       style={[
         styles.wrapper,
         {
-          backgroundColor: colors.surface,
+          backgroundColor: colors.secondarySoft,
           borderColor: colors.border,
           borderWidth,
         },
@@ -527,10 +935,7 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
             setViewportSize({ width: nextWidth, height: nextHeight });
           }
         }}
-        style={[
-          styles.mapViewport,
-          { backgroundColor: colors.secondarySoft },
-        ]}
+        style={[styles.mapViewport, { backgroundColor: colors.secondarySoft }]}
         {...panResponder.panHandlers}
       >
         <Pressable
@@ -550,75 +955,34 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
             canvasAnimatedStyle,
           ]}
         >
-          <Svg
-            width={viewportWidth}
-            height={viewportHeight}
-            viewBox={`0 0 ${MAP_VIEWBOX_WIDTH} ${MAP_VIEWBOX_HEIGHT}`}
-            preserveAspectRatio="xMidYMid meet"
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Rect
-              x={0}
-              y={0}
-              width={MAP_VIEWBOX_WIDTH}
-              height={MAP_VIEWBOX_HEIGHT}
-              fill={colors.secondarySoft}
-            />
-            {[60, 120, 180, 240].map((yPos) => (
-              <Line
-                key={`grid-h-${yPos}`}
-                x1={0}
-                y1={yPos}
-                x2={MAP_VIEWBOX_WIDTH}
-                y2={yPos}
-                stroke={colors.border}
-                strokeWidth={0.7}
-                strokeDasharray="4 4"
-              />
-            ))}
-            {[72, 144, 216, 288].map((xPos) => (
-              <Line
-                key={`grid-v-${xPos}`}
-                x1={xPos}
-                y1={0}
-                x2={xPos}
-                y2={MAP_VIEWBOX_HEIGHT}
-                stroke={colors.border}
-                strokeWidth={0.7}
-                strokeDasharray="4 4"
-              />
-            ))}
-            <Polygon
-              points={NICARAGUA_VECTOR_GEOMETRY.countryPolygonPoints}
-              fill={colors.background}
-              stroke={colors.border}
-              strokeWidth={2}
-              strokeLinejoin="round"
-            />
-            <Polygon
-              points={NICARAGUA_VECTOR_GEOMETRY.lakeManaguaPoints}
-              fill={colors.secondarySoft}
-              stroke={colors.secondaryBorder}
-              strokeWidth={1.2}
-            />
-            <Polygon
-              points={NICARAGUA_VECTOR_GEOMETRY.lakeNicaraguaPoints}
-              fill={colors.secondarySoft}
-              stroke={colors.secondaryBorder}
-              strokeWidth={1.2}
-            />
-            <Path
-              d={NICARAGUA_VECTOR_GEOMETRY.pacificCorridorPath}
-              fill="none"
-              stroke={colors.primarySoft}
-              strokeWidth={3}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </Svg>
+          <MapBaseSvg
+            frame={fitFrame}
+            landFill={colors.background}
+            landStroke={colors.border}
+            regionStroke={colors.border}
+            waterFill={colors.secondarySoft}
+            waterStroke={colors.secondaryBorder}
+            corridorStroke={colors.primarySoft}
+          />
         </Animated.View>
+
+        {visibleLabels.length > 0 ? (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            {visibleLabels.map((lbl) => (
+              <MapGeoLabel
+                key={lbl.id}
+                label={lbl.label}
+                baseX={lbl.x}
+                baseY={lbl.y}
+                viewportWidth={viewportWidth}
+                viewportHeight={viewportHeight}
+                zoom={zoomSv}
+                panX={panXSv}
+                panY={panYSv}
+              />
+            ))}
+          </View>
+        ) : null}
 
         <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
           {clusters.map((cluster) => {
@@ -751,31 +1115,46 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Centrar mapa"
+            accessibilityState={{ disabled: isAtDefaultView }}
+            disabled={isAtDefaultView}
             onFocus={() => setFocusedControl('reset')}
             onBlur={() => setFocusedControl(null)}
             onPress={handleResetView}
             style={({ pressed }) => [
+              styles.controlBtn,
               styles.centerBtn,
               {
-                backgroundColor: colors.primarySoft,
+                backgroundColor: isAtDefaultView
+                  ? colors.surface
+                  : colors.primarySoft,
                 borderColor:
-                  focusedControl === 'reset' ? colors.primary : colors.border,
+                  focusedControl === 'reset'
+                    ? colors.primary
+                    : isAtDefaultView
+                      ? colors.border
+                      : colors.primary,
                 borderWidth:
                   focusedControl === 'reset'
                     ? Math.max(borderWidth, 2)
                     : borderWidth,
-                opacity: pressed ? 0.78 : 1,
+                opacity: isAtDefaultView ? 0.42 : pressed ? 0.78 : 1,
               },
             ]}
           >
-            <Crosshair size={15} color={colors.primary} weight="bold" />
+            <Crosshair
+              size={16}
+              color={isAtDefaultView ? colors.textSecondary : colors.primary}
+              weight="bold"
+            />
             <Text
               numberOfLines={1}
               style={[
                 styles.centerBtnText,
                 {
-                  color: colors.primary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label - 2, 'label'),
+                  color: isAtDefaultView
+                    ? colors.textSecondary
+                    : colors.primary,
+                  fontSize: Math.min(11, scaleFont(BASE_FONT_SIZES.label - 2, 'label')),
                 },
               ]}
             >
@@ -791,8 +1170,7 @@ export const DirectoryVectorMap = memo(function DirectoryVectorMap({
 const styles = StyleSheet.create({
   wrapper: {
     flex: 1,
-    minHeight: 280,
-    marginBottom: SPACING.lg,
+    minHeight: 260,
     borderRadius: RADII.card,
     overflow: 'hidden',
   },
@@ -806,6 +1184,22 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
   },
+  geoLabelWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 88,
+    alignItems: 'center',
+  },
+  geoLabelText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 6,
+    overflow: 'hidden',
+    textAlign: 'center',
+    opacity: 0.92,
+  },
   pinWrapper: {
     position: 'absolute',
     top: 0,
@@ -818,6 +1212,14 @@ const styles = StyleSheet.create({
     height: MAP_PIN_HIT_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  selectedRing: {
+    position: 'absolute',
+    width: 44,
+    height: 44,
+    borderRadius: RADII.pill,
+    borderWidth: 2,
+    opacity: 0.55,
   },
   pinBubble: {
     width: 36,
@@ -840,23 +1242,19 @@ const styles = StyleSheet.create({
   controlsOverlay: {
     position: 'absolute',
     right: SPACING.sm,
+    flexDirection: 'row',
     gap: SPACING.sm,
     alignItems: 'center',
     zIndex: 12,
   },
   controlBtn: {
-    width: TOUCH_TARGET.segmentedHeight,
-    height: TOUCH_TARGET.segmentedHeight,
+    width: TOUCH_TARGET.minSize,
+    height: TOUCH_TARGET.minSize,
     borderRadius: RADII.button,
     alignItems: 'center',
     justifyContent: 'center',
   },
   centerBtn: {
-    width: TOUCH_TARGET.segmentedHeight,
-    height: TOUCH_TARGET.segmentedHeight,
-    borderRadius: RADII.button,
-    alignItems: 'center',
-    justifyContent: 'center',
     gap: 1,
   },
   centerBtnText: {

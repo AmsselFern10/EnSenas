@@ -264,7 +264,7 @@ function createExpoFileSystemAdapter(): LruFileSystemAdapter {
         if (target.exists) {
           target.delete();
         }
-        downloaded.move(target);
+        await downloaded.move(target);
 
         const finalSize = target.exists ? target.size : 0;
         if (finalSize <= 0) {

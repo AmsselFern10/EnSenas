@@ -1,4 +1,11 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -11,58 +18,64 @@ import {
   View,
   type ListRenderItemInfo,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  CaretDown as ChevronDown,
+  CaretDown,
   List as ListIcon,
   MapPin,
   MapTrifold,
   NavigationArrow,
+  X,
 } from 'phosphor-react-native';
+import { BottomSheetModal } from '@/ui/components/BottomSheetModal';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { SearchBar } from '@/ui/components/SearchBar';
 import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import {
+  BASE_FONT_SIZES,
+  FONT_FAMILY,
+  getLineHeightForFontSize,
+} from '@/ui/tokens/typography';
 import { useDirectoryMap } from '../hooks/useDirectoryMap';
 import {
   DIRECTORY_TYPE_FILTER_CHIPS,
   type DirectoryInstitutionWithDistance,
   type DirectoryTypeFilter,
-  getDirectoryTypeLabel,
-  isWithinNicaraguaBounds,
 } from '../utils/directoryMap';
 import { DirectoryDepartmentSheet } from './DirectoryDepartmentSheet';
 import { DirectoryInstitutionCard } from './DirectoryInstitutionCard';
 import { DirectoryListRow, DirectorySeparator } from './DirectoryListRow';
-import {
-  DirectoryTypeIcon,
-  getDirectoryTypeColors,
-} from './DirectoryTypeIcon';
 import { DirectoryVectorMap } from './DirectoryVectorMap';
 import { MapErrorBoundary } from './MapErrorBoundary';
 
 const LOCATION_PRIVACY_NOTE_DURATION_MS = 6000;
+const MOBILE_SHEET_FOCUS_INSET_PX = 240;
 
 export interface DirectoryMapSectionViewProps {
   initialInstitutionId?: string;
+  enabled?: boolean;
 }
 
 export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
   initialInstitutionId,
+  enabled = true,
 }: DirectoryMapSectionViewProps = {}) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const isWideLayout = windowWidth >= 600 || windowWidth > windowHeight;
+  const insets = useSafeAreaInsets();
+  const safeBottom = insets.bottom ?? 0;
+  const { width: windowWidth } = useWindowDimensions();
+  const isWideLayout = windowWidth >= 600;
+  const isCompactWidth = windowWidth < 360;
 
-  const dir = useDirectoryMap(true);
+  const dir = useDirectoryMap(enabled);
   const [deptSheetVisible, setDeptSheetVisible] = useState(false);
   const [showPrivacyNote, setShowPrivacyNote] = useState(false);
   const [viewMode, setViewMode] = useState<'MAP' | 'LIST'>('MAP');
   const [mapFailed, setMapFailed] = useState(false);
   const [focusedControl, setFocusedControl] = useState<string | null>(null);
-  const [selectedCardHeight, setSelectedCardHeight] = useState(0);
   const privacyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appliedInitialIdRef = useRef<string | null>(null);
 
@@ -82,12 +95,6 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
   }, [dir.userLocation, showPrivacyNote]);
 
   useEffect(() => {
-    if (!dir.selectedItem) {
-      setSelectedCardHeight(0);
-    }
-  }, [dir.selectedItem]);
-
-  useEffect(() => {
     const targetId =
       typeof initialInstitutionId === 'string'
         ? initialInstitutionId.trim()
@@ -105,18 +112,21 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
 
   const handleNearbyPress = useCallback(() => {
     triggerSelectionHaptic();
-    if (!dir.userLocation) {
-      setShowPrivacyNote(true);
-      if (privacyTimerRef.current !== null) {
-        clearTimeout(privacyTimerRef.current);
-      }
-      privacyTimerRef.current = setTimeout(() => {
-        privacyTimerRef.current = null;
-        setShowPrivacyNote(false);
-      }, LOCATION_PRIVACY_NOTE_DURATION_MS);
+    if (dir.userLocation) {
+      setShowPrivacyNote(false);
+      dir.clearUserLocation();
+      return;
     }
+    setShowPrivacyNote(true);
+    if (privacyTimerRef.current !== null) {
+      clearTimeout(privacyTimerRef.current);
+    }
+    privacyTimerRef.current = setTimeout(() => {
+      privacyTimerRef.current = null;
+      setShowPrivacyNote(false);
+    }, LOCATION_PRIVACY_NOTE_DURATION_MS);
     void dir.requestNearestLocation();
-  }, [dir.requestNearestLocation, dir.userLocation, triggerSelectionHaptic]);
+  }, [dir, triggerSelectionHaptic]);
 
   const handleMapError = useCallback(() => {
     setMapFailed(true);
@@ -130,8 +140,27 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
     dir.departmentFilter === 'ALL'
       ? 'Todos los departamentos'
       : dir.departmentFilter;
-  const deptChipLabel =
-    dir.departmentFilter === 'ALL' ? 'Todos' : dir.departmentFilter;
+  const deptChipText =
+    dir.departmentFilter === 'ALL'
+      ? 'Depto: Todos'
+      : `Depto: ${dir.departmentFilter}`;
+
+  const hasActiveFilters =
+    dir.typeFilter !== 'ALL' ||
+    dir.departmentFilter !== 'ALL' ||
+    dir.searchQuery.trim().length > 0;
+
+  const contextSummary = useMemo(() => {
+    const count = dir.items.length;
+    const noun = count === 1 ? 'institución' : 'instituciones';
+    if (dir.userLocation) {
+      return `${count} ${noun} · Ordenadas por cercanía`;
+    }
+    if (dir.departmentFilter !== 'ALL') {
+      return `${count} ${noun} en ${dir.departmentFilter}`;
+    }
+    return `${count} ${noun} · Sin conexión`;
+  }, [dir.departmentFilter, dir.items.length, dir.userLocation]);
 
   const handleSelectType = useCallback(
     (value: DirectoryTypeFilter) => {
@@ -199,43 +228,14 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
     [handleSelectInstitution, selectedId],
   );
 
-  const handleCardLayout = useCallback(
-    (event: { nativeEvent: { layout: { height: number } } }) => {
-      const nextHeight = Math.ceil(event.nativeEvent.layout.height);
-      setSelectedCardHeight((prev) =>
-        nextHeight > 0 && Math.abs(prev - nextHeight) > 1 ? nextHeight : prev,
-      );
-    },
-    [],
-  );
+  const listBottomPadding =
+    TOUCH_TARGET.bottomTabHeight + safeBottom + SPACING.xxl;
+  const mapBottomMargin = Math.max(SPACING.md, safeBottom > 0 ? SPACING.sm : SPACING.md);
 
-  const selectedCard = useMemo(
-    () =>
-      dir.selectedItem ? (
-        <DirectoryInstitutionCard
-          item={dir.selectedItem}
-          isCopied={
-            dir.copiedInstitutionId === dir.selectedItem.institution.id
-          }
-          onOpenMaps={handleOpenMaps}
-          onCallPhone={handleCallPhone}
-          onCopyAddress={handleCopyAddress}
-          onClose={dir.clearSelection}
-          onOpenSocialChannel={(channel) => {
-            void dir.openInstitutionChannel(channel);
-          }}
-        />
-      ) : null,
-    [
-      dir.clearSelection,
-      dir.copiedInstitutionId,
-      dir.openInstitutionChannel,
-      dir.selectedItem,
-      handleCallPhone,
-      handleCopyAddress,
-      handleOpenMaps,
-    ],
-  );
+  const chipFontSize = scaleFont(BASE_FONT_SIZES.label + 1, 'label');
+  const chipLineHeight = getLineHeightForFontSize(chipFontSize, 1.25);
+  const contextFontSize = scaleFont(BASE_FONT_SIZES.label + 1, 'label');
+  const contextLineHeight = getLineHeightForFontSize(contextFontSize, 1.3);
 
   const mapElement = (
     <MapErrorBoundary
@@ -271,10 +271,9 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
         selectedId={selectedId}
         onSelectInstitution={handleSelectInstitution}
         onClearSelection={dir.clearSelection}
-        bottomControlsOffset={
-          dir.selectedItem && !isWideLayout
-            ? selectedCardHeight + SPACING.sm
-            : 0
+        bottomControlsOffset={0}
+        focusBottomInset={
+          dir.selectedItem && !isWideLayout ? MOBILE_SHEET_FOCUS_INSET_PX : 0
         }
       />
     </MapErrorBoundary>
@@ -326,51 +325,210 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
       </View>
     ) : null;
 
-  const listHeader = dir.selectedItem ? (
-    <View style={styles.listHeaderContent}>
-      {selectedCard}
-      <View style={styles.listHeader}>
-        <Text
-          accessibilityLiveRegion="polite"
-          style={[
-            styles.listTitle,
-            {
-              color: colors.textPrimary,
-              fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-            },
-          ]}
-        >
-          {`Directorio (${dir.items.length})`}
-        </Text>
-      </View>
-    </View>
-  ) : null;
-
   return (
     <View style={styles.container}>
-      <View style={styles.searchRow}>
+      {/* Fila 1: Buscador + Alternancia compacta Mapa / Lista */}
+      <View style={styles.topRow}>
         <View style={styles.searchFlex}>
           <SearchBar
             value={dir.searchQuery}
             onChangeText={dir.setSearchQuery}
-            placeholder="Buscar nombre o municipio..."
+            placeholder={
+              isCompactWidth
+                ? 'Buscar institución...'
+                : 'Buscar institución o ciudad...'
+            }
           />
         </View>
 
+        {!isWideLayout ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={viewMode === 'MAP' ? 'Ver lista' : 'Ver mapa'}
+            accessibilityHint={
+              viewMode === 'MAP'
+                ? 'Cambia a la vista de lista'
+                : 'Cambia a la vista de mapa'
+            }
+            onFocus={() => setFocusedControl('view-switch')}
+            onBlur={() => setFocusedControl(null)}
+            onPress={() => {
+              triggerSelectionHaptic();
+              if (viewMode === 'LIST' && mapFailed) {
+                setMapFailed(false);
+              }
+              setViewMode((prev) => (prev === 'MAP' ? 'LIST' : 'MAP'));
+            }}
+            style={({ pressed }) => [
+              styles.modeSwitchBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor:
+                  focusedControl === 'view-switch'
+                    ? colors.primary
+                    : colors.border,
+                borderWidth:
+                  focusedControl === 'view-switch'
+                    ? Math.max(borderWidth, 2)
+                    : borderWidth,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            {viewMode === 'MAP' ? (
+              <ListIcon size={18} color={colors.primary} weight="bold" />
+            ) : (
+              <MapTrifold size={18} color={colors.primary} weight="duotone" />
+            )}
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.modeSwitchText,
+                {
+                  color: colors.textPrimary,
+                  fontSize: chipFontSize,
+                  lineHeight: chipLineHeight,
+                },
+              ]}
+            >
+              {viewMode === 'MAP' ? 'Lista' : 'Mapa'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      {/* Fila 2: Depto + Categorías + Cerca de mí (1 sola línea deslizable) */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.chipsScrollWrap}
+        contentContainerStyle={styles.chipsScroll}
+        keyboardShouldPersistTaps="handled"
+      >
+        {dir.departmentOptions.length > 1 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Filtrar por departamento: ${selectedDeptLabel}`}
+            accessibilityState={{ expanded: deptSheetVisible }}
+            onFocus={() => setFocusedControl('department')}
+            onBlur={() => setFocusedControl(null)}
+            onPress={handleOpenDepartment}
+            style={({ pressed }) => [
+              styles.filterChip,
+              styles.iconChip,
+              {
+                backgroundColor:
+                  dir.departmentFilter !== 'ALL'
+                    ? colors.primarySoft
+                    : colors.surface,
+                borderColor:
+                  focusedControl === 'department' ||
+                  dir.departmentFilter !== 'ALL'
+                    ? colors.primary
+                    : colors.border,
+                borderWidth:
+                  focusedControl === 'department'
+                    ? Math.max(borderWidth, 2)
+                    : borderWidth,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.filterChipText,
+                {
+                  color:
+                    dir.departmentFilter !== 'ALL'
+                      ? colors.primary
+                      : colors.textPrimary,
+                  fontSize: chipFontSize,
+                  lineHeight: chipLineHeight,
+                },
+              ]}
+            >
+              {deptChipText}
+            </Text>
+            <CaretDown
+              size={14}
+              color={
+                dir.departmentFilter !== 'ALL'
+                  ? colors.primary
+                  : colors.textSecondary
+              }
+              weight="bold"
+            />
+          </Pressable>
+        ) : null}
+
+        {DIRECTORY_TYPE_FILTER_CHIPS.map((chip) => {
+          const selected = dir.typeFilter === chip.value;
+          const focused = focusedControl === `type-${chip.value}`;
+          return (
+            <Pressable
+              key={chip.value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`Filtrar por ${chip.label}`}
+              onFocus={() => setFocusedControl(`type-${chip.value}`)}
+              onBlur={() => setFocusedControl(null)}
+              onPress={() => handleSelectType(chip.value)}
+              style={({ pressed }) => [
+                styles.filterChip,
+                {
+                  backgroundColor: selected ? colors.primary : colors.surface,
+                  borderColor: focused || selected ? colors.primary : colors.border,
+                  borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.filterChipText,
+                  {
+                    color: selected ? colors.onPrimary : colors.textPrimary,
+                    fontSize: chipFontSize,
+                    lineHeight: chipLineHeight,
+                  },
+                ]}
+              >
+                {chip.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Cerca de mí"
+          accessibilityLabel={
+            dir.userLocation ? 'Quitar ubicación' : 'Cerca de mí'
+          }
           accessibilityHint="Usa tu ubicación temporal para ordenar las instituciones por cercanía"
-          accessibilityState={{ busy: dir.locationLoading, disabled: dir.locationLoading }}
+          accessibilityState={{
+            busy: dir.locationLoading,
+            disabled: dir.locationLoading,
+            selected: Boolean(dir.userLocation),
+          }}
           disabled={dir.locationLoading}
           onFocus={() => setFocusedControl('nearby')}
           onBlur={() => setFocusedControl(null)}
           onPress={handleNearbyPress}
           style={({ pressed }) => [
-            styles.nearbyBtn,
+            styles.filterChip,
+            styles.iconChip,
             {
-              backgroundColor: colors.primarySoft,
-              borderColor: colors.primary,
+              backgroundColor: dir.userLocation
+                ? colors.successSoft
+                : colors.surface,
+              borderColor:
+                focusedControl === 'nearby'
+                  ? colors.primary
+                  : dir.userLocation
+                    ? colors.success
+                    : colors.border,
               borderWidth:
                 focusedControl === 'nearby'
                   ? Math.max(borderWidth, 2)
@@ -381,68 +539,72 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
         >
           {dir.locationLoading ? (
             <ActivityIndicator size="small" color={colors.primary} />
+          ) : dir.userLocation ? (
+            <X size={14} color={colors.success} weight="bold" />
           ) : (
-            <NavigationArrow size={18} color={colors.primary} weight="bold" />
+            <NavigationArrow size={14} color={colors.primary} weight="bold" />
           )}
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.filterChipText,
+              {
+                color: dir.userLocation ? colors.success : colors.primary,
+                fontSize: chipFontSize,
+                lineHeight: chipLineHeight,
+              },
+            ]}
+          >
+            {dir.userLocation ? 'Ubicación activa' : 'Cerca de mí'}
+          </Text>
         </Pressable>
-      </View>
+      </ScrollView>
 
-      {dir.userLocation ? (
-        <View style={styles.locationActiveRow}>
-          <View style={styles.locationActiveTextCol}>
-            <MapPin size={16} color={colors.success} weight="fill" />
-            <Text
-              style={[
-                styles.locationActiveText,
-                {
-                  color: colors.textSecondary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                },
-              ]}
-            >
-              Ubicación temporal activa
-            </Text>
-          </View>
+      {/* Línea discreta de contexto y conteo */}
+      <View style={styles.contextRow}>
+        <Text
+          accessibilityLiveRegion="polite"
+          numberOfLines={1}
+          style={[
+            styles.contextText,
+            {
+              color: colors.textSecondary,
+              fontSize: contextFontSize,
+              lineHeight: contextLineHeight,
+            },
+          ]}
+        >
+          {contextSummary}
+        </Text>
+
+        {hasActiveFilters ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Quitar ubicación"
-            onFocus={() => setFocusedControl('clear-location')}
-            onBlur={() => setFocusedControl(null)}
+            accessibilityLabel="Limpiar filtros"
             onPress={() => {
               triggerSelectionHaptic();
-              setShowPrivacyNote(false);
-              dir.clearUserLocation();
+              dir.clearFilters();
             }}
             style={({ pressed }) => [
-              styles.clearLocationBtn,
-              {
-                backgroundColor: colors.chipNeutral,
-                borderColor:
-                  focusedControl === 'clear-location'
-                    ? colors.primary
-                    : colors.border,
-                borderWidth:
-                  focusedControl === 'clear-location'
-                    ? Math.max(borderWidth, 2)
-                    : borderWidth,
-                opacity: pressed ? 0.8 : 1,
-              },
+              styles.clearLinkBtn,
+              { opacity: pressed ? 0.72 : 1 },
             ]}
           >
             <Text
               style={[
-                styles.clearLocationText,
+                styles.clearLinkText,
                 {
-                  color: colors.textPrimary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                  color: colors.primary,
+                  fontSize: contextFontSize,
+                  lineHeight: contextLineHeight,
                 },
               ]}
             >
-              Quitar
+              Limpiar
             </Text>
           </Pressable>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
 
       {showPrivacyNote ? (
         <Text
@@ -451,7 +613,8 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
             styles.privacyNote,
             {
               color: colors.textSecondary,
-              fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              fontSize: contextFontSize,
+              lineHeight: contextLineHeight,
             },
           ]}
         >
@@ -484,217 +647,6 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
         </View>
       ) : null}
 
-      <View style={styles.filtersRow}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.typeScroll}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          {DIRECTORY_TYPE_FILTER_CHIPS.map((chip) => {
-            const selected = dir.typeFilter === chip.value;
-            const focused = focusedControl === `type-${chip.value}`;
-            return (
-              <Pressable
-                key={chip.value}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`Filtrar por ${chip.label}`}
-                onFocus={() => setFocusedControl(`type-${chip.value}`)}
-                onBlur={() => setFocusedControl(null)}
-                onPress={() => handleSelectType(chip.value)}
-                style={({ pressed }) => [
-                  styles.filterChip,
-                  {
-                    backgroundColor: selected
-                      ? colors.primary
-                      : colors.chipNeutral,
-                    borderColor: focused
-                      ? colors.primary
-                      : selected
-                        ? colors.primary
-                        : colors.border,
-                    borderWidth: focused
-                      ? Math.max(borderWidth, 2)
-                      : borderWidth,
-                    opacity: pressed ? 0.8 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    {
-                      color: selected
-                        ? colors.onPrimary
-                        : colors.chipNeutralText,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                    },
-                  ]}
-                >
-                  {chip.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {dir.departmentOptions.length > 1 ||
-      (!isWideLayout && dir.items.length > 0) ? (
-        <View style={styles.viewControlsRow}>
-          {dir.departmentOptions.length > 1 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Filtrar por departamento: ${selectedDeptLabel}`}
-              accessibilityState={{ expanded: deptSheetVisible }}
-              onFocus={() => setFocusedControl('department')}
-              onBlur={() => setFocusedControl(null)}
-              onPress={handleOpenDepartment}
-              style={({ pressed }) => [
-                styles.deptChip,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor:
-                    focusedControl === 'department' ||
-                    dir.departmentFilter !== 'ALL'
-                      ? colors.secondary
-                      : colors.border,
-                  borderWidth:
-                    focusedControl === 'department'
-                      ? Math.max(borderWidth, 2)
-                      : borderWidth,
-                  opacity: pressed ? 0.8 : 1,
-                },
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.deptChipText,
-                  {
-                    color:
-                      dir.departmentFilter === 'ALL'
-                        ? colors.textSecondary
-                        : colors.secondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                  },
-                ]}
-              >
-                {deptChipLabel}
-              </Text>
-              <ChevronDown
-                size={15}
-                color={
-                  dir.departmentFilter === 'ALL'
-                    ? colors.textSecondary
-                    : colors.secondary
-                }
-                weight="bold"
-              />
-            </Pressable>
-          ) : (
-            <View style={styles.viewControlsSpacer} />
-          )}
-
-          {!isWideLayout && dir.items.length > 0 ? (
-            <View
-              accessibilityRole="tablist"
-              style={[
-                styles.viewToggle,
-                {
-                  backgroundColor: colors.chipNeutral,
-                  borderColor: colors.border,
-                  borderWidth,
-                },
-              ]}
-            >
-              {(
-                [
-                  { value: 'MAP', label: 'Mapa' },
-                  { value: 'LIST', label: 'Lista' },
-                ] as const
-              ).map((option) => {
-                const selected = viewMode === option.value;
-                const focused = focusedControl === `view-${option.value}`;
-                return (
-                  <Pressable
-                    key={option.value}
-                    accessibilityRole="tab"
-                    accessibilityLabel={
-                      option.value === 'MAP' ? 'Ver mapa' : 'Ver lista'
-                    }
-                    accessibilityState={{ selected }}
-                    onFocus={() => setFocusedControl(`view-${option.value}`)}
-                    onBlur={() => setFocusedControl(null)}
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      if (option.value === 'MAP' && mapFailed) {
-                        setMapFailed(false);
-                      }
-                      setViewMode(option.value);
-                    }}
-                    style={({ pressed }) => [
-                      styles.viewToggleBtn,
-                      {
-                        backgroundColor: selected
-                          ? colors.surface
-                          : 'transparent',
-                        borderColor:
-                          focused || selected ? colors.primary : 'transparent',
-                        borderWidth:
-                          focused || selected
-                            ? Math.max(borderWidth, 1.5)
-                            : borderWidth,
-                        opacity: pressed ? 0.82 : 1,
-                      },
-                    ]}
-                  >
-                    {option.value === 'MAP' ? (
-                      <MapTrifold
-                        size={15}
-                        color={
-                          selected
-                            ? colors.textPrimary
-                            : colors.textSecondary
-                        }
-                        weight="duotone"
-                      />
-                    ) : (
-                      <ListIcon
-                        size={15}
-                        color={
-                          selected
-                            ? colors.textPrimary
-                            : colors.textSecondary
-                        }
-                        weight="bold"
-                      />
-                    )}
-                    <Text
-                      style={[
-                        styles.viewToggleText,
-                        {
-                          color: selected
-                            ? colors.textPrimary
-                            : colors.textSecondary,
-                          fontSize: scaleFont(
-                            BASE_FONT_SIZES.label,
-                            'label',
-                          ),
-                        },
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-
       {dir.loading ? (
         <View
           style={[
@@ -722,24 +674,25 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
       ) : emptyContent ? (
         emptyContent
       ) : isWideLayout ? (
-        <View style={styles.wideSplit}>
+        <View style={[styles.wideSplit, { paddingBottom: mapBottomMargin }]}>
           <View style={styles.wideLeftCol}>{mapElement}</View>
           <View style={styles.wideRightCol}>
-            {selectedCard}
-            <View style={styles.listHeader}>
-              <Text
-                accessibilityLiveRegion="polite"
-                style={[
-                  styles.listTitle,
-                  {
-                    color: colors.textPrimary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-                  },
-                ]}
-              >
-                {`Directorio (${dir.items.length})`}
-              </Text>
-            </View>
+            {dir.selectedItem ? (
+              <DirectoryInstitutionCard
+                item={dir.selectedItem}
+                mode="card"
+                isCopied={
+                  dir.copiedInstitutionId === dir.selectedItem.institution.id
+                }
+                onOpenMaps={handleOpenMaps}
+                onCallPhone={handleCallPhone}
+                onCopyAddress={handleCopyAddress}
+                onClose={dir.clearSelection}
+                onOpenSocialChannel={(channel) => {
+                  void dir.openInstitutionChannel(channel);
+                }}
+              />
+            ) : null}
             <FlatList
               style={styles.listFlex}
               data={dir.items}
@@ -752,7 +705,7 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
               removeClippedSubviews={Platform.OS === 'android'}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.listContent}
+              contentContainerStyle={{ paddingBottom: listBottomPadding }}
             />
           </View>
         </View>
@@ -763,34 +716,49 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
           keyExtractor={keyExtractor}
           renderItem={renderListItem}
           ItemSeparatorComponent={DirectorySeparator}
-          ListHeaderComponent={listHeader ?? undefined}
           initialNumToRender={10}
           maxToRenderPerBatch={8}
           windowSize={7}
           removeClippedSubviews={Platform.OS === 'android'}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={{ paddingBottom: listBottomPadding }}
         />
       ) : (
-        <View style={styles.mapStage}>
+        <View style={[styles.mapStage, { paddingBottom: mapBottomMargin }]}>
           {mapElement}
-          {selectedCard ? (
-            <View
-              pointerEvents="box-none"
-              onLayout={handleCardLayout}
-              style={styles.mapCardOverlay}
-            >
-              {selectedCard}
-            </View>
-          ) : null}
         </View>
       )}
 
+      {/* Hoja inferior unificada de detalle en móvil (Mapa y Lista) */}
+      {!isWideLayout ? (
+        <BottomSheetModal
+          visible={Boolean(dir.selectedItem)}
+          onClose={dir.clearSelection}
+          title="Detalle de institución"
+        >
+          {dir.selectedItem ? (
+            <DirectoryInstitutionCard
+              item={dir.selectedItem}
+              mode="sheet"
+              isCopied={
+                dir.copiedInstitutionId === dir.selectedItem.institution.id
+              }
+              onOpenMaps={handleOpenMaps}
+              onCallPhone={handleCallPhone}
+              onCopyAddress={handleCopyAddress}
+              onOpenSocialChannel={(channel) => {
+                void dir.openInstitutionChannel(channel);
+              }}
+            />
+          ) : null}
+        </BottomSheetModal>
+      ) : null}
 
       <DirectoryDepartmentSheet
         visible={deptSheetVisible}
         departmentOptions={dir.departmentOptions}
+        departmentCounts={dir.departmentCounts}
         departmentFilter={dir.departmentFilter}
         onSelect={handleSelectDepartment}
         onClose={() => setDeptSheetVisible(false)}
@@ -805,7 +773,7 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     minHeight: 0,
   },
-  searchRow: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
@@ -814,71 +782,27 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  nearbyBtn: {
-    width: 44,
-    height: 44,
+  modeSwitchBtn: {
+    minHeight: TOUCH_TARGET.minSize,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.button,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: SPACING.xs + 2,
     flexShrink: 0,
   },
-  locationActiveRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
+  modeSwitchText: {
+    fontFamily: FONT_FAMILY.semiBold,
   },
-  locationActiveTextCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-    flexShrink: 1,
-  },
-  locationActiveText: {
-    fontFamily: FONT_FAMILY.medium,
-    flexShrink: 1,
-  },
-  clearLocationBtn: {
-    minHeight: TOUCH_TARGET.segmentedHeight,
-    paddingHorizontal: SPACING.sm + 2,
-    borderRadius: RADII.button,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clearLocationText: {
-    fontFamily: FONT_FAMILY.medium,
-  },
-  privacyNote: {
-    fontFamily: FONT_FAMILY.regular,
-    lineHeight: LINE_HEIGHTS.body,
-  },
-  noticeWrap: {
-    gap: SPACING.sm,
-  },
-  filtersRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '100%',
-  },
-  viewControlsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-    width: '100%',
-  },
-  viewControlsSpacer: {
-    flex: 1,
-  },
-  typeScroll: {
-    flex: 1,
-    minWidth: 0,
+  chipsScrollWrap: {
+    flexGrow: 0,
   },
   chipsScroll: {
-    gap: SPACING.sm,
-    paddingVertical: 2,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: SPACING.sm,
+    paddingVertical: 1,
   },
   filterChip: {
     minHeight: TOUCH_TARGET.minSize,
@@ -888,44 +812,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
   },
+  iconChip: {
+    flexDirection: 'row',
+    gap: SPACING.xs + 2,
+  },
   filterChipText: {
     fontFamily: FONT_FAMILY.semiBold,
   },
-  deptChip: {
-    minHeight: TOUCH_TARGET.minSize,
-    maxWidth: 126,
-    paddingHorizontal: SPACING.sm,
-    borderRadius: RADII.pill,
+  contextRow: {
+    minHeight: 24,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  contextText: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONT_FAMILY.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  clearLinkBtn: {
+    minHeight: TOUCH_TARGET.minSize,
+    paddingHorizontal: SPACING.sm,
     justifyContent: 'center',
-    gap: SPACING.xs,
     flexShrink: 0,
   },
-  deptChipText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    flexShrink: 1,
+  clearLinkText: {
+    fontFamily: FONT_FAMILY.bold,
   },
-  viewToggle: {
-    marginLeft: 'auto',
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 14,
-    padding: 2,
-    gap: 2,
-    minHeight: TOUCH_TARGET.minSize,
+  privacyNote: {
+    fontFamily: FONT_FAMILY.regular,
   },
-  viewToggleBtn: {
-    minHeight: TOUCH_TARGET.segmentedHeight,
-    borderRadius: 10,
-    paddingHorizontal: SPACING.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-  },
-  viewToggleText: {
-    fontFamily: FONT_FAMILY.semiBold,
+  noticeWrap: {
+    gap: SPACING.sm,
   },
   wideSplit: {
     flex: 1,
@@ -948,35 +868,15 @@ const styles = StyleSheet.create({
   },
   mapStage: {
     flex: 1,
-    minHeight: 280,
-    position: 'relative',
-  },
-  mapCardOverlay: {
-    position: 'absolute',
-    left: SPACING.sm,
-    right: SPACING.sm,
-    bottom: SPACING.lg + SPACING.sm,
+    minHeight: 260,
   },
   listFlex: {
     flex: 1,
     minHeight: 0,
   },
-  listContent: {
-    paddingBottom: SPACING.xxl,
-  },
-  listHeaderContent: {
-    gap: SPACING.md,
-  },
-  listHeader: {
-    paddingTop: SPACING.xs,
-  },
-  listTitle: {
-    fontFamily: FONT_FAMILY.bold,
-  },
   mapFallback: {
     flex: 1,
     minHeight: 240,
-    marginBottom: SPACING.lg,
     borderRadius: RADII.card,
     overflow: 'hidden',
     padding: SPACING.lg,
@@ -993,12 +893,9 @@ const styles = StyleSheet.create({
   emptyTitle: {
     textAlign: 'center',
     fontFamily: FONT_FAMILY.bold,
-    lineHeight: LINE_HEIGHTS.body,
   },
   emptyText: {
     textAlign: 'center',
     fontFamily: FONT_FAMILY.regular,
-    lineHeight: LINE_HEIGHTS.body,
   },
 });
-

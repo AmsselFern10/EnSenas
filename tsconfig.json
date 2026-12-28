@@ -26,6 +26,9 @@
     "supabase/functions/admin-dashboard",
     "supabase/functions/admin-catalog",
     "supabase/functions/admin-media",
-    "supabase/functions/admin-ai-models"
+    "supabase/functions/admin-ai-models",
+    "supabase/functions/admin-contents",
+    "supabase/functions/admin-moderation",
+    "supabase/functions/admin-users"
   ]
 }

@@ -1,9 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,7 +11,6 @@ import type { MotivoReporte } from '@/data/supabase/types';
 import { BottomSheetModal } from '@/ui/components/BottomSheetModal';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
-import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
@@ -108,196 +104,171 @@ export const ForumReportModal = memo(function ForumReportModal({
       visible={visible}
       onClose={onClose}
       title={`Reportar ${targetTypeLabel}`}
-      scrollable={false}
       footer={
-        <View style={styles.footerActions}>
-          <PrimaryButton
-            label="Enviar reporte"
-            onPress={handleConfirm}
-            loading={submitting}
-            icon={<Flag size={18} color={colors.onPrimary} weight="bold" />}
-          />
-          <SecondaryButton
-            label="Cancelar"
-            onPress={onClose}
-            disabled={submitting}
-          />
-        </View>
+        <PrimaryButton
+          label="Enviar reporte"
+          onPress={handleConfirm}
+          loading={submitting}
+          disabled={!detailValidation.valid}
+          icon={<Flag size={18} color={colors.onPrimary} weight="bold" />}
+        />
       }
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardWrap}
+      {submitError ? (
+        <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <MultichannelFeedback tone="error" message={submitError} />
+        </View>
+      ) : null}
+
+      <Text
+        style={[
+          styles.lead,
+          {
+            color: colors.textSecondary,
+            fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+          },
+        ]}
       >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.scrollContent}
-        >
-          {submitError ? (
-            <View accessibilityRole="alert" accessibilityLiveRegion="assertive">
-              <MultichannelFeedback tone="error" message={submitError} />
-            </View>
-          ) : null}
+        Elige el motivo que mejor describe la situación. Si 3 personas distintas reportan este contenido, se oculta automáticamente para revisión.
+      </Text>
 
-          <Text
-            style={[
-              styles.lead,
-              {
-                color: colors.textSecondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
-              },
-            ]}
-          >
-            Elige el motivo que mejor describe la situación. Si 3 personas distintas reportan este contenido, se oculta automáticamente para revisión.
-          </Text>
-
-          <View accessibilityRole="radiogroup" style={styles.optionsList}>
-            {FORUM_REPORT_REASONS.map((reason) => {
-              const selected = selectedReason === reason.value;
-              const focused = focusedReason === reason.value;
-              return (
-                <Pressable
-                  key={reason.value}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
-                  accessibilityLabel={`${reason.label}. ${reason.helper}`}
-                  onFocus={() => setFocusedReason(reason.value)}
-                  onBlur={() => setFocusedReason(null)}
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    setSelectedReason(reason.value);
-                    if (submitError) setSubmitError(null);
-                  }}
-                  style={({ pressed }) => [
-                    styles.optionCard,
-                    {
-                      backgroundColor: selected
-                        ? colors.primarySoft
-                        : colors.background,
-                      borderColor: focused || selected ? colors.primary : colors.border,
-                      borderWidth:
-                        focused || selected ? Math.max(borderWidth, 2) : borderWidth,
-                      opacity: pressed ? 0.8 : 1,
-                    },
-                  ]}
-                >
-                  <View style={styles.optionTextCol}>
-                    <Text
-                      style={[
-                        styles.optionTitle,
-                        {
-                          color: colors.textPrimary,
-                          fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-                        },
-                      ]}
-                    >
-                      {reason.label}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.optionHelper,
-                        {
-                          color: colors.textSecondary,
-                          fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                        },
-                      ]}
-                    >
-                      {reason.helper}
-                    </Text>
-                  </View>
-                  {selected ? (
-                    <CheckCircle size={20} color={colors.primary} weight="fill" />
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {selectedReason === 'OTRO' ? (
-            <View style={styles.detailGroup}>
-              <View style={styles.detailLabelRow}>
+      <View accessibilityRole="radiogroup" style={styles.optionsList}>
+        {FORUM_REPORT_REASONS.map((reason) => {
+          const selected = selectedReason === reason.value;
+          const focused = focusedReason === reason.value;
+          return (
+            <Pressable
+              key={reason.value}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected }}
+              accessibilityLabel={`${reason.label}. ${reason.helper}`}
+              onFocus={() => setFocusedReason(reason.value)}
+              onBlur={() => setFocusedReason(null)}
+              onPress={() => {
+                triggerSelectionHaptic();
+                setSelectedReason(reason.value);
+                if (submitError) setSubmitError(null);
+              }}
+              style={({ pressed }) => [
+                styles.optionCard,
+                {
+                  backgroundColor: selected
+                    ? colors.primarySoft
+                    : colors.background,
+                  borderColor: focused || selected ? colors.primary : colors.border,
+                  borderWidth:
+                    focused || selected ? Math.max(borderWidth, 2) : borderWidth,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <View style={styles.optionTextCol}>
                 <Text
-                  nativeID="forum-report-detail-label"
                   style={[
-                    styles.detailLabel,
+                    styles.optionTitle,
                     {
                       color: colors.textPrimary,
                       fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
                     },
                   ]}
                 >
-                  Cuéntanos brevemente qué ocurrió
+                  {reason.label}
                 </Text>
                 <Text
                   style={[
-                    styles.counterText,
+                    styles.optionHelper,
                     {
                       color: colors.textSecondary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                    },
-                  ]}
-                >
-                  {`${detail.trim().length}/${FORUM_REPORT_DETAIL_MAX_LENGTH}`}
-                </Text>
-              </View>
-              <TextInput
-                accessibilityLabel="Detalle del motivo del reporte"
-                accessibilityLabelledBy="forum-report-detail-label"
-                value={detail}
-                onChangeText={(value) => {
-                  setDetail(value);
-                  if (submitError) setSubmitError(null);
-                }}
-                placeholder="Describe el problema con respeto (mínimo 5 caracteres)..."
-                placeholderTextColor={colors.textSecondary}
-                multiline
-                textAlignVertical="top"
-                maxLength={FORUM_REPORT_DETAIL_MAX_LENGTH}
-                style={[
-                  styles.detailInput,
-                  {
-                    backgroundColor: colors.background,
-                    borderColor:
-                      showError && detailValidation.error
-                        ? colors.error
-                        : colors.border,
-                    borderWidth,
-                    color: colors.textPrimary,
-                  },
-                ]}
-              />
-              {showError && detailValidation.error ? (
-                <Text
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
-                  style={[
-                    styles.errorText,
-                    {
-                      color: colors.error,
                       fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
                     },
                   ]}
                 >
-                  {detailValidation.error}
+                  {reason.helper}
                 </Text>
+              </View>
+              {selected ? (
+                <CheckCircle size={20} color={colors.primary} weight="fill" />
               ) : null}
-            </View>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {selectedReason === 'OTRO' ? (
+        <View style={styles.detailGroup}>
+          <View style={styles.detailLabelRow}>
+            <Text
+              nativeID="forum-report-detail-label"
+              style={[
+                styles.detailLabel,
+                {
+                  color: colors.textPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+                },
+              ]}
+            >
+              Cuéntanos brevemente qué ocurrió
+            </Text>
+            <Text
+              style={[
+                styles.counterText,
+                {
+                  color: colors.textSecondary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              {`${detail.trim().length}/${FORUM_REPORT_DETAIL_MAX_LENGTH}`}
+            </Text>
+          </View>
+          <TextInput
+            accessibilityLabel="Detalle del motivo del reporte"
+            accessibilityLabelledBy="forum-report-detail-label"
+            value={detail}
+            onChangeText={(value) => {
+              setDetail(value);
+              if (submitError) setSubmitError(null);
+            }}
+            placeholder="Describe el problema (mín. 5 caracteres)..."
+            placeholderTextColor={colors.textSecondary}
+            multiline
+            textAlignVertical="top"
+            maxLength={FORUM_REPORT_DETAIL_MAX_LENGTH}
+            style={[
+              styles.detailInput,
+              {
+                backgroundColor: colors.background,
+                borderColor:
+                  showError && detailValidation.error
+                    ? colors.error
+                    : colors.border,
+                borderWidth,
+                color: colors.textPrimary,
+              },
+            ]}
+          />
+          {showError && detailValidation.error ? (
+            <Text
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              style={[
+                styles.errorText,
+                {
+                  color: colors.error,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                },
+              ]}
+            >
+              {detailValidation.error}
+            </Text>
           ) : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </View>
+      ) : null}
     </BottomSheetModal>
   );
 });
 
 const styles = StyleSheet.create({
-  keyboardWrap: {
-    flexShrink: 1,
-  },
-  scrollContent: {
-    gap: SPACING.md,
-    paddingBottom: SPACING.xs,
-  },
   lead: {
     fontFamily: FONT_FAMILY.regular,
     lineHeight: LINE_HEIGHTS.body,
@@ -356,8 +327,5 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontFamily: FONT_FAMILY.medium,
-  },
-  footerActions: {
-    gap: SPACING.sm,
   },
 });

@@ -7,6 +7,7 @@ import {
   culturalQuizReducer,
   evaluateQuizOption,
   INITIAL_CULTURAL_QUIZ_STATE,
+  type QuizAttemptAnswerRecord,
   type QuizAttemptQuestion,
   type QuizOptionEvaluation,
 } from '../utils/culturalQuiz';
@@ -14,6 +15,7 @@ import {
 export interface UseCulturalQuizOptions {
   sectionSlug: string;
   quizBank: readonly CulturalQuizQuestion[];
+  loading?: boolean;
   onSaveResult?: (slug: string, score: number, total: number) => Promise<void> | void;
   onProgressChange?: (inProgress: boolean) => void;
 }
@@ -25,6 +27,8 @@ export interface CulturalQuizController {
   selectedOptionId: string | null;
   isAnswered: boolean;
   correctCount: number;
+  answers: readonly QuizAttemptAnswerRecord[];
+  wrongAnswers: readonly QuizAttemptAnswerRecord[];
   lastResult: { score: number; total: number } | null;
   currentQuestion: QuizAttemptQuestion | null;
   evaluation: QuizOptionEvaluation | null;
@@ -38,6 +42,7 @@ export interface CulturalQuizController {
 export function useCulturalQuiz({
   sectionSlug,
   quizBank,
+  loading = false,
   onSaveResult,
   onProgressChange,
 }: UseCulturalQuizOptions): CulturalQuizController {
@@ -54,6 +59,7 @@ export function useCulturalQuiz({
   const autoStartedRef = useRef(false);
   const attemptNumberRef = useRef(0);
   const previousSignatureRef = useRef<string | null>(null);
+  const seenSourceIdsRef = useRef<string[]>([]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -76,10 +82,17 @@ export function useCulturalQuiz({
     startLockRef.current = true;
 
     const nextAttemptNumber = attemptNumberRef.current + 1;
+    const bankSize = quizBank.length;
+    const seenIds = seenSourceIdsRef.current;
+    // Si ya se cubrieron casi todas las preguntas, reiniciar el ciclo conservando la última ronda
+    const excludeSourceIds =
+      seenIds.length >= bankSize && bankSize > 0 ? [] : seenIds;
+
     const nextAttempt = buildCulturalQuizAttempt({
       sectionSlug,
       bank: quizBank,
       previousSignature: previousSignatureRef.current,
+      excludeSourceIds,
       attemptNumber: nextAttemptNumber,
     });
 
@@ -92,6 +105,9 @@ export function useCulturalQuiz({
       return;
     }
 
+    const addedIds = nextAttempt.questions.map((q) => q.sourceId);
+    const mergedSeen = new Set([...excludeSourceIds, ...addedIds]);
+    seenSourceIdsRef.current = Array.from(mergedSeen);
     attemptNumberRef.current = nextAttemptNumber;
     previousSignatureRef.current = nextAttempt.signature;
     saveLockRef.current = false;
@@ -100,11 +116,23 @@ export function useCulturalQuiz({
     startLockRef.current = false;
   }, [quizBank, sectionSlug]);
 
+  const lastSlugRef = useRef(sectionSlug);
   useEffect(() => {
-    if (autoStartedRef.current) return;
+    if (lastSlugRef.current === sectionSlug) return;
+    lastSlugRef.current = sectionSlug;
+    autoStartedRef.current = false;
+    attemptNumberRef.current = 0;
+    previousSignatureRef.current = null;
+    seenSourceIdsRef.current = [];
+    saveLockRef.current = false;
+    setQuizNotice(null);
+  }, [sectionSlug]);
+
+  useEffect(() => {
+    if (loading || autoStartedRef.current) return;
     autoStartedRef.current = true;
     startNewAttempt();
-  }, [startNewAttempt]);
+  }, [loading, startNewAttempt]);
 
   useEffect(() => {
     const hasProgressInCourse =
@@ -173,6 +201,11 @@ export function useCulturalQuiz({
     dispatch({ type: 'NEXT' });
   }, []);
 
+  const wrongAnswers = useMemo(
+    () => state.answers.filter((item) => !item.isCorrect),
+    [state.answers],
+  );
+
   return {
     phase: state.phase,
     attempt: state.attempt,
@@ -180,6 +213,8 @@ export function useCulturalQuiz({
     selectedOptionId: state.selectedOptionId,
     isAnswered: state.isAnswered,
     correctCount: state.correctCount,
+    answers: state.answers,
+    wrongAnswers,
     lastResult: state.lastResult,
     currentQuestion,
     evaluation,

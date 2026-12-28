@@ -78,5 +78,53 @@ describe('Utilidades UTC-6 (America/Managua), normalización y seedLoader', () =
     expect(bundle.categorias).toHaveLength(11);
     expect(bundle.senas.length).toBeGreaterThanOrEqual(14);
     expect(bundle.recursos.length).toBeGreaterThanOrEqual(1);
+    expect(bundle.multimedia_senas).toEqual([]);
+  });
+
+  test('ensureSeedHydrated purga los 3 multimedia demo obsoletos de LETRA A y conserva los reales', async () => {
+    const initial = await ensureSeedHydrated();
+    const realMedia = {
+      id: 'fe691d6b-287b-4d25-93ab-f4e00f716418',
+      sena_id: '20000000-0000-4000-8000-000000000001',
+      tipo_recurso: 'VIDEO' as const,
+      etiqueta: 'Video 1',
+      storage_path: 'senas/20000000-0000-4000-8000-000000000001/video/real.mp4',
+      duracion_ms: 2500,
+      tamano_bytes: 500000,
+      es_referencial: false,
+      es_principal: false,
+      orden: 2,
+      activo: true,
+      created_at: '2026-12-28T00:00:00Z',
+      updated_at: '2026-12-28T00:00:00Z',
+    };
+    const obsoleteRows = [
+      '70000000-0000-4000-8000-000000000001',
+      '70000000-0000-4000-8000-000000000002',
+      '70000000-0000-4000-8000-000000000003',
+    ].map((id, idx) => ({
+      ...realMedia,
+      id,
+      storage_path: `alfabeto/letra-a/demo-${idx + 1}.mp4`,
+      es_referencial: true,
+      orden: idx + 1,
+    }));
+
+    await AsyncStorage.setItem(
+      STORAGE_KEYS.DICTIONARY_CACHE,
+      JSON.stringify({
+        version: '1.0.3',
+        categorias: initial.categorias,
+        senas: initial.senas,
+        multimedia_senas: [...obsoleteRows, realMedia],
+        tipos_actividad: initial.tipos_actividad,
+        articulos_culturales: initial.articulos_culturales,
+      }),
+    );
+
+    const hydrated = await ensureSeedHydrated();
+    expect(hydrated.version).toBe('1.0.4');
+    expect(hydrated.multimedia_senas).toHaveLength(1);
+    expect(hydrated.multimedia_senas[0].id).toBe(realMedia.id);
   });
 });

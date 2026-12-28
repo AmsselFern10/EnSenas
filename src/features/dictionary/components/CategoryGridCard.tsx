@@ -73,7 +73,7 @@ export const CategoryGridCard = memo(function CategoryGridCard({
 
       <View style={styles.textBlock}>
         <Text
-          numberOfLines={2}
+          numberOfLines={3}
           style={[
             styles.title,
             {
@@ -104,11 +104,11 @@ export const CategoryGridCard = memo(function CategoryGridCard({
 const styles = StyleSheet.create({
   card: {
     flex: 1,
-    minHeight: 128,
+    minHeight: 120,
     borderRadius: RADII.card,
     padding: SPACING.md + 2,
     justifyContent: 'space-between',
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   topRow: {
     flexDirection: 'row',
@@ -123,6 +123,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   textBlock: {
+    flexGrow: 1,
+    justifyContent: 'flex-end',
     gap: SPACING.xs,
   },
   title: {

@@ -11,12 +11,16 @@ import {
   CaretRight,
   Star,
 } from 'phosphor-react-native';
-import { isCameraEnabledCategoryName } from '@/ai/contract';
+import {
+  isActiveCameraModelCategoryName,
+  isCameraEnabledCategoryName,
+} from '@/ai/contract';
 import type { Sena } from '@/data/supabase/types';
 import { buildCameraHref } from '@/features/practice';
 import { CurvedHeader } from '@/ui/components/CurvedHeader';
 import { HandSignIcon } from '@/ui/components/HandSignIcon';
 import { IconButton } from '@/ui/components/IconButton';
+import { MetaChip } from '@/ui/components/MetaChip';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
 import { SecondaryButton } from '@/ui/components/SecondaryButton';
@@ -102,13 +106,18 @@ export function SignDetailScreen({
     categoryId: contextCategoryId,
   });
 
-  const canUseCamera = Boolean(
+  const isCameraTargetCategory = Boolean(
     sena &&
       sena.soporta_camara === true &&
       category &&
       category.activo === true &&
       isCameraEnabledCategoryName(category.nombre),
   );
+  const hasActiveCameraModel = Boolean(
+    category && isActiveCameraModelCategoryName(category.nombre),
+  );
+  const canUseCamera = isCameraTargetCategory && hasActiveCameraModel;
+  const cameraComingSoon = isCameraTargetCategory && !hasActiveCameraModel;
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -125,7 +134,8 @@ export function SignDetailScreen({
         !category ||
         category.id !== targetSena.categoria_id ||
         category.activo !== true ||
-        !isCameraEnabledCategoryName(category.nombre)
+        !isCameraEnabledCategoryName(category.nombre) ||
+        !isActiveCameraModelCategoryName(category.nombre)
       ) {
         return;
       }
@@ -247,6 +257,20 @@ export function SignDetailScreen({
         onOpenFullscreen={openFullscreen}
         onRetryMedia={retryMedia}
         onAllowCellular={allowCellularDownload}
+        onTryNextMedia={
+          mediaTabs.length > 1
+            ? () => {
+                const currentIndex = mediaTabs.findIndex(
+                  (tab) => tab.id === activeTab?.id,
+                );
+                const nextTab =
+                  mediaTabs[(currentIndex + 1 + mediaTabs.length) % mediaTabs.length];
+                if (nextTab && nextTab.id !== activeTab?.id) {
+                  selectMediaTab(nextTab.id);
+                }
+              }
+            : undefined
+        }
       />
 
       <SignFullscreenModal
@@ -459,6 +483,21 @@ export function SignDetailScreen({
               onPress={() => handlePracticePress(sena)}
               icon={<Camera size={20} color={colors.onPrimary} weight="bold" />}
             />
+          ) : cameraComingSoon ? (
+            <View style={styles.comingSoonRow}>
+              <MetaChip label="Próximamente" />
+              <Text
+                style={[
+                  styles.comingSoonText,
+                  {
+                    color: colors.textSecondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                  },
+                ]}
+              >
+                La práctica con cámara para esta categoría aún no tiene modelo IA activo.
+              </Text>
+            </View>
           ) : (
             <MultichannelFeedback
               tone="info"
@@ -543,13 +582,23 @@ const styles = StyleSheet.create({
   },
   footer: {
     paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
+    paddingVertical: SPACING.sm,
   },
   footerInner: {
     width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
+    gap: SPACING.xs + 2,
+  },
+  comingSoonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: SPACING.sm,
+  },
+  comingSoonText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.medium,
+    lineHeight: LINE_HEIGHTS.compact,
   },
   missingWrap: {
     flex: 1,

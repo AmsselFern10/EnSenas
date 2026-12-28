@@ -10,10 +10,20 @@ export const FORUM_EDIT_WINDOW_MS = 15 * 60 * 1000;
 export const FORUM_REPORT_THRESHOLD = 3;
 export const FORUM_MAX_COMMENT_DEPTH = 2;
 
+export const FORUM_TITLE_MIN_LENGTH = 5;
+export const FORUM_TITLE_MAX_LENGTH = 150;
+export const FORUM_BODY_MIN_LENGTH = 1;
+export const FORUM_BODY_MAX_LENGTH = 5000;
+export const FORUM_COMMENT_MIN_LENGTH = 1;
+export const FORUM_COMMENT_MAX_LENGTH = 2000;
+export const FORUM_COMMENT_LIMIT = 100;
+
 export const FORUM_REPORT_DETAIL_MIN_LENGTH = 5;
 export const FORUM_REPORT_DETAIL_MAX_LENGTH = 300;
 export const FORUM_SEARCH_QUERY_MAX_LENGTH = 100;
 export const FORUM_DEFAULT_AUTHOR_ALIAS = 'Aprendiz EnSeñas';
+export const FORUM_UNSAFE_LINK_ERROR_MESSAGE =
+  'Por seguridad, usa únicamente enlaces web normales (https://) o texto plano.';
 
 export type ForumSortOrder = 'RECIENTES' | 'ANTIGUOS' | 'MAS_VOTADOS';
 export type ForumDateRangeFilter = 'ALL' | 'TODAY' | 'DAYS_7' | 'DAYS_30';

@@ -1,10 +1,11 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
+  type ListRenderItemInfo,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -16,9 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   ChatCircle,
-  Flag,
-  PencilSimple,
-  Trash,
+  DotsThree,
   WifiSlash,
 } from 'phosphor-react-native';
 import { buildAuthAccessHref } from '@/features/auth';
@@ -31,20 +30,29 @@ import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
-import { ForumThreadCommentsSection } from '../components/ForumThreadCommentsSection';
+import {
+  ForumActionMenuSheet,
+  type ForumActionMenuTarget,
+} from '../components/ForumActionMenuSheet';
+import { ForumCommentBranch } from '../components/ForumThreadCommentsSection';
 import { ForumCommentEditSheet } from '../components/ForumCommentEditSheet';
 import { ForumConfirmModal } from '../components/ForumConfirmModal';
 import { ForumGuestReadOnlyModal } from '../components/ForumGuestReadOnlyModal';
 import { ForumReplyDock } from '../components/ForumReplyDock';
 import { ForumReportModal } from '../components/ForumReportModal';
 import { ForumThreadFormSheet } from '../components/ForumThreadFormSheet';
+import { ForumToast } from '../components/ForumToast';
 import { ForumVotePill } from '../components/ForumVotePill';
-import type { ForumActionResult } from '../hooks/useForumFeed';
+import type {
+  ForumActionResult,
+  ForumBannerNotice,
+} from '../hooks/forumFeedTypes';
 import { useForumThreadDetail } from '../hooks/useForumThreadDetail';
 import {
   canEditForumContent,
-  checkPedagogicalLexicon,
+  FORUM_DEFAULT_AUTHOR_ALIAS,
   formatForumRelativeTime,
+  type ForumCommentNode,
   getForumTagLabel,
   wasForumContentEdited,
 } from '../utils/forumRules';
@@ -55,9 +63,10 @@ export interface ForumThreadDetailScreenProps {
 
 /**
  * Pantalla 4.2 — Detalle de Hilo del Foro Comunitario:
- * - Cabecera curva compacta (20 dp) con retorno seguro.
- * - Publicación principal con votos, reporte, edición limitada a 15 min y borrado propio.
- * - Árbol de comentarios de máximo 2 niveles y barra de respuesta accesible.
+ * - Cabecera curva compacta (20 dp) sin etiqueta duplicada.
+ * - Publicación principal limpia con menú contextual `•••` y votos planos.
+ * - Lista virtualizada `FlatList` de comentarios (máx. 2 niveles) con línea
+ *   guía vertical continua y barra de respuesta con estado aislado.
  */
 export function ForumThreadDetailScreen({
   threadId,
@@ -70,13 +79,13 @@ export function ForumThreadDetailScreen({
 
   const detail = useForumThreadDetail(threadId);
 
-  const [replyText, setReplyText] = useState('');
   const [replyTarget, setReplyTarget] = useState<ForumCommentView | null>(null);
   const [submittingReply, setSubmittingReply] = useState(false);
-  const [inlineNotice, setInlineNotice] = useState<string | null>(null);
+  const [localToast, setLocalToast] = useState<ForumBannerNotice | null>(null);
   const replyLockRef = useRef(false);
 
   const [guestModalAction, setGuestModalAction] = useState<string | null>(null);
+  const [menuTarget, setMenuTarget] = useState<ForumActionMenuTarget | null>(null);
   const [editingThreadOpen, setEditingThreadOpen] = useState(false);
   const [editingComment, setEditingComment] = useState<ForumCommentView | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<
@@ -86,10 +95,25 @@ export function ForumThreadDetailScreen({
     { kind: 'thread' } | { kind: 'comment'; comment: ForumCommentView } | null
   >(null);
 
-  const pedagogicalNotice = useMemo(
-    () => checkPedagogicalLexicon(replyText),
-    [replyText],
-  );
+  const commentById = useMemo(() => {
+    const map = new Map<string, ForumCommentView>();
+    for (const node of detail.commentTree) {
+      map.set(node.comment.id, node.comment);
+      for (const reply of node.replies) {
+        map.set(reply.id, reply);
+      }
+    }
+    return map;
+  }, [detail.commentTree]);
+
+  const activeToast = detail.bannerNotice ?? localToast;
+
+  const handleDismissToast = useCallback(() => {
+    if (detail.bannerNotice) {
+      detail.clearBannerNotice();
+    }
+    setLocalToast(null);
+  }, [detail]);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -110,24 +134,28 @@ export function ForumThreadDetailScreen({
     [detail.currentUserId, detail.isAuthenticated],
   );
 
-  const handleSendReply = useCallback(async () => {
-    if (replyLockRef.current || submittingReply) return;
-    if (!requireAuthOrPrompt('responder en este hilo')) return;
+  const handleSendReply = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (replyLockRef.current || submittingReply) return false;
+      if (!requireAuthOrPrompt('responder en este hilo')) return false;
 
-    replyLockRef.current = true;
-    setSubmittingReply(true);
-    try {
-      const result = await detail.addComment(replyText, replyTarget?.id ?? null);
-      if (result.ok) {
-        setReplyText('');
-        setReplyTarget(null);
-        setInlineNotice(null);
+      replyLockRef.current = true;
+      setSubmittingReply(true);
+      try {
+        const result = await detail.addComment(text, replyTarget?.id ?? null);
+        if (result.ok) {
+          setReplyTarget(null);
+          setLocalToast(null);
+          return true;
+        }
+        return false;
+      } finally {
+        replyLockRef.current = false;
+        setSubmittingReply(false);
       }
-    } finally {
-      replyLockRef.current = false;
-      setSubmittingReply(false);
-    }
-  }, [detail, replyTarget?.id, replyText, requireAuthOrPrompt, submittingReply]);
+    },
+    [detail, replyTarget?.id, requireAuthOrPrompt, submittingReply],
+  );
 
   const handleVoteThread = useCallback(
     (tipoVoto: TipoVoto) => {
@@ -153,29 +181,57 @@ export function ForumThreadDetailScreen({
     [requireAuthOrPrompt],
   );
 
-  const handleRequestEditThread = useCallback(() => {
+  const handleOpenThreadMenu = useCallback(() => {
     if (!detail.visibleThread) return;
-    if (!requireAuthOrPrompt('editar tu publicación')) return;
-    const check = canEditForumContent({
-      authorId: detail.visibleThread.usuario_id,
-      currentUserId: detail.currentUserId,
-      isAuthenticated: detail.isAuthenticated,
+    setMenuTarget({
+      kind: 'thread',
+      id: detail.visibleThread.id,
+      usuario_id: detail.visibleThread.usuario_id,
       estado: detail.visibleThread.estado,
-      createdAt: detail.visibleThread.created_at,
+      created_at: detail.visibleThread.created_at,
+      alreadyReported: detail.threadReported,
     });
-    if (!check.allowed) {
-      void detail.editThread({
-        titulo: detail.visibleThread.titulo,
-        cuerpo: detail.visibleThread.cuerpo,
-        etiqueta: detail.visibleThread.etiqueta,
-      });
-      return;
-    }
-    setEditingThreadOpen(true);
-  }, [detail, requireAuthOrPrompt]);
+  }, [detail.threadReported, detail.visibleThread]);
 
-  const handleRequestEditComment = useCallback(
-    (comment: ForumCommentView) => {
+  const handleOpenCommentMenu = useCallback(
+    (comment: ForumCommentView, isReply: boolean) => {
+      setMenuTarget({
+        kind: isReply ? 'reply' : 'comment',
+        id: comment.id,
+        usuario_id: comment.usuario_id,
+        estado: comment.estado,
+        created_at: comment.created_at,
+        alreadyReported: Boolean(detail.reportedComments[comment.id]),
+      });
+    },
+    [detail.reportedComments],
+  );
+
+  const handleMenuEdit = useCallback(
+    (target: ForumActionMenuTarget) => {
+      if (target.kind === 'thread') {
+        if (!detail.visibleThread) return;
+        if (!requireAuthOrPrompt('editar tu publicación')) return;
+        const check = canEditForumContent({
+          authorId: detail.visibleThread.usuario_id,
+          currentUserId: detail.currentUserId,
+          isAuthenticated: detail.isAuthenticated,
+          estado: detail.visibleThread.estado,
+          createdAt: detail.visibleThread.created_at,
+        });
+        if (!check.allowed) {
+          setLocalToast({
+            tone: 'warning',
+            message: 'La ventana de 15 minutos para editar ya venció.',
+          });
+          return;
+        }
+        setEditingThreadOpen(true);
+        return;
+      }
+
+      const comment = commentById.get(target.id);
+      if (!comment) return;
       if (!requireAuthOrPrompt('editar tu comentario')) return;
       const check = canEditForumContent({
         authorId: comment.usuario_id,
@@ -185,12 +241,56 @@ export function ForumThreadDetailScreen({
         createdAt: comment.created_at,
       });
       if (!check.allowed) {
-        void detail.editComment(comment.id, comment.contenido);
+        setLocalToast({
+          tone: 'warning',
+          message: 'La ventana de 15 minutos para editar ya venció.',
+        });
         return;
       }
       setEditingComment(comment);
     },
-    [detail, requireAuthOrPrompt],
+    [commentById, detail.currentUserId, detail.isAuthenticated, detail.visibleThread, requireAuthOrPrompt],
+  );
+
+  const handleMenuDelete = useCallback(
+    (target: ForumActionMenuTarget) => {
+      if (target.kind === 'thread') {
+        setDeleteTarget({ kind: 'thread' });
+        return;
+      }
+      const comment = commentById.get(target.id);
+      if (!comment) return;
+      setDeleteTarget({ kind: 'comment', comment });
+    },
+    [commentById],
+  );
+
+  const handleMenuReport = useCallback(
+    (target: ForumActionMenuTarget) => {
+      const actionLabel =
+        target.kind === 'thread'
+          ? 'reportar esta publicación'
+          : target.kind === 'reply'
+            ? 'reportar esta respuesta'
+            : 'reportar este comentario';
+      if (!requireAuthOrPrompt(actionLabel)) return;
+      if (target.alreadyReported) {
+        setLocalToast({
+          tone: 'info',
+          message:
+            'Ya enviaste un reporte para este contenido. Gracias por ayudar a cuidar el espacio.',
+        });
+        return;
+      }
+      if (target.kind === 'thread') {
+        setReportTarget({ kind: 'thread' });
+        return;
+      }
+      const comment = commentById.get(target.id);
+      if (!comment) return;
+      setReportTarget({ kind: 'comment', comment });
+    },
+    [commentById, requireAuthOrPrompt],
   );
 
   const handleConfirmDelete = useCallback(async (): Promise<ForumActionResult> => {
@@ -224,9 +324,6 @@ export function ForumThreadDetailScreen({
   );
 
   const thread = detail.visibleThread;
-  const isThreadAuthor = Boolean(
-    thread && detail.currentUserId && thread.usuario_id === detail.currentUserId,
-  );
   const threadEditCheck = thread
     ? canEditForumContent({
         authorId: thread.usuario_id,
@@ -245,6 +342,269 @@ export function ForumThreadDetailScreen({
         createdAt: editingComment.created_at,
       })
     : null;
+
+  const keyExtractor = useCallback(
+    (item: ForumCommentNode<ForumCommentView>) => item.comment.id,
+    [],
+  );
+
+  const renderCommentBranch = useCallback(
+    ({ item }: ListRenderItemInfo<ForumCommentNode<ForumCommentView>>) => (
+      <View style={[styles.listRowWrap, { maxWidth: maxContentWidth }]}>
+        <ForumCommentBranch
+          node={item}
+          threadIsActive={thread?.estado === 'ACTIVO'}
+          commentVotes={detail.commentVotes}
+          onReply={handleRequestReplyToComment}
+          onVote={handleVoteComment}
+          onOpenMenu={handleOpenCommentMenu}
+        />
+      </View>
+    ),
+    [
+      detail.commentVotes,
+      handleOpenCommentMenu,
+      handleRequestReplyToComment,
+      handleVoteComment,
+      maxContentWidth,
+      thread?.estado,
+    ],
+  );
+
+  const listHeader = useMemo(() => {
+    if (!thread) return undefined;
+    const isEdited = wasForumContentEdited(thread.created_at, thread.updated_at);
+    const authorAlias = thread.autor_alias ?? FORUM_DEFAULT_AUTHOR_ALIAS;
+
+    return (
+      <View style={[styles.listHeaderWrap, { maxWidth: maxContentWidth }]}>
+        {detail.fromCache ? (
+          <View
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.offlineStrip,
+              {
+                backgroundColor: colors.secondarySoft,
+                borderColor: colors.secondaryBorder,
+                borderWidth,
+              },
+            ]}
+          >
+            <WifiSlash size={18} color={colors.secondary} weight="bold" />
+            <Text
+              style={[
+                styles.offlineText,
+                {
+                  color: colors.textPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                },
+              ]}
+            >
+              Sin conexión. Estás viendo los datos guardados en tu teléfono.
+            </Text>
+          </View>
+        ) : null}
+
+        <View
+          style={[
+            styles.mainPostCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+            },
+          ]}
+        >
+          <View style={styles.postHeaderRow}>
+            <View
+              style={[
+                styles.tagPill,
+                {
+                  backgroundColor: colors.secondarySoft,
+                  borderColor: colors.secondaryBorder,
+                  borderWidth,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.tagPillText,
+                  {
+                    color: colors.secondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                  },
+                ]}
+              >
+                {getForumTagLabel(thread.etiqueta)}
+              </Text>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Opciones de la publicación ${thread.titulo}`}
+              hitSlop={4}
+              onPress={() => {
+                triggerSelectionHaptic();
+                handleOpenThreadMenu();
+              }}
+              style={({ pressed }) => [
+                styles.menuBtn,
+                { opacity: pressed ? 0.65 : 1 },
+              ]}
+            >
+              <DotsThree size={24} color={colors.textSecondary} weight="bold" />
+            </Pressable>
+          </View>
+
+          <Text
+            style={[
+              styles.postAuthorMeta,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              },
+            ]}
+          >
+            {`${authorAlias} · ${formatForumRelativeTime(thread.created_at)}${isEdited ? ' · editado' : ''}`}
+          </Text>
+
+          {thread.estado === 'OCULTO_PREVENTIVO' ? (
+            <MultichannelFeedback
+              tone="warning"
+              message="Esta publicación alcanzó reportes preventivos y solo tú puedes verla mientras se revisa."
+            />
+          ) : null}
+
+          <Text
+            accessibilityRole="header"
+            style={[
+              styles.postTitle,
+              {
+                color: colors.textPrimary,
+                fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding, 'h1'),
+              },
+            ]}
+          >
+            {thread.titulo}
+          </Text>
+
+          <Text
+            selectable
+            style={[
+              styles.postBody,
+              {
+                color: colors.textPrimary,
+                fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+              },
+            ]}
+          >
+            {thread.cuerpo}
+          </Text>
+
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+          <View style={styles.postFooterRow}>
+            <ForumVotePill
+              count={thread.votos_count}
+              activeVote={detail.threadVote}
+              disabled={thread.estado !== 'ACTIVO'}
+              onVote={handleVoteThread}
+            />
+
+            <View style={styles.commentStat}>
+              <ChatCircle size={18} color={colors.textSecondary} weight="regular" />
+              <Text
+                style={[
+                  styles.commentStatText,
+                  {
+                    color: colors.textSecondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                  },
+                ]}
+              >
+                {`${detail.visibleCommentCount}`}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.commentsHeader}>
+          <Text
+            style={[
+              styles.commentsTitle,
+              {
+                color: colors.textPrimary,
+                fontSize: scaleFont(BASE_FONT_SIZES.body + 1, 'rowTitle'),
+              },
+            ]}
+          >
+            {`Comentarios (${detail.visibleCommentCount})`}
+          </Text>
+        </View>
+      </View>
+    );
+  }, [
+    borderWidth,
+    colors,
+    detail.fromCache,
+    detail.threadVote,
+    detail.visibleCommentCount,
+    handleOpenThreadMenu,
+    handleVoteThread,
+    maxContentWidth,
+    scaleFont,
+    thread,
+    triggerSelectionHaptic,
+  ]);
+
+  const listEmpty = useMemo(
+    () => (
+      <View style={[styles.listRowWrap, { maxWidth: maxContentWidth }]}>
+        <View
+          style={[
+            styles.emptyCommentsCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.stateText,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+              },
+            ]}
+          >
+            Aún no hay comentarios. ¡Comparte el primero con respeto!
+          </Text>
+        </View>
+      </View>
+    ),
+    [borderWidth, colors, maxContentWidth, scaleFont],
+  );
+
+  const listFooter = useMemo(() => {
+    if (!detail.hasMoreComments) return undefined;
+    return (
+      <View style={[styles.listFooterWrap, { maxWidth: maxContentWidth }]}>
+        <SecondaryButton
+          label={
+            detail.loadingMoreComments
+              ? 'Cargando comentarios...'
+              : 'Cargar más comentarios'
+          }
+          onPress={() => {
+            void detail.loadMoreComments();
+          }}
+          disabled={detail.loadingMoreComments}
+        />
+      </View>
+    );
+  }, [detail, maxContentWidth]);
 
   return (
     <SafeAreaView
@@ -277,18 +637,6 @@ export function ForumThreadDetailScreen({
             >
               Detalle del hilo
             </Text>
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.headerSubtitle,
-                {
-                  color: colors.headerSubtleText,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                },
-              ]}
-            >
-              {thread ? getForumTagLabel(thread.etiqueta) : 'Foro comunitario'}
-            </Text>
           </View>
         </View>
       </CurvedHeader>
@@ -297,49 +645,9 @@ export function ForumThreadDetailScreen({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flexContainer}
       >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.scrollContent}
-        >
-          <View style={[styles.body, { maxWidth: maxContentWidth }]}>
-            {detail.fromCache ? (
-              <View
-                accessibilityLiveRegion="polite"
-                style={[
-                  styles.offlineStrip,
-                  {
-                    backgroundColor: colors.secondarySoft,
-                    borderColor: colors.secondaryBorder,
-                    borderWidth,
-                  },
-                ]}
-              >
-                <WifiSlash size={18} color={colors.secondary} weight="bold" />
-                <Text
-                  style={[
-                    styles.offlineText,
-                    {
-                      color: colors.textPrimary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                    },
-                  ]}
-                >
-                  Sin conexión. Estás viendo los datos guardados en tu teléfono.
-                </Text>
-              </View>
-            ) : null}
-
-            {detail.bannerNotice ? (
-              <MultichannelFeedback
-                tone={detail.bannerNotice.tone}
-                message={detail.bannerNotice.message}
-              />
-            ) : inlineNotice ? (
-              <MultichannelFeedback tone="warning" message={inlineNotice} />
-            ) : null}
-
-            {detail.loading ? (
+        <View style={styles.flexContainer}>
+          {detail.loading ? (
+            <View style={[styles.stateOuter, { maxWidth: maxContentWidth }]}>
               <View
                 style={[
                   styles.stateCard,
@@ -363,7 +671,9 @@ export function ForumThreadDetailScreen({
                   Abriendo conversación...
                 </Text>
               </View>
-            ) : !thread || detail.threadDeleted ? (
+            </View>
+          ) : !thread || detail.threadDeleted ? (
+            <View style={[styles.stateOuter, { maxWidth: maxContentWidth }]}>
               <View
                 accessibilityLiveRegion="polite"
                 style={[
@@ -380,7 +690,10 @@ export function ForumThreadDetailScreen({
                     styles.stateTitle,
                     {
                       color: colors.textPrimary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.rowTitle + 1, 'rowTitle'),
+                      fontSize: scaleFont(
+                        BASE_FONT_SIZES.rowTitle + 1,
+                        'rowTitle',
+                      ),
                     },
                   ]}
                 >
@@ -399,313 +712,50 @@ export function ForumThreadDetailScreen({
                 </Text>
                 <SecondaryButton label="Volver al foro" onPress={handleBack} />
               </View>
-            ) : (
-              <>
-                <View
-                  style={[
-                    styles.mainPostCard,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      borderWidth,
-                    },
-                  ]}
-                >
-                  <View style={styles.postMetaRow}>
-                    <View
-                      style={[
-                        styles.tagPill,
-                        {
-                          backgroundColor: colors.secondarySoft,
-                          borderColor: colors.secondaryBorder,
-                          borderWidth,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.tagPillText,
-                          {
-                            color: colors.secondary,
-                            fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                          },
-                        ]}
-                      >
-                        {getForumTagLabel(thread.etiqueta)}
-                      </Text>
-                    </View>
+            </View>
+          ) : (
+            <FlatList
+              data={detail.commentTree}
+              keyExtractor={keyExtractor}
+              renderItem={renderCommentBranch}
+              ListHeaderComponent={listHeader}
+              ListEmptyComponent={listEmpty}
+              ListFooterComponent={listFooter}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              initialNumToRender={6}
+              maxToRenderPerBatch={6}
+              windowSize={5}
+              removeClippedSubviews={Platform.OS === 'android'}
+              contentContainerStyle={styles.listContent}
+            />
+          )}
 
-                    <Text
-                      style={[
-                        styles.postAuthorMeta,
-                        {
-                          color: colors.textSecondary,
-                          fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                        },
-                      ]}
-                    >
-                      {`${thread.autor_alias ?? 'Aprendiz EnSeñas'} · ${formatForumRelativeTime(thread.created_at)}${wasForumContentEdited(thread.created_at, thread.updated_at) ? ' · editado' : ''}`}
-                    </Text>
-                  </View>
-
-                  {thread.estado === 'OCULTO_PREVENTIVO' ? (
-                    <MultichannelFeedback
-                      tone="warning"
-                      message="Esta publicación alcanzó reportes preventivos y solo tú puedes verla mientras se revisa."
-                    />
-                  ) : null}
-
-                  <Text
-                    accessibilityRole="header"
-                    style={[
-                      styles.postTitle,
-                      {
-                        color: colors.textPrimary,
-                        fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding, 'h1'),
-                      },
-                    ]}
-                  >
-                    {thread.titulo}
-                  </Text>
-
-                  <Text
-                    selectable
-                    style={[
-                      styles.postBody,
-                      {
-                        color: colors.textPrimary,
-                        fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
-                      },
-                    ]}
-                  >
-                    {thread.cuerpo}
-                  </Text>
-
-                  <View
-                    style={[styles.divider, { backgroundColor: colors.border }]}
-                  />
-
-                  <View style={styles.postActionsRow}>
-                    <ForumVotePill
-                      count={thread.votos_count}
-                      activeVote={detail.threadVote}
-                      disabled={thread.estado !== 'ACTIVO'}
-                      onVote={handleVoteThread}
-                    />
-
-                    <View style={styles.postSecondaryActions}>
-                      {isThreadAuthor ? (
-                        <>
-                          {threadEditCheck?.allowed ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Editar publicación"
-                              onPress={() => {
-                                triggerSelectionHaptic();
-                                handleRequestEditThread();
-                              }}
-                              style={({ pressed }) => [
-                                styles.smallActionBtn,
-                                {
-                                  backgroundColor: colors.primarySoft,
-                                  borderColor: colors.primary,
-                                  borderWidth,
-                                  opacity: pressed ? 0.78 : 1,
-                                },
-                              ]}
-                            >
-                              <PencilSimple
-                                size={16}
-                                color={colors.primary}
-                                weight="bold"
-                              />
-                              <Text
-                                style={[
-                                  styles.smallActionText,
-                                  {
-                                    color: colors.primary,
-                                    fontSize: scaleFont(
-                                      BASE_FONT_SIZES.label + 1,
-                                      'label',
-                                    ),
-                                  },
-                                ]}
-                              >
-                                Editar
-                              </Text>
-                            </Pressable>
-                          ) : threadEditCheck?.reason === 'WINDOW_EXPIRED' ? (
-                            <Text
-                              style={[
-                                styles.expiredLabel,
-                                {
-                                  color: colors.textSecondary,
-                                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                                },
-                              ]}
-                            >
-                              Edición cerrada (15 min)
-                            </Text>
-                          ) : null}
-
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Eliminar publicación"
-                            onPress={() => {
-                              triggerSelectionHaptic();
-                              setDeleteTarget({ kind: 'thread' });
-                            }}
-                            style={({ pressed }) => [
-                              styles.smallActionBtn,
-                              {
-                                backgroundColor: colors.errorSoft,
-                                borderColor: colors.error,
-                                borderWidth,
-                                opacity: pressed ? 0.78 : 1,
-                              },
-                            ]}
-                          >
-                            <Trash size={16} color={colors.error} weight="bold" />
-                            <Text
-                              style={[
-                                styles.smallActionText,
-                                {
-                                  color: colors.error,
-                                  fontSize: scaleFont(
-                                    BASE_FONT_SIZES.label + 1,
-                                    'label',
-                                  ),
-                                },
-                              ]}
-                            >
-                              Eliminar
-                            </Text>
-                          </Pressable>
-                        </>
-                      ) : thread.estado === 'ACTIVO' ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={
-                            detail.threadReported
-                              ? 'Publicación reportada'
-                              : 'Reportar publicación'
-                          }
-                          onPress={() => {
-                            triggerSelectionHaptic();
-                            if (!requireAuthOrPrompt('reportar esta publicación')) {
-                              return;
-                            }
-                            if (detail.threadReported) {
-                              setInlineNotice(
-                                'Ya enviaste un reporte para esta publicación. Gracias por ayudar a cuidar el espacio.',
-                              );
-                              return;
-                            }
-                            setInlineNotice(null);
-                            setReportTarget({ kind: 'thread' });
-                          }}
-                          style={({ pressed }) => [
-                            styles.smallActionBtn,
-                            {
-                              backgroundColor: detail.threadReported
-                                ? colors.warningSoft
-                                : colors.chipNeutral,
-                              borderColor: detail.threadReported
-                                ? colors.warning
-                                : colors.border,
-                              borderWidth,
-                              opacity: pressed ? 0.78 : 1,
-                            },
-                          ]}
-                        >
-                          <Flag
-                            size={16}
-                            color={
-                              detail.threadReported
-                                ? colors.warningText
-                                : colors.textSecondary
-                            }
-                            weight={detail.threadReported ? 'fill' : 'regular'}
-                          />
-                          <Text
-                            style={[
-                              styles.smallActionText,
-                              {
-                                color: detail.threadReported
-                                  ? colors.warningText
-                                  : colors.textSecondary,
-                                fontSize: scaleFont(
-                                  BASE_FONT_SIZES.label + 1,
-                                  'label',
-                                ),
-                              },
-                            ]}
-                          >
-                            {detail.threadReported ? 'Reportado' : 'Reportar'}
-                          </Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
-                  </View>
-                </View>
-
-                <ForumThreadCommentsSection
-                  visibleCommentCount={detail.visibleCommentCount}
-                  commentTree={detail.commentTree}
-                  threadIsActive={thread.estado === 'ACTIVO'}
-                  currentUserId={detail.currentUserId}
-                  isAuthenticated={detail.isAuthenticated}
-                  commentVotes={detail.commentVotes}
-                  reportedComments={detail.reportedComments}
-                  hasMoreComments={detail.hasMoreComments}
-                  loadingMoreComments={detail.loadingMoreComments}
-                  onReply={handleRequestReplyToComment}
-                  onVote={handleVoteComment}
-                  onRequestEdit={handleRequestEditComment}
-                  onRequestDelete={(c) =>
-                    setDeleteTarget({ kind: 'comment', comment: c })
-                  }
-                  onRequestReport={(c, isReply) => {
-                    const action = isReply
-                      ? 'reportar esta respuesta'
-                      : 'reportar este comentario';
-                    if (!requireAuthOrPrompt(action)) {
-                      return;
-                    }
-                    if (detail.reportedComments[c.id]) {
-                      setInlineNotice(
-                        isReply
-                          ? 'Ya enviaste un reporte para esta respuesta. Gracias por ayudar a cuidar el espacio.'
-                          : 'Ya enviaste un reporte para este comentario. Gracias por ayudar a cuidar el espacio.',
-                      );
-                      return;
-                    }
-                    setInlineNotice(null);
-                    setReportTarget({ kind: 'comment', comment: c });
-                  }}
-                  onLoadMore={() => {
-                    void detail.loadMoreComments();
-                  }}
-                />
-              </>
-            )}
-          </View>
-        </ScrollView>
+          <ForumToast notice={activeToast} onDismiss={handleDismissToast} />
+        </View>
 
         {thread && thread.estado === 'ACTIVO' ? (
           <ForumReplyDock
             isAuthenticated={detail.isAuthenticated}
-            replyText={replyText}
+            isOnline={detail.isOnline}
             replyTarget={replyTarget}
-            pedagogicalNotice={pedagogicalNotice}
             submitting={submittingReply}
-            onChangeText={setReplyText}
             onCancelReply={() => setReplyTarget(null)}
             onRequireGuestAuth={() => setGuestModalAction('escribir un comentario')}
-            onSubmit={handleSendReply}
+            onSubmitText={handleSendReply}
           />
         ) : null}
       </KeyboardAvoidingView>
+
+      <ForumActionMenuSheet
+        target={menuTarget}
+        currentUserId={detail.currentUserId}
+        isAuthenticated={detail.isAuthenticated}
+        onClose={() => setMenuTarget(null)}
+        onEdit={handleMenuEdit}
+        onDelete={handleMenuDelete}
+        onReport={handleMenuReport}
+      />
 
       {thread ? (
         <ForumThreadFormSheet
@@ -804,19 +854,33 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.bold,
     lineHeight: LINE_HEIGHTS.hero,
   },
-  headerSubtitle: {
-    fontFamily: FONT_FAMILY.medium,
-  },
-  scrollContent: {
-    flexGrow: 1,
+  listContent: {
+    paddingTop: SPACING.md,
     paddingBottom: SPACING.xxl,
+    gap: SPACING.md,
   },
-  body: {
+  listHeaderWrap: {
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: SPACING.lg,
+    gap: SPACING.md,
+  },
+  listRowWrap: {
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: SPACING.lg,
+  },
+  listFooterWrap: {
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.xs,
+  },
+  stateOuter: {
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.lg,
-    gap: SPACING.md,
   },
   offlineStrip: {
     flexDirection: 'row',
@@ -837,6 +901,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.md,
   },
+  emptyCommentsCard: {
+    borderRadius: RADII.card,
+    padding: SPACING.lg,
+    alignItems: 'center',
+  },
   stateTitle: {
     fontFamily: FONT_FAMILY.bold,
     textAlign: 'center',
@@ -848,14 +917,16 @@ const styles = StyleSheet.create({
   },
   mainPostCard: {
     borderRadius: RADII.cardLarge,
-    padding: SPACING.lg,
-    gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.md,
+    gap: SPACING.sm,
   },
-  postMetaRow: {
+  postHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: SPACING.xs + 2,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
   tagPill: {
     borderRadius: RADII.pill,
@@ -865,8 +936,15 @@ const styles = StyleSheet.create({
   tagPillText: {
     fontFamily: FONT_FAMILY.bold,
   },
+  menuBtn: {
+    width: TOUCH_TARGET.minSize,
+    height: TOUCH_TARGET.minSize,
+    marginRight: -SPACING.sm,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   postAuthorMeta: {
-    flexShrink: 1,
     fontFamily: FONT_FAMILY.medium,
   },
   postTitle: {
@@ -879,57 +957,30 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
+    marginTop: SPACING.xs,
   },
-  postActionsRow: {
+  postFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
+    gap: SPACING.md,
+    paddingTop: SPACING.xs,
   },
-  postSecondaryActions: {
+  commentStat: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.xs,
   },
-  expiredLabel: {
-    fontFamily: FONT_FAMILY.medium,
+  commentStatText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontVariant: ['tabular-nums'],
   },
   commentsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs + 2,
     paddingTop: SPACING.xs,
   },
   commentsTitle: {
     fontFamily: FONT_FAMILY.bold,
-  },
-  emptyCommentsCard: {
-    borderRadius: RADII.cardLarge,
-    padding: SPACING.lg,
-    alignItems: 'center',
-  },
-  commentsList: {
-    gap: SPACING.md,
-  },
-  commentBranch: {
-    gap: SPACING.sm,
-  },
-  loadMoreCommentsRow: {
-    paddingTop: SPACING.xs,
-    alignItems: 'center',
-  },
-  smallActionBtn: {
-    minHeight: TOUCH_TARGET.minSize,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADII.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  smallActionText: {
-    fontFamily: FONT_FAMILY.semiBold,
   },
 });
 

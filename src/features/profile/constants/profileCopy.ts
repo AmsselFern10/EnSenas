@@ -140,6 +140,18 @@ export const SETTINGS_COPY = {
     success: 'Listo. Se borraron las guías descargadas de este teléfono.',
     error: 'No pudimos borrar las guías descargadas en este momento.',
   },
+  aiModels: {
+    title: 'Modelos de reconocimiento LSN',
+    help: 'Funcionan sin internet. Las actualizaciones verifican su integridad antes de aplicarse.',
+    button: 'Buscar actualizaciones',
+    bundledTag: 'Integrada',
+    updatedTag: 'Actualizada',
+    updatedSuccess: 'Modelos actualizados correctamente.',
+    upToDate: 'Tus modelos ya están al día.',
+    skippedCellular: 'Conéctate a Wi-Fi o desactiva "Solo con Wi-Fi" para actualizar.',
+    offline: 'Sin conexión. Seguirás practicando con los modelos guardados.',
+    error: 'No pudimos actualizar los modelos. Se conservan las versiones anteriores.',
+  },
   appearanceReset: {
     label: 'Restablecer apariencia',
     done: 'Apariencia restablecida.',

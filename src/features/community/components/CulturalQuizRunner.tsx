@@ -13,6 +13,8 @@ import Animated, {
 import {
   ArrowCounterClockwise,
   ArrowRight,
+  CaretDown,
+  CaretUp,
   Check,
   CheckCircle,
   Info,
@@ -33,9 +35,12 @@ import {
 import { useCulturalQuiz } from '../hooks/useCulturalQuiz';
 import type { CulturalQuizQuestion } from '../types';
 import {
+  CULTURAL_QUIZ_ROUND_SIZE,
   CULTURAL_QUIZ_TYPE_LABELS,
   type QuizAttemptOption,
 } from '../utils/culturalQuiz';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 
 type OptionMode = 'list' | 'boolean' | 'chip';
 
@@ -43,6 +48,7 @@ export interface CulturalQuizRunnerProps {
   sectionSlug: string;
   sectionTitle?: string;
   quizBank: readonly CulturalQuizQuestion[];
+  loading?: boolean;
   onProgressChange?: (inProgress: boolean) => void;
   onExitRequest: () => void;
   onSaveResult?: (
@@ -235,6 +241,38 @@ const QuizOptionButton = memo(function QuizOptionButton({
           </>
         ) : (
           <>
+            {mode === 'list' ? (
+              <View
+                style={[
+                  styles.letterBadge,
+                  {
+                    backgroundColor:
+                      isAnswered && option.isCorrect
+                        ? colors.success
+                        : isAnswered && isSelected
+                          ? colors.warning
+                          : colors.chipNeutral,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.letterBadgeText,
+                    {
+                      color:
+                        isAnswered && (option.isCorrect || isSelected)
+                          ? colors.onPrimary
+                          : colors.textPrimary,
+                      fontSize: optionStatusFontSize,
+                      lineHeight: optionStatusLineHeight,
+                    },
+                  ]}
+                >
+                  {OPTION_LETTERS[optionIndex] ?? String(optionIndex + 1)}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.optionTextCol}>
               <Text
                 style={[
@@ -291,6 +329,7 @@ const QuizOptionButton = memo(function QuizOptionButton({
 export const CulturalQuizRunner = memo(function CulturalQuizRunner({
   sectionSlug,
   quizBank,
+  loading = false,
   onProgressChange,
   onExitRequest,
   onSaveResult,
@@ -300,6 +339,7 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
   const quiz = useCulturalQuiz({
     sectionSlug,
     quizBank,
+    loading,
     onSaveResult,
     onProgressChange,
   });
@@ -309,6 +349,7 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
     currentIndex,
     selectedOptionId,
     isAnswered,
+    wrongAnswers,
     lastResult,
     currentQuestion,
     evaluation,
@@ -318,6 +359,13 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
     selectOption,
     next,
   } = quiz;
+  const [reviewOpen, setReviewOpen] = useState(false);
+
+  useEffect(() => {
+    if (phase !== 'completed') {
+      setReviewOpen(false);
+    }
+  }, [phase]);
 
   const totalQuestions = attempt?.questions.length ?? 0;
   const isLastQuestion = currentIndex + 1 >= totalQuestions;
@@ -415,6 +463,12 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
   }
 
   if (phase === 'completed' && lastResult) {
+    const nextRoundCount = Math.min(CULTURAL_QUIZ_ROUND_SIZE, quizBank.length);
+    const retryLabel =
+      nextRoundCount >= 2
+        ? `Nuevo intento (${nextRoundCount} preguntas)`
+        : 'Nuevo intento';
+
     return (
       <View style={styles.container}>
         <View
@@ -460,6 +514,98 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
           </View>
         </View>
 
+        {wrongAnswers.length > 0 ? (
+          <View
+            style={[
+              styles.reviewCard,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                borderWidth,
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Repasar ${wrongAnswers.length} ${wrongAnswers.length === 1 ? 'pregunta para reforzar' : 'preguntas para reforzar'}`}
+              accessibilityState={{ expanded: reviewOpen }}
+              onPress={() => setReviewOpen((prev) => !prev)}
+              style={styles.reviewHeader}
+            >
+              <Text
+                style={[
+                  styles.reviewTitle,
+                  {
+                    color: colors.textPrimary,
+                    fontSize: rowTitleFontSize,
+                    lineHeight: rowTitleLineHeight,
+                  },
+                ]}
+              >
+                {`Repasar ${wrongAnswers.length} ${wrongAnswers.length === 1 ? 'pregunta' : 'preguntas'}`}
+              </Text>
+              {reviewOpen ? (
+                <CaretUp size={18} color={colors.textSecondary} weight="bold" />
+              ) : (
+                <CaretDown size={18} color={colors.textSecondary} weight="bold" />
+              )}
+            </Pressable>
+
+            {reviewOpen ? (
+              <View style={styles.reviewList}>
+                {wrongAnswers.map((item, idx) => (
+                  <View
+                    key={`${item.question.id}-review-${idx}`}
+                    style={[
+                      styles.reviewItem,
+                      idx > 0
+                        ? { borderTopColor: colors.border, borderTopWidth: 1 }
+                        : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.reviewPrompt,
+                        {
+                          color: colors.textPrimary,
+                          fontSize: bodyFontSize,
+                          lineHeight: bodyLineHeight,
+                        },
+                      ]}
+                    >
+                      {item.question.prompt}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.reviewAnswer,
+                        {
+                          color: colors.success,
+                          fontSize: labelFontSize,
+                          lineHeight: labelLineHeight,
+                        },
+                      ]}
+                    >
+                      {`Respuesta correcta: ${item.correctText}`}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.reviewExplanation,
+                        {
+                          color: colors.textSecondary,
+                          fontSize: labelFontSize,
+                          lineHeight: labelLineHeight,
+                        },
+                      ]}
+                    >
+                      {item.explanation}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
         {quizNotice ? (
           <Text
             accessibilityLiveRegion="polite"
@@ -477,7 +623,8 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
         ) : null}
 
         <PrimaryButton
-          label="Intentar de nuevo"
+          label={retryLabel}
+          accessibilityLabel={retryLabel}
           onPress={startNewAttempt}
           style={styles.primaryAction}
           icon={
@@ -489,17 +636,11 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
           }
         />
         <SecondaryButton
-          label="Volver al apartado"
-          onPress={onExitRequest}
+          label="Volver al artículo"
+          accessibilityLabel="Volver al artículo"
+          onPress={onReadRelated ?? onExitRequest}
           style={styles.secondaryAction}
         />
-        {onReadRelated ? (
-          <SecondaryButton
-            label="Leer apartado relacionado"
-            onPress={onReadRelated}
-            style={styles.secondaryAction}
-          />
-        ) : null}
       </View>
     );
   }
@@ -532,22 +673,18 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
       ? colors.success
       : colors.warningText;
 
+  const progressPct =
+    totalQuestions > 0
+      ? Math.min(100, Math.round(((currentIndex + (isAnswered ? 1 : 0)) / totalQuestions) * 100))
+      : 0;
+
   return (
     <View style={styles.container}>
-      <View style={styles.progressRow}>
-        <View
-          style={[
-            styles.typeChip,
-            {
-              backgroundColor: colors.secondarySoft,
-              borderColor: colors.secondaryBorder,
-              borderWidth,
-            },
-          ]}
-        >
+      <View style={styles.progressBlock}>
+        <View style={styles.progressRow}>
           <Text
             style={[
-              styles.typeChipText,
+              styles.typeLabel,
               {
                 color: colors.secondary,
                 fontSize: labelFontSize,
@@ -557,19 +694,35 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
           >
             {CULTURAL_QUIZ_TYPE_LABELS[currentQuestion.type]}
           </Text>
+          <Text
+            style={[
+              styles.progressText,
+              {
+                color: colors.textSecondary,
+                fontSize: labelFontSize,
+                lineHeight: labelLineHeight,
+              },
+            ]}
+          >
+            {`Pregunta ${currentIndex + 1} de ${totalQuestions}`}
+          </Text>
         </View>
-        <Text
-          style={[
-            styles.progressText,
-            {
-              color: colors.textSecondary,
-              fontSize: labelFontSize,
-              lineHeight: labelLineHeight,
-            },
-          ]}
+
+        <View
+          accessibilityRole="progressbar"
+          accessibilityValue={{ min: 0, max: totalQuestions, now: currentIndex + (isAnswered ? 1 : 0) }}
+          style={[styles.progressTrack, { backgroundColor: colors.chipNeutral }]}
         >
-          {`Pregunta ${currentIndex + 1} de ${totalQuestions}`}
-        </Text>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${progressPct}%`,
+                backgroundColor: colors.primary,
+              },
+            ]}
+          />
+        </View>
       </View>
 
       <View
@@ -736,6 +889,9 @@ const styles = StyleSheet.create({
   container: {
     gap: SPACING.md,
   },
+  progressBlock: {
+    gap: SPACING.xs + 2,
+  },
   progressRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -743,13 +899,17 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: SPACING.xs,
   },
-  typeChip: {
-    borderRadius: RADII.pill,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-  },
-  typeChipText: {
+  typeLabel: {
     fontFamily: FONT_FAMILY.semiBold,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: RADII.pill,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: 6,
+    borderRadius: RADII.pill,
   },
   progressText: {
     fontFamily: FONT_FAMILY.semiBold,
@@ -764,9 +924,6 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.medium,
     textAlign: 'center',
     lineHeight: LINE_HEIGHTS.body,
-  },
-  sectionEyebrow: {
-    fontFamily: FONT_FAMILY.medium,
   },
   prompt: {
     fontFamily: FONT_FAMILY.bold,
@@ -824,6 +981,17 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     gap: 2,
+  },
+  letterBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  letterBadgeText: {
+    fontFamily: FONT_FAMILY.bold,
   },
   optionText: {
     fontFamily: FONT_FAMILY.medium,
@@ -886,5 +1054,39 @@ const styles = StyleSheet.create({
   noticeText: {
     fontFamily: FONT_FAMILY.regular,
     lineHeight: LINE_HEIGHTS.body,
+  },
+  reviewCard: {
+    borderRadius: RADII.card,
+    overflow: 'hidden',
+  },
+  reviewHeader: {
+    minHeight: TOUCH_TARGET.minSize,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  reviewTitle: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.semiBold,
+  },
+  reviewList: {
+    paddingHorizontal: SPACING.md,
+    paddingBottom: SPACING.sm,
+  },
+  reviewItem: {
+    paddingVertical: SPACING.sm + 2,
+    gap: 4,
+  },
+  reviewPrompt: {
+    fontFamily: FONT_FAMILY.semiBold,
+  },
+  reviewAnswer: {
+    fontFamily: FONT_FAMILY.semiBold,
+  },
+  reviewExplanation: {
+    fontFamily: FONT_FAMILY.regular,
   },
 });

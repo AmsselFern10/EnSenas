@@ -104,9 +104,10 @@ async function fetchR2StorageMetrics(): Promise<R2StorageSummary> {
 /**
  * GET /functions/v1/admin-dashboard
  * Requiere JWT de administrador con MFA (aal2) y admin_usuarios.activo = true.
- * Devuelve métricas agregadas reales, modelos IA vigentes duales
- * (estático/dinámico) y consumo de Cloudflare R2 separado por cuota total
- * compartida (10 GiB) vs. límite máximo por archivo individual.
+ * Devuelve métricas agregadas reales, modelos IA vigentes por tipo
+ * especializado (estático alfabeto, estático números, dinámico, cortesía cuerpo)
+ * y consumo de Cloudflare R2 separado por cuota total compartida (10 GiB) vs.
+ * límite máximo por archivo individual.
  */
 Deno.serve(async (req: Request): Promise<Response> => {
   const preflight = handlePreflight(req);
@@ -170,7 +171,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const almacenamiento = await fetchR2StorageMetrics();
     const raw = data as Record<string, unknown>;
     const rawModelos = raw.modelosIa as
-      | { estatico?: unknown; dinamico?: unknown }
+      | {
+          estatico_alfabeto?: unknown;
+          estatico_numeros?: unknown;
+          dinamico?: unknown;
+          cortesia_cuerpo?: unknown;
+          estatico?: unknown;
+        }
       | undefined;
 
     const payload = {
@@ -179,8 +186,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       moderacion: raw.moderacion,
       cuentas: raw.cuentas,
       modelosIa: {
-        estatico: rawModelos?.estatico ?? null,
+        estatico_alfabeto: rawModelos?.estatico_alfabeto ?? null,
+        estatico_numeros: rawModelos?.estatico_numeros ?? null,
         dinamico: rawModelos?.dinamico ?? null,
+        cortesia_cuerpo: rawModelos?.cortesia_cuerpo ?? null,
+        estatico: rawModelos?.estatico ?? null,
       },
       almacenamiento,
       entorno,

@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -6,22 +6,17 @@ import {
   Text,
   useWindowDimensions,
   View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import {
+  BookBookmark,
   BookOpen,
   CaretRight,
   CheckCircle,
+  HandPalm,
   Info,
   Lightbulb,
   UsersThree,
@@ -29,16 +24,9 @@ import {
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { useSessionStore } from '@/store/useSessionStore';
 import { useSyncStore } from '@/store/useSyncStore';
-import {
-  CurvedTabBanner,
-  TAB_BANNER_COMPACT_PADDING,
-  TAB_BANNER_MIN_HEIGHT,
-  TAB_BANNER_COMPACT_HEIGHT,
-  TAB_BANNER_ROW_HEIGHT,
-} from '@/ui/components/CurvedTabBanner';
+import { CurvedTabBanner } from '@/ui/components/CurvedTabBanner';
 import { usePressScale } from '@/ui/components/usePressScale';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { MOTION_DURATION, MOTION_EASING } from '@/ui/tokens/motion';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
 import {
@@ -54,6 +42,7 @@ import { CommunityPortalSelector } from '../components/CommunityPortalSelector';
 import { DirectoryMapSectionView } from '../components/DirectoryMapSectionView';
 import { ForumSectionView } from '../components/ForumSectionView';
 import { TutorResourcesSectionView } from '../components/TutorResourcesSectionView';
+import { CultureChip } from '../components/visuals/CultureChip';
 import type { TutorResourcesTab } from '../constants/tutorResources';
 import type {
   CultureSectionDefinition,
@@ -69,6 +58,10 @@ function renderCultureSectionIcon(
       return <BookOpen size={20} color={color} weight="regular" />;
     case 'laws':
       return <CheckCircle size={20} color={color} weight="regular" />;
+    case 'concepts':
+      return <BookBookmark size={20} color={color} weight="regular" />;
+    case 'linguistics':
+      return <HandPalm size={20} color={color} weight="regular" />;
     case 'community':
       return <UsersThree size={20} color={color} weight="regular" />;
     case 'myths':
@@ -78,15 +71,11 @@ function renderCultureSectionIcon(
 
 interface CultureSectionRowProps {
   section: CultureSectionDefinition;
-  progressScore: number | null;
-  progressTotal: number | null;
   onPress: (slug: string) => void;
 }
 
 const CultureSectionRow = memo(function CultureSectionRow({
   section,
-  progressScore,
-  progressTotal,
   onPress,
 }: CultureSectionRowProps) {
   const { colors, reducedMotion, scaleFont, triggerSelectionHaptic } =
@@ -94,21 +83,12 @@ const CultureSectionRow = memo(function CultureSectionRow({
   const [focused, setFocused] = useState(false);
   const { animatedStyle: pressStyle, onPressIn, onPressOut } = usePressScale(false);
 
-  const hasProgress =
-    progressScore !== null &&
-    progressTotal !== null &&
-    progressTotal > 0;
-
   return (
     <Animated.View style={pressStyle}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${section.title}. ${section.subtitle}${
-          hasProgress
-            ? `. Último resultado del quiz: ${progressScore} de ${progressTotal}`
-            : ''
-        }`}
-        accessibilityHint="Abre el apartado para leer y practicar con un quiz corto"
+        accessibilityLabel={`${section.title}. ${section.subtitle}`}
+        accessibilityHint="Abre el apartado para explorar y reforzar lo aprendido"
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onPressIn={onPressIn}
@@ -131,6 +111,7 @@ const CultureSectionRow = memo(function CultureSectionRow({
 
         <View style={styles.cardTextCol}>
           <Text
+            numberOfLines={2}
             style={[
               styles.cardTitle,
               {
@@ -142,6 +123,8 @@ const CultureSectionRow = memo(function CultureSectionRow({
             {section.title}
           </Text>
           <Text
+            numberOfLines={2}
+            ellipsizeMode="tail"
             style={[
               styles.cardSubtitle,
               {
@@ -152,22 +135,6 @@ const CultureSectionRow = memo(function CultureSectionRow({
           >
             {section.subtitle}
           </Text>
-          {hasProgress ? (
-            <View style={styles.progressRow}>
-              <CheckCircle size={14} color={colors.success} weight="fill" />
-              <Text
-                style={[
-                  styles.progressText,
-                  {
-                    color: colors.success,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                  },
-                ]}
-              >
-                {`Quiz: ${progressScore} de ${progressTotal}`}
-              </Text>
-            </View>
-          ) : null}
         </View>
 
         <CaretRight size={18} color={colors.textSecondary} weight="bold" />
@@ -176,60 +143,46 @@ const CultureSectionRow = memo(function CultureSectionRow({
   );
 });
 
-const QUICK_RETURN_HIDE_DELTA = 10;
-const QUICK_RETURN_SHOW_DELTA = -8;
-const QUICK_RETURN_MIN_SCROLL_Y = 40;
-const QUICK_RETURN_TOP_THRESHOLD = 12;
-const HEADER_COLLAPSE_TRANSLATE_Y =
-  SPACING.lg +
-  TAB_BANNER_ROW_HEIGHT +
-  SPACING.md -
-  TAB_BANNER_COMPACT_PADDING;
-
 export interface CommunityScreenProps {
   initialSection?: CommunityPortalSectionKey;
   initialTutorSubtab?: TutorResourcesTab;
   initialInstitutionId?: string;
+  initialResourceId?: string;
 }
 
 /**
- * Portal de Comunidad 4.0 con banner unificado y selector de 4 bloques:
- * Cultura, Foro, Mapa y Asistente. En Cultura y Foro el banner es colapsable;
- * en Mapa y Asistente se muestra directamente en modo compacto.
+ * Portal de Comunidad unificado con banner compacto homologado en las 4
+ * pestañas: Cultura, Foro, Mapa y Ayuda.
  */
 export function CommunityScreen({
   initialSection = 'CULTURA',
   initialTutorSubtab = 'TUTOR',
   initialInstitutionId,
+  initialResourceId,
 }: CommunityScreenProps) {
   const { colors, borderWidth, scaleFont } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const maxContentWidth =
     windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
-  const expandedHeaderHeight = insets.top + TAB_BANNER_MIN_HEIGHT;
-  const compactHeaderHeight = insets.top + TAB_BANNER_COMPACT_HEIGHT;
-  const headerTranslateY = useSharedValue<number>(0);
-  const headerOpacity = useSharedValue<number>(1);
-  const lastScrollYRef = useRef(0);
-  const headerCollapsedRef = useRef(false);
-  const [headerCollapsed, setHeaderCollapsed] = useState(false);
-  const collapsibleContentPaddingTop =
-    (headerCollapsed ? compactHeaderHeight : expandedHeaderHeight) + SPACING.lg;
 
   const session = useSessionStore((state) => state.session);
   const isOnline = useSyncStore((state) => state.isOnline);
   const isAuthenticated = session?.mode === 'auth' && Boolean(session.userId);
   const practiceHydrated = usePracticeStore((state) => state.hydrated);
   const hydratePractice = usePracticeStore((state) => state.hydratePractice);
-  const culturalQuizProgress = usePracticeStore(
-    (state) => state.culturalQuizProgress,
-  );
   const { articles: cultureArticles } = useCultureArticles();
 
   const [selectedSection, setSelectedSection] =
     useState<CommunityPortalSectionKey>(initialSection);
+  const [visitedSections, setVisitedSections] = useState<
+    Record<CommunityPortalSectionKey, boolean>
+  >(() => ({
+    CULTURA: initialSection === 'CULTURA',
+    FORO: initialSection === 'FORO',
+    MAPA: initialSection === 'MAPA',
+    TUTOR_RECURSOS: initialSection === 'TUTOR_RECURSOS',
+  }));
   const [cultureTypeFilter, setCultureTypeFilter] = useState<
     'ALL' | CultureSectionDefinition['tipo']
   >('ALL');
@@ -240,7 +193,11 @@ export function CommunityScreen({
     const baseEntries: CultureSectionDefinition[] = [];
 
     for (const item of resolvedBase) {
-      baseEntries.push(item.section);
+      baseEntries.push({
+        ...item.section,
+        title: item.displayTitle,
+        subtitle: item.displaySubtitle,
+      });
       if (item.article?.slug) {
         matchedArticleSlugs.add(item.article.slug.trim().toLowerCase());
       }
@@ -254,6 +211,7 @@ export function CommunityScreen({
         (article) =>
           article &&
           article.activo !== false &&
+          article.visible_en_app !== false &&
           typeof article.slug === 'string' &&
           article.slug.trim().length > 0 &&
           !matchedArticleSlugs.has(article.slug.trim().toLowerCase()),
@@ -292,24 +250,17 @@ export function CommunityScreen({
     { value: 'ALL', label: 'Todos' },
     { value: 'HISTORIA', label: 'Historia' },
     { value: 'MARCO_LEGAL', label: 'Marco legal' },
+    { value: 'CONCEPTOS', label: 'Conceptos' },
     { value: 'CONVIVENCIA', label: 'Convivencia' },
     { value: 'MITOS_REALIDADES', label: 'Mitos y realidades' },
   ];
 
   useEffect(() => {
     setSelectedSection(initialSection);
+    setVisitedSections((prev) =>
+      prev[initialSection] ? prev : { ...prev, [initialSection]: true },
+    );
   }, [initialSection]);
-
-  const prevSectionRef = useRef(selectedSection);
-  useEffect(() => {
-    if (prevSectionRef.current === selectedSection) return;
-    prevSectionRef.current = selectedSection;
-    headerTranslateY.value = 0;
-    headerOpacity.value = 1;
-    lastScrollYRef.current = 0;
-    headerCollapsedRef.current = false;
-    setHeaderCollapsed(false);
-  }, [headerOpacity, headerTranslateY, selectedSection]);
 
   useEffect(() => {
     if (!practiceHydrated) {
@@ -322,99 +273,34 @@ export function CommunityScreen({
   const handleSelectSection = useCallback(
     (key: CommunityPortalSectionKey) => {
       setSelectedSection(key);
+      setVisitedSections((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
     },
     [],
   );
 
   const handleExploreCulture = useCallback(() => {
     setSelectedSection('CULTURA');
+    setVisitedSections((prev) => (prev.CULTURA ? prev : { ...prev, CULTURA: true }));
   }, []);
 
   const handleOpenSection = useCallback((slug: string) => {
     router.push(`/community/article/${encodeURIComponent(slug)}` as Href);
   }, []);
 
-  const handleBodyScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const yActual = Math.max(0, event.nativeEvent.contentOffset.y);
-      const deltaY = yActual - lastScrollYRef.current;
-      lastScrollYRef.current = yActual;
-
-      let nextCollapsed = headerCollapsedRef.current;
-      if (yActual <= QUICK_RETURN_TOP_THRESHOLD) {
-        nextCollapsed = false;
-      } else if (deltaY < QUICK_RETURN_SHOW_DELTA) {
-        nextCollapsed = false;
-      } else if (
-        deltaY > QUICK_RETURN_HIDE_DELTA &&
-        yActual > QUICK_RETURN_MIN_SCROLL_Y
-      ) {
-        nextCollapsed = true;
-      }
-
-      if (nextCollapsed === headerCollapsedRef.current) return;
-      headerCollapsedRef.current = nextCollapsed;
-      setHeaderCollapsed(nextCollapsed);
-
-      if (reducedMotion) {
-        headerTranslateY.value = 0;
-        headerOpacity.value = withTiming(nextCollapsed ? 0 : 1, {
-          duration: Math.min(MOTION_DURATION.reducedFade, 180),
-          easing: MOTION_EASING.easeOut,
-        });
-      } else {
-        headerOpacity.value = 1;
-        headerTranslateY.value = withTiming(
-          nextCollapsed ? -HEADER_COLLAPSE_TRANSLATE_Y : 0,
-          {
-            duration: MOTION_DURATION.togglePill,
-            easing: MOTION_EASING.easeOut,
-          },
-        );
-      }
-    },
-    [headerOpacity, headerTranslateY, reducedMotion],
-  );
-
-  const expandedHeaderAnimatedStyle = useAnimatedStyle(
-    () => {
-      if (reducedMotion) {
-        return { opacity: headerOpacity.value };
-      }
-      return { transform: [{ translateY: headerTranslateY.value }] };
-    },
-    [reducedMotion],
-  );
-
   const activePortalSection =
     COMMUNITY_PORTAL_SECTIONS.find(
       (section) => section.key === selectedSection,
     ) ?? COMMUNITY_PORTAL_SECTIONS[0];
-  const isCollapsibleHeader =
-    selectedSection === 'CULTURA' || selectedSection === 'FORO';
-  const titleRow = (
-    <Text
-      accessibilityRole="header"
-      numberOfLines={1}
-      adjustsFontSizeToFit
-      minimumFontScale={0.82}
-      style={[
-        styles.headerTitle,
-        {
-          color: colors.onHeader,
-          fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding, 'h1'),
-        },
-      ]}
-    >
-      Comunidad
-    </Text>
-  );
+
   const selectorRow = (
     <CommunityPortalSelector
       selected={selectedSection}
       onSelect={handleSelectSection}
     />
   );
+
+  const cultureBottomPadding =
+    TOUCH_TARGET.bottomTabHeight + insets.bottom + SPACING.xxl;
 
   return (
     <SafeAreaView
@@ -423,228 +309,176 @@ export function CommunityScreen({
     >
       <StatusBar style="light" />
 
-      {isCollapsibleHeader ? (
-        <View
-          pointerEvents="box-none"
-          style={[styles.overlayHeader, { height: expandedHeaderHeight }]}
-        >
-          {reducedMotion ? (
-            <View
-              pointerEvents={headerCollapsed ? 'box-none' : 'none'}
-              accessibilityElementsHidden={!headerCollapsed}
-              importantForAccessibility={
-                headerCollapsed ? 'auto' : 'no-hide-descendants'
-              }
-              style={styles.compactHeaderLayer}
-            >
-              <CurvedTabBanner compact row1={null} row2={selectorRow} />
-            </View>
-          ) : null}
-          <Animated.View
-            pointerEvents={
-              reducedMotion && headerCollapsed ? 'none' : 'box-none'
-            }
-            accessibilityElementsHidden={reducedMotion && headerCollapsed}
-            importantForAccessibility={
-              reducedMotion && headerCollapsed ? 'no-hide-descendants' : 'auto'
-            }
-            style={[styles.expandedHeaderLayer, expandedHeaderAnimatedStyle]}
-          >
-            <CurvedTabBanner row1={titleRow} row2={selectorRow} />
-          </Animated.View>
-        </View>
-      ) : (
-        <CurvedTabBanner compact row1={null} row2={selectorRow} />
-      )}
+      <CurvedTabBanner compact row1={null} row2={selectorRow} />
 
-      {selectedSection === 'FORO' ? (
+      {visitedSections.FORO ? (
         <View
+          accessibilityElementsHidden={selectedSection !== 'FORO'}
+          importantForAccessibility={
+            selectedSection === 'FORO' ? 'auto' : 'no-hide-descendants'
+          }
           style={[
             styles.forumBody,
-            isCollapsibleHeader ? styles.collapsibleBodyTop : null,
-            { maxWidth: maxContentWidth },
+            {
+              maxWidth: maxContentWidth,
+              display: selectedSection === 'FORO' ? 'flex' : 'none',
+            },
           ]}
         >
           <ForumSectionView
+            enabled={selectedSection === 'FORO'}
             onExploreCulture={handleExploreCulture}
-            onScroll={handleBodyScroll}
-            contentPaddingTop={
-              isCollapsibleHeader ? collapsibleContentPaddingTop : 0
-            }
+            contentPaddingTop={0}
           />
         </View>
-      ) : selectedSection === 'TUTOR_RECURSOS' ? (
+      ) : null}
+
+      {visitedSections.TUTOR_RECURSOS ? (
         <View
-          style={[styles.tutorBody, { maxWidth: maxContentWidth }]}
-        >
-          <TutorResourcesSectionView
-            initialSubtab={initialTutorSubtab}
-            isOnline={isOnline}
-            isAuthenticated={isAuthenticated}
-          />
-        </View>
-      ) : selectedSection === 'MAPA' ? (
-        <View
-          style={[styles.mapBody, { maxWidth: maxContentWidth }]}
-        >
-          <DirectoryMapSectionView initialInstitutionId={initialInstitutionId} />
-        </View>
-      ) : (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          scrollEventThrottle={16}
-          onScroll={handleBodyScroll}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingTop: collapsibleContentPaddingTop },
+          accessibilityElementsHidden={selectedSection !== 'TUTOR_RECURSOS'}
+          importantForAccessibility={
+            selectedSection === 'TUTOR_RECURSOS' ? 'auto' : 'no-hide-descendants'
+          }
+          style={[
+            styles.tutorBody,
+            {
+              maxWidth: maxContentWidth,
+              display: selectedSection === 'TUTOR_RECURSOS' ? 'flex' : 'none',
+            },
           ]}
         >
-          <View
-            style={[styles.body, { maxWidth: maxContentWidth }]}
-          >
-            {selectedSection === 'CULTURA' ? (
-              <>
-                <View style={styles.introBlock}>
-                  <Text
-                    style={[
-                      styles.sectionTitle,
-                      {
-                        color: colors.textPrimary,
-                        fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
-                      },
-                    ]}
-                  >
-                    {activePortalSection.title}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.introText,
-                      {
-                        color: colors.textSecondary,
-                        fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
-                      },
-                    ]}
-                  >
-                    {activePortalSection.message}
-                  </Text>
-                </View>
+          <TutorResourcesSectionView
+            enabled={selectedSection === 'TUTOR_RECURSOS'}
+            initialSubtab={initialTutorSubtab}
+            initialResourceId={initialResourceId}
+            isOnline={isOnline}
+            isAuthenticated={isAuthenticated}
+            sessionUserId={isAuthenticated ? session?.userId ?? null : null}
+          />
+        </View>
+      ) : null}
 
-                {cultureEntries.length > 6 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.cultureFiltersRow}
-                  >
-                    {cultureFilterOptions.map((option) => {
-                      const selected = cultureTypeFilter === option.value;
-                      return (
-                        <Pressable
-                          key={option.value}
-                          accessibilityRole="tab"
-                          accessibilityState={{ selected }}
-                          accessibilityLabel={`Filtrar cultura por ${option.label}`}
-                          onPress={() => setCultureTypeFilter(option.value)}
-                          style={({ pressed }) => [
-                            styles.cultureFilterChip,
-                            {
-                              backgroundColor: selected
-                                ? colors.primary
-                                : colors.chipNeutral,
-                              borderColor: selected
-                                ? colors.primary
-                                : colors.border,
-                              borderWidth,
-                              opacity: pressed ? 0.8 : 1,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.cultureFilterText,
-                              {
-                                color: selected
-                                  ? colors.onPrimary
-                                  : colors.chipNeutralText,
-                                fontSize: scaleFont(
-                                  BASE_FONT_SIZES.label + 1,
-                                  'label',
-                                ),
-                              },
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                ) : null}
+      {visitedSections.MAPA ? (
+        <View
+          accessibilityElementsHidden={selectedSection !== 'MAPA'}
+          importantForAccessibility={
+            selectedSection === 'MAPA' ? 'auto' : 'no-hide-descendants'
+          }
+          style={[
+            styles.mapBody,
+            {
+              maxWidth: maxContentWidth,
+              display: selectedSection === 'MAPA' ? 'flex' : 'none',
+            },
+          ]}
+        >
+          <DirectoryMapSectionView
+            enabled={selectedSection === 'MAPA'}
+            initialInstitutionId={initialInstitutionId}
+          />
+        </View>
+      ) : null}
 
-                <View
-                  style={[
-                    styles.cultureCard,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      borderWidth,
-                    },
-                  ]}
-                >
-                  {filteredCultureEntries.map((section, index) => {
-                    const rawProgress = culturalQuizProgress[section.slug] ?? null;
-                    const score =
-                      rawProgress && Number.isFinite(rawProgress.score)
-                        ? rawProgress.score
-                        : null;
-                    const total =
-                      rawProgress && Number.isFinite(rawProgress.total)
-                        ? rawProgress.total
-                        : null;
-                    return (
-                      <React.Fragment key={section.slug}>
-                        {index > 0 ? (
-                          <View
-                            style={[
-                              styles.cultureDivider,
-                              { backgroundColor: colors.border },
-                            ]}
-                          />
-                        ) : null}
-                        <CultureSectionRow
-                          section={section}
-                          progressScore={score}
-                          progressTotal={total}
-                          onPress={handleOpenSection}
-                        />
-                      </React.Fragment>
-                    );
-                  })}
-                </View>
+      {selectedSection === 'CULTURA' ? (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: cultureBottomPadding },
+          ]}
+        >
+          <View style={[styles.body, { maxWidth: maxContentWidth }]}>
+            <View style={styles.introBlock}>
+              <Text
+                accessibilityRole="header"
+                style={[
+                  styles.sectionTitle,
+                  {
+                    color: colors.textPrimary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
+                  },
+                ]}
+              >
+                {activePortalSection.title}
+              </Text>
+              <Text
+                style={[
+                  styles.introText,
+                  {
+                    color: colors.textSecondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                  },
+                ]}
+              >
+                {activePortalSection.message}
+              </Text>
+            </View>
 
-                <View style={styles.footNote}>
-                  <Info
-                    size={16}
-                    color={colors.textSecondary}
-                    weight="regular"
+            {cultureEntries.length > 6 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.cultureFiltersRow}
+              >
+                {cultureFilterOptions.map((option) => (
+                  <CultureChip
+                    key={option.value}
+                    label={option.label}
+                    selected={cultureTypeFilter === option.value}
+                    accessibilityRole="tab"
+                    accessibilityLabel={`Filtrar cultura por ${option.label}`}
+                    onPress={() => setCultureTypeFilter(option.value)}
                   />
-                  <Text
-                    style={[
-                      styles.footNoteText,
-                      {
-                        color: colors.textSecondary,
-                        fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                      },
-                    ]}
-                  >
-                    Los quizzes de Cultura son un repaso formativo: no otorgan
-                    puntos ni afectan tu racha de práctica.
-                  </Text>
-                </View>
-              </>
+                ))}
+              </ScrollView>
             ) : null}
+
+            <View
+              style={[
+                styles.cultureCard,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  borderWidth,
+                },
+              ]}
+            >
+              {filteredCultureEntries.map((section, index) => (
+                <React.Fragment key={section.slug}>
+                  {index > 0 ? (
+                    <View
+                      style={[
+                        styles.cultureDivider,
+                        { backgroundColor: colors.border },
+                      ]}
+                    />
+                  ) : null}
+                  <CultureSectionRow
+                    section={section}
+                    onPress={handleOpenSection}
+                  />
+                </React.Fragment>
+              ))}
+            </View>
+
+            <View style={styles.footNote}>
+              <Info size={16} color={colors.textSecondary} weight="regular" />
+              <Text
+                style={[
+                  styles.footNoteText,
+                  {
+                    color: colors.textSecondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                  },
+                ]}
+              >
+                Los quizzes de Cultura son un repaso formativo: no otorgan
+                puntos ni afectan tu racha de práctica.
+              </Text>
+            </View>
           </View>
         </ScrollView>
-      )}
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -653,32 +487,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  overlayHeader: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 20,
-  },
-  compactHeaderLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  expandedHeaderLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  headerTitle: {
-    fontFamily: FONT_FAMILY.bold,
-    lineHeight: LINE_HEIGHTS.hero,
-  },
   scrollContent: {
     flexGrow: 1,
-    paddingBottom: SPACING.xxl,
+    paddingTop: SPACING.lg,
   },
   body: {
     width: '100%',
@@ -693,9 +504,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.lg,
     minHeight: 0,
-  },
-  collapsibleBodyTop: {
-    paddingTop: 0,
   },
   tutorBody: {
     flex: 1,
@@ -733,17 +541,8 @@ const styles = StyleSheet.create({
   cultureFiltersRow: {
     gap: SPACING.sm,
     paddingVertical: 2,
+    paddingRight: SPACING.lg,
     alignItems: 'center',
-  },
-  cultureFilterChip: {
-    minHeight: TOUCH_TARGET.minSize,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cultureFilterText: {
-    fontFamily: FONT_FAMILY.semiBold,
   },
   cardButton: {
     minHeight: TOUCH_TARGET.topBarHeight + SPACING.sm,
@@ -772,17 +571,6 @@ const styles = StyleSheet.create({
   cardSubtitle: {
     fontFamily: FONT_FAMILY.regular,
     lineHeight: LINE_HEIGHTS.compact,
-  },
-  progressRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-    marginTop: 2,
-  },
-  progressText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontVariant: ['tabular-nums'],
-    flexShrink: 1,
   },
   footNote: {
     flexDirection: 'row',

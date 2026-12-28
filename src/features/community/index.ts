@@ -12,10 +12,7 @@ export {
   openSafeTelUrl,
   requestCurrentLocationOnce,
 } from './adapters/deviceAdapters';
-export {
-  DIRECTORY_SOCIAL_ENRICHMENT,
-  NICARAGUA_VECTOR_GEOMETRY,
-} from './constants/directoryChannels';
+export { DIRECTORY_SOCIAL_ENRICHMENT } from './constants/directoryChannels';
 export { CommunityPortalSelector } from './components/CommunityPortalSelector';
 export { DirectoryInstitutionCard } from './components/DirectoryInstitutionCard';
 export { DirectoryMapSectionView } from './components/DirectoryMapSectionView';
@@ -97,12 +94,15 @@ export {
 } from './constants/cultureSections';
 export { CulturalQuizRunner } from './components/CulturalQuizRunner';
 export { CulturalQuizStickyFooter } from './components/CulturalQuizStickyFooter';
+export { CultureArticleMarkdown } from './components/CultureArticleMarkdown';
 export { CultureKeyPointAccordion } from './components/CultureKeyPointAccordion';
+export { CultureVisualModules } from './components/visuals/CultureVisualModules';
 export {
-  CULTURE_TIMELINE_MILESTONES,
-  CultureTimeline,
-  type CultureTimelineMilestone,
-} from './components/CultureTimeline';
+  ANSNIC_TOP4_BARS,
+  getWhoHearingRange,
+  WHO_HEARING_RANGES,
+} from './constants/cultureVisualData';
+export { CultureTimeline } from './components/CultureTimeline';
 export {
   CULTURE_ARTICLES_REFRESH_TTL_MS,
   type CultureArticlesState,
@@ -290,6 +290,7 @@ export type {
   CulturalQuizQuestion,
   CulturalQuizQuestionType,
   CultureArticleBlock,
+  CultureInlineSpan,
   CultureKeyPoint,
   CultureSectionDefinition,
   CultureSectionIconKey,

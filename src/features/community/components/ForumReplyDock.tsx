@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -7,39 +7,65 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { PaperPlaneTilt, X } from 'phosphor-react-native';
+import { PaperPlaneTilt, WifiSlash, X } from 'phosphor-react-native';
 import type { ForumCommentView } from '@/data/repositories/communityRepository';
 import { IconButton } from '@/ui/components/IconButton';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
-import { FORUM_COMMENT_MAX_LENGTH } from '../utils/forumRules';
+import {
+  checkPedagogicalLexicon,
+  FORUM_COMMENT_MAX_LENGTH,
+} from '../utils/forumRules';
 
 export interface ForumReplyDockProps {
   isAuthenticated: boolean;
-  replyText: string;
+  isOnline: boolean;
   replyTarget: ForumCommentView | null;
-  pedagogicalNotice: string | null;
   submitting: boolean;
-  onChangeText: (value: string) => void;
   onCancelReply: () => void;
   onRequireGuestAuth: () => void;
-  onSubmit: () => void;
+  onSubmitText: (text: string) => Promise<boolean>;
 }
 
+/**
+ * Barra inferior de respuesta con estado de borrador aislado (`draft`) para
+ * que teclear nunca re-renderice la lista virtualizada de comentarios.
+ */
 export const ForumReplyDock = memo(function ForumReplyDock({
   isAuthenticated,
-  replyText,
+  isOnline,
   replyTarget,
-  pedagogicalNotice,
   submitting,
-  onChangeText,
   onCancelReply,
   onRequireGuestAuth,
-  onSubmit,
+  onSubmitText,
 }: ForumReplyDockProps) {
   const { colors, borderWidth, scaleFont } = useAppTheme();
+  const [draft, setDraft] = useState('');
+
+  const pedagogicalNotice = useMemo(
+    () => checkPedagogicalLexicon(draft),
+    [draft],
+  );
+
+  const canSend =
+    isAuthenticated && isOnline && !submitting && draft.trim().length > 0;
+
+  const handleSend = useCallback(async () => {
+    if (!isAuthenticated) {
+      onRequireGuestAuth();
+      return;
+    }
+    if (!isOnline || submitting || draft.trim().length === 0) {
+      return;
+    }
+    const ok = await onSubmitText(draft);
+    if (ok) {
+      setDraft('');
+    }
+  }, [draft, isAuthenticated, isOnline, onRequireGuestAuth, onSubmitText, submitting]);
 
   return (
     <View
@@ -85,6 +111,23 @@ export const ForumReplyDock = memo(function ForumReplyDock({
         </View>
       ) : null}
 
+      {!isOnline && isAuthenticated ? (
+        <View style={styles.offlineHintRow}>
+          <WifiSlash size={14} color={colors.textSecondary} weight="bold" />
+          <Text
+            style={[
+              styles.offlineHintText,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              },
+            ]}
+          >
+            Sin conexión. Tu borrador se conservará hasta que vuelva la red.
+          </Text>
+        </View>
+      ) : null}
+
       {pedagogicalNotice ? (
         <MultichannelFeedback tone="info" message={pedagogicalNotice} />
       ) : null}
@@ -96,8 +139,8 @@ export const ForumReplyDock = memo(function ForumReplyDock({
               ? `Responder a ${replyTarget.autor_alias ?? 'comentario'}`
               : 'Escribir comentario en el hilo'
           }
-          value={replyText}
-          onChangeText={onChangeText}
+          value={draft}
+          onChangeText={setDraft}
           onFocus={() => {
             if (!isAuthenticated) {
               onRequireGuestAuth();
@@ -106,9 +149,9 @@ export const ForumReplyDock = memo(function ForumReplyDock({
           placeholder={
             isAuthenticated
               ? replyTarget
-                ? 'Escribe tu respuesta (máx. 2 niveles)...'
+                ? 'Escribe tu respuesta...'
                 : 'Escribe un comentario respetuoso...'
-              : 'Inicia sesión para comentar en el foro...'
+              : 'Inicia sesión para comentar...'
           }
           placeholderTextColor={colors.textSecondary}
           maxLength={FORUM_COMMENT_MAX_LENGTH}
@@ -127,13 +170,19 @@ export const ForumReplyDock = memo(function ForumReplyDock({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Enviar comentario"
-          disabled={submitting}
-          onPress={onSubmit}
+          accessibilityState={{ disabled: !canSend && isAuthenticated }}
+          disabled={isAuthenticated && !canSend}
+          onPress={() => {
+            void handleSend();
+          }}
           style={({ pressed }) => [
             styles.sendBtn,
             {
-              backgroundColor: colors.primary,
-              opacity: submitting ? 0.5 : pressed ? 0.8 : 1,
+              backgroundColor:
+                canSend || !isAuthenticated
+                  ? colors.primary
+                  : colors.chipNeutral,
+              opacity: submitting ? 0.6 : pressed ? 0.8 : 1,
             },
           ]}
         >
@@ -142,7 +191,11 @@ export const ForumReplyDock = memo(function ForumReplyDock({
           ) : (
             <PaperPlaneTilt
               size={20}
-              color={colors.onPrimary}
+              color={
+                canSend || !isAuthenticated
+                  ? colors.onPrimary
+                  : colors.textSecondary
+              }
               weight="fill"
             />
           )}
@@ -170,6 +223,15 @@ const styles = StyleSheet.create({
   replyingText: {
     flex: 1,
     fontFamily: FONT_FAMILY.semiBold,
+  },
+  offlineHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  offlineHintText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.medium,
   },
   replyInputRow: {
     flexDirection: 'row',

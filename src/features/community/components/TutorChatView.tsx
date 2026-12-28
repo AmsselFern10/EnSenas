@@ -1,6 +1,7 @@
-import React, { memo, useCallback, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,10 +11,11 @@ import {
   TextInput,
   useWindowDimensions,
   View,
-  type ScrollViewInstance,
+  type ListRenderItemInfo,
 } from 'react-native';
 import { type Href, router } from 'expo-router';
 import {
+  ArrowClockwise,
   ArrowCounterClockwise,
   ArrowRight,
   BookOpen,
@@ -40,16 +42,21 @@ import {
   TUTOR_PRIVACY_LINE,
   TUTOR_SUPPORT_LINE,
   TUTOR_SUGGESTIONS,
+  type TutorReferenceCard,
   type TutorReferenceKind,
   type TutorSuggestion,
 } from '../constants/tutorResources';
-import type { TutorChatController } from '../hooks/useTutorResources';
+import type {
+  TutorChatController,
+  TutorChatMessage,
+} from '../hooks/useTutorResources';
 
 interface TutorChatViewProps {
   chat: TutorChatController;
   isOnline: boolean;
   isAuthenticated?: boolean;
-  onOpenResourceTab?: () => void;
+  onOpenResourceTab?: (resourceId?: string) => void;
+  onOpenFaqTab?: () => void;
 }
 
 function ReferenceIcon({
@@ -69,23 +76,464 @@ function ReferenceIcon({
   }
 }
 
+function renderBoldSegments(
+  text: string,
+  baseColor: string,
+  keyPrefix: string,
+): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const pattern = /\*\*([^*]+)\*\*/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let seg = 0;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    nodes.push(
+      <Text
+        key={`${keyPrefix}-b-${seg}`}
+        style={[styles.boldText, { color: baseColor }]}
+      >
+        {match[1]}
+      </Text>,
+    );
+    lastIndex = match.index + match[0].length;
+    seg += 1;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
+/**
+ * Renderizador ligero y seguro de Markdown básico (párrafos cortos, **negritas** y viñetas)
+ * sin dependencias externas.
+ */
+const TutorFormattedText = memo(function TutorFormattedText({
+  text,
+  color,
+  fontSize,
+  selectable = true,
+}: {
+  text: string;
+  color: string;
+  fontSize: number;
+  selectable?: boolean;
+}) {
+  const blocks = text
+    .replace(/\r\n/g, '\n')
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter((block) => block.length > 0);
+
+  if (blocks.length === 0) return null;
+
+  return (
+    <View style={styles.formattedWrap}>
+      {blocks.map((block, blockIdx) => {
+        const lines = block
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0);
+        const isBulletBlock = lines.every((line) => /^(?:[-*•]\s+)/.test(line));
+
+        if (isBulletBlock) {
+          return (
+            <View key={`blk-${blockIdx}`} style={styles.bulletList}>
+              {lines.map((line, lineIdx) => {
+                const content = line.replace(/^(?:[-*•]\s+)/, '');
+                return (
+                  <View key={`li-${blockIdx}-${lineIdx}`} style={styles.bulletRow}>
+                    <Text
+                      style={[
+                        styles.bulletDot,
+                        { color, fontSize },
+                      ]}
+                    >
+                      •
+                    </Text>
+                    <Text
+                      selectable={selectable}
+                      style={[
+                        styles.tutorText,
+                        styles.bulletContent,
+                        { color, fontSize },
+                      ]}
+                    >
+                      {renderBoldSegments(content, color, `li-${blockIdx}-${lineIdx}`)}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          );
+        }
+
+        // Mezcla de párrafo + viñetas dentro de un solo bloque separado por \n
+        const hasMixedBullets = lines.some((line) => /^(?:[-*•]\s+)/.test(line));
+        if (hasMixedBullets) {
+          return (
+            <View key={`blk-${blockIdx}`} style={styles.bulletList}>
+              {lines.map((line, lineIdx) => {
+                if (/^(?:[-*•]\s+)/.test(line)) {
+                  const content = line.replace(/^(?:[-*•]\s+)/, '');
+                  return (
+                    <View key={`mx-${blockIdx}-${lineIdx}`} style={styles.bulletRow}>
+                      <Text style={[styles.bulletDot, { color, fontSize }]}>•</Text>
+                      <Text
+                        selectable={selectable}
+                        style={[
+                          styles.tutorText,
+                          styles.bulletContent,
+                          { color, fontSize },
+                        ]}
+                      >
+                        {renderBoldSegments(content, color, `mx-${blockIdx}-${lineIdx}`)}
+                      </Text>
+                    </View>
+                  );
+                }
+                return (
+                  <Text
+                    key={`tx-${blockIdx}-${lineIdx}`}
+                    selectable={selectable}
+                    style={[styles.tutorText, { color, fontSize }]}
+                  >
+                    {renderBoldSegments(line, color, `tx-${blockIdx}-${lineIdx}`)}
+                  </Text>
+                );
+              })}
+            </View>
+          );
+        }
+
+        return (
+          <Text
+            key={`p-${blockIdx}`}
+            selectable={selectable}
+            style={[styles.tutorText, { color, fontSize }]}
+          >
+            {renderBoldSegments(lines.join(' '), color, `p-${blockIdx}`)}
+          </Text>
+        );
+      })}
+    </View>
+  );
+});
+
+interface TutorMessageItemProps {
+  message: TutorChatMessage;
+  onReferencePress: (reference: TutorReferenceCard) => void;
+  onRetry: (question: string) => void;
+}
+
+const TutorMessageItem = memo(function TutorMessageItem({
+  message,
+  onReferencePress,
+  onRetry,
+}: TutorMessageItemProps) {
+  const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
+    useAppTheme();
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const focusRingWidth = Math.max(borderWidth, 2);
+
+  if (message.role === 'user') {
+    return (
+      <View
+        style={[
+          styles.userBubble,
+          { backgroundColor: colors.primarySoft },
+        ]}
+      >
+        <Text
+          selectable
+          style={[
+            styles.userText,
+            {
+              color: colors.textPrimary,
+              fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+            },
+          ]}
+        >
+          {message.text}
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.tutorBlock}>
+      <TutorFormattedText
+        text={message.text}
+        color={colors.textPrimary}
+        fontSize={scaleFont(BASE_FONT_SIZES.body, 'body')}
+      />
+
+      {message.retryQuestion ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Reintentar consulta"
+          onPress={() => {
+            triggerSelectionHaptic();
+            onRetry(message.retryQuestion!);
+          }}
+          style={({ pressed }) => [
+            styles.retryButton,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.primary,
+              borderWidth,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <ArrowClockwise size={16} color={colors.primary} weight="bold" />
+          <Text
+            style={[
+              styles.retryButtonText,
+              {
+                color: colors.primary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              },
+            ]}
+          >
+            Reintentar
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {message.references.slice(0, 2).map((reference) => (
+        <Pressable
+          key={reference.id}
+          accessibilityRole="button"
+          accessibilityLabel={reference.title}
+          accessibilityHint={reference.subtitle}
+          onFocus={() => setFocusedKey(reference.id)}
+          onBlur={() => setFocusedKey(null)}
+          onPress={() => onReferencePress(reference)}
+          style={({ pressed }) => [
+            styles.referenceCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor:
+                focusedKey === reference.id ? colors.primary : colors.border,
+              borderWidth:
+                focusedKey === reference.id ? focusRingWidth : borderWidth,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.referenceIconCircle,
+              { backgroundColor: colors.primarySoft },
+            ]}
+          >
+            <ReferenceIcon kind={reference.kind} color={colors.primary} />
+          </View>
+          <View style={styles.referenceTextCol}>
+            <Text
+              style={[
+                styles.referenceTitle,
+                {
+                  color: colors.textPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                },
+              ]}
+            >
+              {reference.title}
+            </Text>
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.referenceSubtitle,
+                {
+                  color: colors.textSecondary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              {reference.subtitle}
+            </Text>
+          </View>
+          <ArrowRight size={16} color={colors.textSecondary} weight="bold" />
+        </Pressable>
+      ))}
+    </View>
+  );
+});
+
+interface TutorComposerProps {
+  disabled: boolean;
+  loading: boolean;
+  hasMessages: boolean;
+  resetToken: number;
+  onSend: (text: string) => void;
+}
+
+/**
+ * Subcomponente aislado para el campo de entrada: teclear no re-renderiza
+ * la lista de mensajes en dispositivos Android de gama de entrada.
+ */
+const TutorComposer = memo(function TutorComposer({
+  disabled,
+  loading,
+  hasMessages,
+  resetToken,
+  onSend,
+}: TutorComposerProps) {
+  const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
+    useAppTheme();
+  const [draft, setDraft] = useState('');
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const focusRingWidth = Math.max(borderWidth, 2);
+
+  useEffect(() => {
+    setDraft('');
+  }, [resetToken]);
+
+  const canSend = !disabled && !loading && draft.trim().length > 0;
+  const showCounter = draft.length > TUTOR_INPUT_COUNTER_THRESHOLD;
+
+  const handleSend = useCallback(() => {
+    const clean = draft.trim();
+    if (disabled || loading || !clean) return;
+    triggerSelectionHaptic();
+    setDraft('');
+    onSend(clean);
+  }, [disabled, draft, loading, onSend, triggerSelectionHaptic]);
+
+  return (
+    <View
+      style={[
+        styles.composer,
+        {
+          backgroundColor: colors.background,
+          borderTopColor: colors.border,
+          borderTopWidth: borderWidth,
+        },
+      ]}
+    >
+      {showCounter ? (
+        <Text
+          style={[
+            styles.counterText,
+            {
+              color: colors.textSecondary,
+              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+            },
+          ]}
+        >
+          {`${draft.length}/${TUTOR_INPUT_MAX_LENGTH}`}
+        </Text>
+      ) : null}
+
+      <View style={styles.composerRow}>
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          editable={!disabled}
+          placeholder={
+            disabled
+              ? 'Conéctate e inicia sesión para escribir...'
+              : TUTOR_INPUT_PLACEHOLDER
+          }
+          placeholderTextColor={colors.textSecondary}
+          accessibilityLabel="Escribe tu duda sobre LSN"
+          maxLength={TUTOR_INPUT_MAX_LENGTH}
+          multiline
+          textAlignVertical="center"
+          returnKeyType="send"
+          blurOnSubmit={false}
+          onSubmitEditing={handleSend}
+          onFocus={() => setFocusedKey('input')}
+          onBlur={() => setFocusedKey(null)}
+          style={[
+            styles.input,
+            {
+              backgroundColor: colors.surface,
+              borderColor:
+                focusedKey === 'input' ? colors.primary : colors.border,
+              borderWidth:
+                focusedKey === 'input' ? focusRingWidth : borderWidth,
+              color: colors.textPrimary,
+              opacity: disabled ? 0.65 : 1,
+              fontSize: scaleFont(BASE_FONT_SIZES.inputMin, 'body'),
+            },
+          ]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Enviar pregunta"
+          accessibilityState={{ disabled: !canSend }}
+          disabled={!canSend}
+          onFocus={() => setFocusedKey('send')}
+          onBlur={() => setFocusedKey(null)}
+          onPress={handleSend}
+          style={({ pressed }) => [
+            styles.sendButton,
+            {
+              backgroundColor: canSend ? colors.primary : colors.chipNeutral,
+              borderColor:
+                focusedKey === 'send' ? colors.primary : 'transparent',
+              borderWidth: focusedKey === 'send' ? focusRingWidth : 0,
+              opacity: !canSend ? 0.6 : pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <PaperPlaneRight
+            size={20}
+            color={canSend ? colors.onPrimary : colors.textSecondary}
+            weight="fill"
+          />
+        </Pressable>
+      </View>
+
+      {!hasMessages ? (
+        <Text
+          style={[
+            styles.privacyNote,
+            {
+              color: colors.textSecondary,
+              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+            },
+          ]}
+        >
+          {TUTOR_PRIVACY_LINE}
+        </Text>
+      ) : null}
+    </View>
+  );
+});
+
+const MessageSeparator = memo(function MessageSeparator() {
+  return <View style={styles.messageSeparator} />;
+});
+
 export const TutorChatView = memo(function TutorChatView({
   chat,
   isOnline,
   isAuthenticated = true,
   onOpenResourceTab,
+  onOpenFaqTab,
 }: TutorChatViewProps) {
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
   const { height: windowHeight } = useWindowDimensions();
   const isCompactHeight = windowHeight < 680;
-  const scrollRef = useRef<ScrollViewInstance>(null);
+  const listRef = useRef<FlatList<TutorChatMessage> | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState(0);
   const focusRingWidth = Math.max(borderWidth, 2);
 
   const handleContentSizeChange = useCallback(() => {
-    scrollRef.current?.scrollToEnd({ animated: !reducedMotion });
-  }, [reducedMotion]);
+    if (chat.messages.length === 0) return;
+    listRef.current?.scrollToEnd({ animated: !reducedMotion });
+  }, [chat.messages.length, reducedMotion]);
 
   const handleSuggestionPress = useCallback(
     (suggestion: TutorSuggestion) => {
@@ -95,34 +543,160 @@ export const TutorChatView = memo(function TutorChatView({
     [chat, triggerSelectionHaptic],
   );
 
-  const handleSendPress = useCallback(() => {
-    const canSend = chat.input.trim().length > 0 && !chat.loading;
-    if (!canSend) return;
-    triggerSelectionHaptic();
-    chat.sendMessage();
-  }, [chat, triggerSelectionHaptic]);
+  const handleSendText = useCallback(
+    (text: string) => {
+      chat.sendQuestionText(text);
+    },
+    [chat],
+  );
+
+  const handleRetry = useCallback(
+    (question: string) => {
+      chat.retryQuestion(question);
+    },
+    [chat],
+  );
 
   const handleResetPress = useCallback(() => {
-    if (chat.loading) return;
     triggerSelectionHaptic();
     chat.resetConversation();
+    setResetToken((prev) => prev + 1);
   }, [chat, triggerSelectionHaptic]);
 
   const handleReferencePress = useCallback(
-    (href: string) => {
+    (reference: TutorReferenceCard) => {
       triggerSelectionHaptic();
-      if (href.includes('subtab=RECURSOS') && onOpenResourceTab) {
-        onOpenResourceTab();
+      if (reference.href.includes('subtab=RECURSOS') && onOpenResourceTab) {
+        const match = reference.href.match(/[?&]resourceId=([^&]+)/);
+        const resourceId = match?.[1] ? decodeURIComponent(match[1]) : undefined;
+        onOpenResourceTab(resourceId);
         return;
       }
-      router.push(href as Href);
+      router.push(reference.href as Href);
     },
     [onOpenResourceTab, triggerSelectionHaptic],
   );
 
-  const canSend = chat.input.trim().length > 0 && !chat.loading;
-  const showCounter = chat.input.length > TUTOR_INPUT_COUNTER_THRESHOLD;
+  const handleOpenDictionary = useCallback(() => {
+    triggerSelectionHaptic();
+    router.push('/(tabs)/dictionary' as Href);
+  }, [triggerSelectionHaptic]);
+
+  const handleOpenFaq = useCallback(() => {
+    triggerSelectionHaptic();
+    if (onOpenFaqTab) {
+      onOpenFaqTab();
+      return;
+    }
+    router.push('/(tabs)/community?section=tutor&subtab=PREGUNTAS' as Href);
+  }, [onOpenFaqTab, triggerSelectionHaptic]);
+
+  const renderMessage = useCallback(
+    ({ item }: ListRenderItemInfo<TutorChatMessage>) => (
+      <TutorMessageItem
+        message={item}
+        onReferencePress={handleReferencePress}
+        onRetry={handleRetry}
+      />
+    ),
+    [handleReferencePress, handleRetry],
+  );
+
+  const keyExtractor = useCallback((item: TutorChatMessage) => item.id, []);
+
   const showGuestBanner = !isAuthenticated || chat.requiresAuth;
+  const composerDisabled = !isOnline || showGuestBanner;
+
+  const listFooter = (
+    <View style={styles.listFooterWrap}>
+      {chat.loading ? (
+        <View
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.loadingRow,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+            },
+          ]}
+        >
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text
+            style={[
+              styles.loadingText,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              },
+            ]}
+          >
+            {TUTOR_LOADING_LINE}
+          </Text>
+        </View>
+      ) : null}
+
+      {showGuestBanner ? (
+        <View
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.guestBanner,
+            {
+              backgroundColor: colors.secondarySoft,
+              borderColor: colors.secondaryBorder,
+              borderWidth,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.guestBannerText,
+              {
+                color: colors.textPrimary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              },
+            ]}
+          >
+            {TUTOR_GUEST_LINE}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Iniciar sesión para usar el Tutor"
+            onFocus={() => setFocusedKey('guest-cta')}
+            onBlur={() => setFocusedKey(null)}
+            onPress={() => {
+              triggerSelectionHaptic();
+              router.push(
+                buildAuthAccessHref('/(tabs)/community?section=tutor') as Href,
+              );
+            }}
+            style={({ pressed }) => [
+              styles.guestCtaBtn,
+              {
+                backgroundColor: colors.primary,
+                borderColor:
+                  focusedKey === 'guest-cta' ? colors.onPrimary : 'transparent',
+                borderWidth: focusedKey === 'guest-cta' ? focusRingWidth : 0,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.guestCtaText,
+                {
+                  color: colors.onPrimary,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                },
+              ]}
+            >
+              Iniciar sesión
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
 
   return (
     <KeyboardAvoidingView
@@ -130,13 +704,42 @@ export const TutorChatView = memo(function TutorChatView({
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={0}
     >
-      {chat.hasMessages ? (
-        <View style={styles.chatHeaderRow}>
+      {/* Barra superior compacta fija de 1 línea: sin botones flotantes sobre mensajes */}
+      <View
+        style={[
+          styles.statusBarRow,
+          {
+            backgroundColor: colors.background,
+            borderBottomColor: colors.border,
+            borderBottomWidth: chat.hasMessages ? borderWidth : 0,
+          },
+        ]}
+      >
+        <View style={styles.statusIndicator}>
+          <View
+            style={[
+              styles.statusDot,
+              { backgroundColor: isOnline ? colors.success : colors.textSecondary },
+            ]}
+          />
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.statusText,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              },
+            ]}
+          >
+            {isOnline ? 'En línea · Conversación temporal' : 'Sin conexión'}
+          </Text>
+        </View>
+
+        {chat.hasMessages ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Iniciar nueva conversación"
-            accessibilityState={{ disabled: chat.loading }}
-            disabled={chat.loading}
             onFocus={() => setFocusedKey('reset')}
             onBlur={() => setFocusedKey(null)}
             onPress={handleResetPress}
@@ -146,12 +749,17 @@ export const TutorChatView = memo(function TutorChatView({
                 backgroundColor: colors.surface,
                 borderColor: focusedKey === 'reset' ? colors.primary : colors.border,
                 borderWidth: focusedKey === 'reset' ? focusRingWidth : borderWidth,
-                opacity: chat.loading ? 0.5 : pressed ? 0.8 : 1,
+                opacity: pressed ? 0.8 : 1,
               },
             ]}
           >
-            <ArrowCounterClockwise size={16} color={colors.textSecondary} weight="bold" />
+            <ArrowCounterClockwise
+              size={16}
+              color={colors.textSecondary}
+              weight="bold"
+            />
             <Text
+              numberOfLines={1}
               style={[
                 styles.resetButtonText,
                 {
@@ -163,211 +771,27 @@ export const TutorChatView = memo(function TutorChatView({
               Nueva conversación
             </Text>
           </Pressable>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
 
       {chat.hasMessages ? (
-        <ScrollView
-          ref={scrollRef}
+        <FlatList
+          ref={listRef}
           style={styles.messagesScroll}
           contentContainerStyle={styles.messagesContent}
+          data={chat.messages}
+          keyExtractor={keyExtractor}
+          renderItem={renderMessage}
+          ItemSeparatorComponent={MessageSeparator}
+          ListFooterComponent={listFooter}
           onContentSizeChange={handleContentSizeChange}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-        >
-          {chat.messages.map((message) =>
-            message.role === 'user' ? (
-              <View
-                key={message.id}
-                style={[
-                  styles.userBubble,
-                  { backgroundColor: colors.primarySoft },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.userText,
-                    {
-                      color: colors.textPrimary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
-                    },
-                  ]}
-                >
-                  {message.text}
-                </Text>
-              </View>
-            ) : (
-              <View key={message.id} style={styles.tutorBlock}>
-                <Text
-                  style={[
-                    styles.tutorText,
-                    {
-                      color: colors.textPrimary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
-                    },
-                  ]}
-                >
-                  {message.text}
-                </Text>
-
-                {message.references.slice(0, 2).map((reference) => (
-                  <Pressable
-                    key={reference.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={reference.title}
-                    accessibilityHint={reference.subtitle}
-                    onFocus={() => setFocusedKey(reference.id)}
-                    onBlur={() => setFocusedKey(null)}
-                    onPress={() => handleReferencePress(reference.href)}
-                    style={({ pressed }) => [
-                      styles.referenceCard,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor:
-                          focusedKey === reference.id ? colors.primary : colors.border,
-                        borderWidth:
-                          focusedKey === reference.id ? focusRingWidth : borderWidth,
-                        opacity: pressed ? 0.8 : 1,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.referenceIconCircle,
-                        { backgroundColor: colors.primarySoft },
-                      ]}
-                    >
-                      <ReferenceIcon
-                        kind={reference.kind}
-                        color={colors.primary}
-                      />
-                    </View>
-                    <View style={styles.referenceTextCol}>
-                      <Text
-                        style={[
-                          styles.referenceTitle,
-                          {
-                            color: colors.textPrimary,
-                            fontSize: scaleFont(
-                              BASE_FONT_SIZES.label + 1,
-                              'label',
-                            ),
-                          },
-                        ]}
-                      >
-                        {reference.title}
-                      </Text>
-                      <Text
-                        numberOfLines={2}
-                        style={[
-                          styles.referenceSubtitle,
-                          {
-                            color: colors.textSecondary,
-                            fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                          },
-                        ]}
-                      >
-                        {reference.subtitle}
-                      </Text>
-                    </View>
-                    <ArrowRight
-                      size={16}
-                      color={colors.textSecondary}
-                      weight="bold"
-                    />
-                  </Pressable>
-                ))}
-              </View>
-            ),
-          )}
-
-          {chat.loading ? (
-            <View
-              accessibilityLiveRegion="polite"
-              style={[
-                styles.loadingRow,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  borderWidth,
-                },
-              ]}
-            >
-              <ActivityIndicator size="small" color={colors.primary} />
-              <Text
-                style={[
-                  styles.loadingText,
-                  {
-                    color: colors.textSecondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                {TUTOR_LOADING_LINE}
-              </Text>
-            </View>
-          ) : null}
-
-          {showGuestBanner ? (
-            <View
-              accessibilityLiveRegion="polite"
-              style={[
-                styles.guestBanner,
-                {
-                  backgroundColor: colors.secondarySoft,
-                  borderColor: colors.secondaryBorder,
-                  borderWidth,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.guestBannerText,
-                  {
-                    color: colors.textPrimary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                {TUTOR_GUEST_LINE}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Iniciar sesión para usar el Tutor"
-                onFocus={() => setFocusedKey('guest-cta')}
-                onBlur={() => setFocusedKey(null)}
-                onPress={() => {
-                  triggerSelectionHaptic();
-                  router.push(
-                    buildAuthAccessHref('/(tabs)/community?section=tutor') as Href,
-                  );
-                }}
-                style={({ pressed }) => [
-                  styles.guestCtaBtn,
-                  {
-                    backgroundColor: colors.primary,
-                    borderColor:
-                      focusedKey === 'guest-cta' ? colors.onPrimary : 'transparent',
-                    borderWidth: focusedKey === 'guest-cta' ? focusRingWidth : 0,
-                    opacity: pressed ? 0.8 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.guestCtaText,
-                    {
-                      color: colors.onPrimary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                    },
-                  ]}
-                >
-                  Iniciar sesión
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-        </ScrollView>
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
+        />
       ) : (
         <ScrollView
           style={styles.initialScroll}
@@ -397,19 +821,75 @@ export const TutorChatView = memo(function TutorChatView({
           </Text>
 
           {!isOnline ? (
-            <View style={styles.offlineRow}>
-              <WifiSlash size={16} color={colors.textSecondary} weight="bold" />
-              <Text
-                style={[
-                  styles.offlineText,
-                  {
-                    color: colors.textSecondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                {TUTOR_OFFLINE_LINE}
-              </Text>
+            <View style={styles.offlineBlock}>
+              <View style={styles.offlineRow}>
+                <WifiSlash size={16} color={colors.textSecondary} weight="bold" />
+                <Text
+                  style={[
+                    styles.offlineText,
+                    {
+                      color: colors.textSecondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    },
+                  ]}
+                >
+                  {TUTOR_OFFLINE_LINE}
+                </Text>
+              </View>
+              <View style={styles.offlineQuickRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver Preguntas frecuentes sin conexión"
+                  onPress={handleOpenFaq}
+                  style={({ pressed }) => [
+                    styles.quickJumpBtn,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.primary,
+                      borderWidth,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.quickJumpText,
+                      {
+                        color: colors.primary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                      },
+                    ]}
+                  >
+                    Ver Preguntas
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Abrir Diccionario visual sin conexión"
+                  onPress={handleOpenDictionary}
+                  style={({ pressed }) => [
+                    styles.quickJumpBtn,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      borderWidth,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.quickJumpText,
+                      {
+                        color: colors.textPrimary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                      },
+                    ]}
+                  >
+                    Abrir Diccionario
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           ) : showGuestBanner ? (
             <View
@@ -467,6 +947,60 @@ export const TutorChatView = memo(function TutorChatView({
                   Iniciar sesión
                 </Text>
               </Pressable>
+              <View style={styles.offlineQuickRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver Preguntas frecuentes"
+                  onPress={handleOpenFaq}
+                  style={({ pressed }) => [
+                    styles.quickJumpBtn,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      borderWidth,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.quickJumpText,
+                      {
+                        color: colors.textPrimary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                      },
+                    ]}
+                  >
+                    Ver Preguntas
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Abrir Diccionario visual"
+                  onPress={handleOpenDictionary}
+                  style={({ pressed }) => [
+                    styles.quickJumpBtn,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      borderWidth,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.quickJumpText,
+                      {
+                        color: colors.textPrimary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                      },
+                    ]}
+                  >
+                    Diccionario
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           ) : (
             <Text
@@ -482,139 +1016,59 @@ export const TutorChatView = memo(function TutorChatView({
             </Text>
           )}
 
-          <View
-            style={[
-              styles.suggestionsList,
-              isCompactHeight ? styles.suggestionsListCompact : null,
-            ]}
-          >
-            {TUTOR_SUGGESTIONS.map((suggestion) => (
-              <Pressable
-                key={suggestion.id}
-                accessibilityRole="button"
-                accessibilityLabel={suggestion.question}
-                onFocus={() => setFocusedKey(suggestion.id)}
-                onBlur={() => setFocusedKey(null)}
-                onPress={() => handleSuggestionPress(suggestion)}
-                style={({ pressed }) => [
-                  styles.suggestion,
-                  isCompactHeight ? styles.suggestionCompact : null,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor:
-                      focusedKey === suggestion.id ? colors.primary : colors.border,
-                    borderWidth:
-                      focusedKey === suggestion.id ? focusRingWidth : borderWidth,
-                    opacity: pressed ? 0.8 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.suggestionText,
+          {!showGuestBanner ? (
+            <View
+              style={[
+                styles.suggestionsList,
+                isCompactHeight ? styles.suggestionsListCompact : null,
+              ]}
+            >
+              {TUTOR_SUGGESTIONS.map((suggestion) => (
+                <Pressable
+                  key={suggestion.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={suggestion.question}
+                  onFocus={() => setFocusedKey(suggestion.id)}
+                  onBlur={() => setFocusedKey(null)}
+                  onPress={() => handleSuggestionPress(suggestion)}
+                  style={({ pressed }) => [
+                    styles.suggestion,
+                    isCompactHeight ? styles.suggestionCompact : null,
                     {
-                      color: colors.textPrimary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                      backgroundColor: colors.surface,
+                      borderColor:
+                        focusedKey === suggestion.id ? colors.primary : colors.border,
+                      borderWidth:
+                        focusedKey === suggestion.id ? focusRingWidth : borderWidth,
+                      opacity: pressed ? 0.8 : 1,
                     },
                   ]}
                 >
-                  {suggestion.question}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+                  <Text
+                    style={[
+                      styles.suggestionText,
+                      {
+                        color: colors.textPrimary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                      },
+                    ]}
+                  >
+                    {suggestion.question}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
         </ScrollView>
       )}
 
-      <View
-        style={[
-          styles.composer,
-          {
-            backgroundColor: colors.background,
-            borderTopColor: colors.border,
-          },
-        ]}
-      >
-        {showCounter ? (
-          <Text
-            style={[
-              styles.counterText,
-              {
-                color: colors.textSecondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-              },
-            ]}
-          >
-            {`${chat.input.length}/${TUTOR_INPUT_MAX_LENGTH}`}
-          </Text>
-        ) : null}
-
-        <View style={styles.composerRow}>
-          <TextInput
-            value={chat.input}
-            onChangeText={chat.setInput}
-            placeholder={TUTOR_INPUT_PLACEHOLDER}
-            placeholderTextColor={colors.textSecondary}
-            accessibilityLabel="Escribe tu duda sobre LSN"
-            maxLength={TUTOR_INPUT_MAX_LENGTH}
-            multiline
-            textAlignVertical="center"
-            returnKeyType="send"
-            blurOnSubmit={false}
-            onSubmitEditing={handleSendPress}
-            onFocus={() => setFocusedKey('input')}
-            onBlur={() => setFocusedKey(null)}
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.surface,
-                borderColor: focusedKey === 'input' ? colors.primary : colors.border,
-                borderWidth: focusedKey === 'input' ? focusRingWidth : borderWidth,
-                color: colors.textPrimary,
-                fontSize: scaleFont(BASE_FONT_SIZES.inputMin, 'body'),
-              },
-            ]}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Enviar pregunta"
-            accessibilityState={{ disabled: !canSend }}
-            disabled={!canSend}
-            onFocus={() => setFocusedKey('send')}
-            onBlur={() => setFocusedKey(null)}
-            onPress={handleSendPress}
-            style={({ pressed }) => [
-              styles.sendButton,
-              {
-                backgroundColor: canSend ? colors.primary : colors.chipNeutral,
-                borderColor: focusedKey === 'send' ? colors.textPrimary : 'transparent',
-                borderWidth: focusedKey === 'send' ? focusRingWidth : 0,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <PaperPlaneRight
-              size={20}
-              color={canSend ? colors.onPrimary : colors.textSecondary}
-              weight="fill"
-            />
-          </Pressable>
-        </View>
-
-        {!chat.hasMessages ? (
-          <Text
-            style={[
-              styles.privacyNote,
-              {
-                color: colors.textSecondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-              },
-            ]}
-          >
-            {TUTOR_PRIVACY_LINE}
-          </Text>
-        ) : null}
-      </View>
+      <TutorComposer
+        disabled={composerDisabled}
+        loading={chat.loading}
+        hasMessages={chat.hasMessages}
+        resetToken={resetToken}
+        onSend={handleSendText}
+      />
     </KeyboardAvoidingView>
   );
 });
@@ -623,11 +1077,31 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  chatHeaderRow: {
+  statusBarRow: {
+    minHeight: TOUCH_TARGET.minSize,
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.xs,
+    paddingVertical: SPACING.xs,
+  },
+  statusIndicator: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    flexShrink: 0,
+  },
+  statusText: {
+    fontFamily: FONT_FAMILY.medium,
+    flexShrink: 1,
   },
   resetButton: {
     minHeight: TOUCH_TARGET.minSize,
@@ -637,9 +1111,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: SPACING.xs,
+    flexShrink: 0,
   },
   resetButtonText: {
-    fontFamily: FONT_FAMILY.medium,
+    fontFamily: FONT_FAMILY.semiBold,
   },
   initialScroll: {
     flex: 1,
@@ -649,13 +1124,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.xl,
+    paddingVertical: SPACING.lg,
     gap: SPACING.sm,
   },
   initialContentCompact: {
     justifyContent: 'flex-start',
     paddingVertical: SPACING.md,
-    paddingBottom: SPACING.xxl,
+    paddingBottom: SPACING.xl,
     gap: SPACING.xs + 2,
   },
   initialTitle: {
@@ -664,10 +1139,16 @@ const styles = StyleSheet.create({
     lineHeight: LINE_HEIGHTS.hero,
   },
   supportText: {
-    maxWidth: 320,
+    maxWidth: 340,
     textAlign: 'center',
     fontFamily: FONT_FAMILY.regular,
     lineHeight: LINE_HEIGHTS.body,
+  },
+  offlineBlock: {
+    width: '100%',
+    maxWidth: 340,
+    gap: SPACING.sm,
+    alignItems: 'center',
   },
   offlineRow: {
     flexDirection: 'row',
@@ -681,10 +1162,30 @@ const styles = StyleSheet.create({
     lineHeight: LINE_HEIGHTS.body,
     textAlign: 'center',
   },
+  offlineQuickRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+    width: '100%',
+  },
+  quickJumpBtn: {
+    flex: 1,
+    minWidth: 132,
+    minHeight: TOUCH_TARGET.minSize,
+    borderRadius: RADII.button,
+    paddingHorizontal: SPACING.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickJumpText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    textAlign: 'center',
+  },
   suggestionsList: {
     width: '100%',
-    maxWidth: 320,
-    marginTop: SPACING.lg,
+    maxWidth: 340,
+    marginTop: SPACING.md,
     gap: SPACING.sm,
   },
   suggestionsListCompact: {
@@ -700,7 +1201,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   suggestionCompact: {
-    minHeight: 42,
+    minHeight: TOUCH_TARGET.minSize,
     paddingVertical: SPACING.xs + 2,
   },
   suggestionText: {
@@ -715,7 +1216,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.lg,
-    gap: SPACING.md,
+  },
+  messageSeparator: {
+    height: SPACING.md,
+  },
+  listFooterWrap: {
+    marginTop: SPACING.md,
+    gap: SPACING.sm,
   },
   userBubble: {
     alignSelf: 'flex-end',
@@ -732,10 +1239,46 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     gap: SPACING.sm,
   },
+  formattedWrap: {
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.xs,
+  },
+  bulletList: {
+    gap: SPACING.xs + 2,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+    paddingLeft: SPACING.xs,
+  },
+  bulletDot: {
+    fontFamily: FONT_FAMILY.bold,
+    lineHeight: LINE_HEIGHTS.relaxed,
+  },
+  bulletContent: {
+    flex: 1,
+    minWidth: 0,
+  },
   tutorText: {
     fontFamily: FONT_FAMILY.regular,
     lineHeight: LINE_HEIGHTS.relaxed,
-    paddingHorizontal: SPACING.xs,
+  },
+  boldText: {
+    fontFamily: FONT_FAMILY.bold,
+  },
+  retryButton: {
+    alignSelf: 'flex-start',
+    minHeight: TOUCH_TARGET.minSize,
+    borderRadius: RADII.pill,
+    paddingHorizontal: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+  },
+  retryButtonText: {
+    fontFamily: FONT_FAMILY.semiBold,
   },
   referenceCard: {
     minHeight: TOUCH_TARGET.topBarHeight,
@@ -766,7 +1309,6 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
   },
   composer: {
-    borderTopWidth: 1,
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.sm,

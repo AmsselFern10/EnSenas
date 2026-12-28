@@ -36,7 +36,18 @@ export const SENA_TIPOS = ['ESTATICA', 'DINAMICA'] as const;
 export type SenaTipo = (typeof SENA_TIPOS)[number];
 export const MEDIA_TIPOS = ['VIDEO', 'AVATAR', 'IMAGEN'] as const;
 export type MediaTipo = (typeof MEDIA_TIPOS)[number];
-export const MODELO_TIPOS = ['ESTATICO', 'DINAMICO'] as const;
+export const MODELO_TIPOS_ESPECIALIZADOS = [
+  'ESTATICO_ALFABETO',
+  'ESTATICO_NUMEROS',
+  'DINAMICO',
+  'CORTESIA_CUERPO',
+] as const;
+export const MODELO_TIPOS = [
+  ...MODELO_TIPOS_ESPECIALIZADOS,
+  'ESTATICO',
+] as const;
+export type ModeloTipoEspecializado =
+  (typeof MODELO_TIPOS_ESPECIALIZADOS)[number];
 export type ModeloTipo = (typeof MODELO_TIPOS)[number];
 
 export const MAX_MEDIA_BYTES = 15_728_640;

@@ -1,0 +1,12 @@
+const { getDefaultConfig } = require('expo/metro-config');
+
+const config = getDefaultConfig(__dirname);
+
+if (!config.resolver.assetExts.includes('tflite')) {
+  config.resolver.assetExts.push('tflite');
+}
+if (!config.resolver.assetExts.includes('task')) {
+  config.resolver.assetExts.push('task');
+}
+
+module.exports = config;

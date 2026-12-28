@@ -17,6 +17,12 @@ export type CameraHoldTimeMs = 1000 | 1500 | 2000;
 export type CategoriaGrupo = 'BASICAS' | 'INTERACCION' | 'ENTORNO';
 export type SenaTipo = 'ESTATICA' | 'DINAMICA';
 export type TipoRecursoMedia = 'VIDEO' | 'AVATAR' | 'IMAGEN';
+export type TipoModeloIA =
+  | 'ESTATICO'
+  | 'ESTATICO_ALFABETO'
+  | 'ESTATICO_NUMEROS'
+  | 'DINAMICO'
+  | 'CORTESIA_CUERPO';
 export type ResultadoIntento = 'ACIERTO' | 'FALLO' | 'TIMEOUT';
 export type EtiquetaForo = 'COMUNIDAD' | 'DUDAS_SENAS' | 'CONSEJOS' | 'EXPERIENCIAS';
 export type EstadoContenidoForo = 'ACTIVO' | 'OCULTO_PREVENTIVO' | 'ELIMINADO';
@@ -29,6 +35,7 @@ export type MotivoReporte =
 export type TipoArticuloCultural =
   | 'HISTORIA'
   | 'MARCO_LEGAL'
+  | 'CONCEPTOS'
   | 'MITOS_REALIDADES'
   | 'CONVIVENCIA';
 export type TipoInstitucionApoyo =
@@ -291,29 +298,40 @@ export interface Database {
         Row: {
           id: string;
           version_codigo: string;
+          tipo_modelo: TipoModeloIA;
           modelo_path: string;
           modelo_sha256: string;
           labels_path: string;
           num_clases: number;
           tamano_bytes: number;
           es_vigente: boolean;
+          notas_cambio?: string | null;
+          categorias_cubiertas?: string[];
+          exactitud?: number | null;
+          macro_f1?: number | null;
           created_at: string;
           updated_at: string;
         };
         Insert: {
           id?: string;
           version_codigo: string;
+          tipo_modelo: TipoModeloIA;
           modelo_path: string;
           modelo_sha256: string;
           labels_path: string;
           num_clases: number;
           tamano_bytes: number;
           es_vigente?: boolean;
+          notas_cambio?: string | null;
+          categorias_cubiertas?: string[];
+          exactitud?: number | null;
+          macro_f1?: number | null;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           es_vigente?: boolean;
+          notas_cambio?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -487,6 +505,7 @@ export interface Database {
           revisado_en: string | null;
           orden: number;
           activo: boolean;
+          visible_en_app?: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -503,6 +522,7 @@ export interface Database {
           revisado_en?: string | null;
           orden?: number;
           activo?: boolean;
+          visible_en_app?: boolean;
         };
         Update: Partial<Database['public']['Tables']['articulos_culturales']['Insert']>;
         Relationships: [];

@@ -15,6 +15,11 @@ interface ForumVotePillProps {
   onVote: (tipoVoto: TipoVoto) => void;
 }
 
+/**
+ * Control plano de votación (`▲ / ▼`): una sola cápsula exterior limpia sin
+ * círculos gruesos anidados. El segmento activo destaca mediante relleno suave
+ * y cambio nítido de color con números tabulares.
+ */
 export const ForumVotePill = memo(function ForumVotePill({
   count,
   activeVote,
@@ -36,16 +41,23 @@ export const ForumVotePill = memo(function ForumVotePill({
         styles.pill,
         {
           backgroundColor: colors.chipNeutral,
-          borderColor: colors.border,
-          borderWidth,
-          opacity: disabled ? 0.6 : 1,
+          borderColor:
+            focusSide !== null
+              ? colors.primary
+              : upSelected
+                ? colors.primary
+                : downSelected
+                  ? colors.warning
+                  : colors.border,
+          borderWidth: focusSide !== null ? Math.max(borderWidth, 2) : borderWidth,
+          opacity: disabled ? 0.55 : 1,
         },
       ]}
     >
       <Animated.View style={upPress.animatedStyle}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Me gusta (${count})`}
+          accessibilityLabel={`Voto positivo (${count})`}
           accessibilityState={{ selected: upSelected, disabled }}
           disabled={disabled}
           onFocus={() => setFocusSide('UP')}
@@ -61,14 +73,7 @@ export const ForumVotePill = memo(function ForumVotePill({
             styles.voteBtn,
             {
               backgroundColor: upSelected ? colors.primarySoft : 'transparent',
-              borderColor:
-                focusSide === 'UP'
-                  ? colors.primary
-                  : upSelected
-                    ? colors.primary
-                    : 'transparent',
-              borderWidth: focusSide === 'UP' ? Math.max(borderWidth, 2) : borderWidth,
-              opacity: pressed ? 0.78 : 1,
+              opacity: pressed ? 0.72 : 1,
             },
           ]}
         >
@@ -100,7 +105,7 @@ export const ForumVotePill = memo(function ForumVotePill({
       <Animated.View style={downPress.animatedStyle}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="No me gusta"
+          accessibilityLabel="Voto negativo"
           accessibilityState={{ selected: downSelected, disabled }}
           disabled={disabled}
           onFocus={() => setFocusSide('DOWN')}
@@ -116,14 +121,7 @@ export const ForumVotePill = memo(function ForumVotePill({
             styles.voteBtn,
             {
               backgroundColor: downSelected ? colors.warningSoft : 'transparent',
-              borderColor:
-                focusSide === 'DOWN'
-                  ? colors.primary
-                  : downSelected
-                    ? colors.warning
-                    : 'transparent',
-              borderWidth: focusSide === 'DOWN' ? Math.max(borderWidth, 2) : borderWidth,
-              opacity: pressed ? 0.78 : 1,
+              opacity: pressed ? 0.72 : 1,
             },
           ]}
         >
@@ -150,10 +148,9 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET.minSize,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: RADII.pill,
   },
   countText: {
-    minWidth: 24,
+    minWidth: 26,
     textAlign: 'center',
     fontFamily: FONT_FAMILY.bold,
     fontVariant: ['tabular-nums'],

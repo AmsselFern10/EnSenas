@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  buildExportResourceFileName,
   buildSafeResourceFileName,
   canDownloadResource,
   createResourceDownloadsManager,
@@ -172,5 +173,54 @@ describe('resourceDownloads — ciclo completo de descargas y formatos reales', 
     );
 
     await expect(manager.downloadResource(baseDocResource)).rejects.toThrow();
+  });
+
+  test('buildExportResourceFileName y exportDownloadedResource manejan saved y cancelled', async () => {
+    expect(buildExportResourceFileName(baseDocResource)).toBe('guia-ejemplo.pdf');
+
+    const fsAdapter: ResourceFileSystemAdapter = {
+      async ensureDownloadsDir() {},
+      async fileExists(uri) {
+        return uri === 'file:///docs/guia.pdf';
+      },
+      async getFileSize() {
+        return 1024;
+      },
+      async deleteFile() {},
+      async downloadToFile() {
+        throw new Error('should not run');
+      },
+    };
+    const exportMock = jest
+      .fn<Promise<'saved' | 'cancelled' | 'unsupported'>, [string, string, string, string]>()
+      .mockResolvedValueOnce('saved')
+      .mockResolvedValueOnce('cancelled');
+    const openerAdapter: ResourceOpenerAdapter = {
+      openLocalFile: jest.fn(async () => true),
+      openExternalUrl: jest.fn(async () => true),
+      exportLocalFile: exportMock,
+    };
+
+    const manager = createResourceDownloadsManager(
+      fsAdapter,
+      openerAdapter,
+      () => 'https://example.com/guia.pdf',
+    );
+    const entry = {
+      resourceId: baseDocResource.id,
+      localUri: 'file:///docs/guia.pdf',
+      sizeBytes: 1024,
+      mimeType: 'application/pdf',
+      downloadedAt: '2026-12-26T00:00:00Z',
+    };
+
+    expect(await manager.exportDownloadedResource(baseDocResource, entry)).toBe('saved');
+    expect(exportMock).toHaveBeenCalledWith(
+      'file:///docs/guia.pdf',
+      'guia-ejemplo.pdf',
+      'application/pdf',
+      baseDocResource.titulo,
+    );
+    expect(await manager.exportDownloadedResource(baseDocResource, entry)).toBe('cancelled');
   });
 });

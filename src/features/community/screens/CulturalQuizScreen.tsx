@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   BackHandler,
   ScrollView,
   StyleSheet,
@@ -58,7 +59,7 @@ export function CulturalQuizScreen({ slug }: CulturalQuizScreenProps) {
     }
   }, [hydratePractice, practiceHydrated, session?.mode, session?.userId]);
 
-  const { section, resolved } = useResolvedCultureSection(slug);
+  const { section, resolved, loading } = useResolvedCultureSection(slug);
   const [hasQuizProgress, setHasQuizProgress] = useState(false);
   const [confirmVisible, setConfirmVisible] = useState(false);
 
@@ -66,17 +67,21 @@ export function CulturalQuizScreen({ slug }: CulturalQuizScreenProps) {
     setHasQuizProgress(inProgress);
   }, []);
 
+  const targetArticleSlug =
+    resolved?.section.slug ??
+    (typeof slug === 'string' ? slug.trim() : '');
+
   const navigateBack = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
-    } else if (typeof slug === 'string' && slug.trim().length > 0) {
+    } else if (targetArticleSlug.length > 0) {
       router.replace(
-        `/community/article/${encodeURIComponent(slug.trim())}` as Href,
+        `/community/article/${encodeURIComponent(targetArticleSlug)}` as Href,
       );
     } else {
       router.replace('/(tabs)/community' as Href);
     }
-  }, [slug]);
+  }, [targetArticleSlug]);
 
   const handleSaveResult = useCallback(
     async (targetSlug: string, score: number, total: number) => {
@@ -86,15 +91,18 @@ export function CulturalQuizScreen({ slug }: CulturalQuizScreenProps) {
   );
 
   const handleReadRelated = useCallback(() => {
-    const cleanSlug = typeof slug === 'string' ? slug.trim() : '';
-    if (!cleanSlug) {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    if (!targetArticleSlug) {
       router.replace('/(tabs)/community' as Href);
       return;
     }
-    router.push(
-      `/community/article/${encodeURIComponent(cleanSlug)}` as Href,
+    router.replace(
+      `/community/article/${encodeURIComponent(targetArticleSlug)}` as Href,
     );
-  }, [slug]);
+  }, [targetArticleSlug]);
 
   const handleRequestBack = useCallback(() => {
     if (confirmVisible) {
@@ -156,7 +164,7 @@ export function CulturalQuizScreen({ slug }: CulturalQuizScreenProps) {
                 },
               ]}
             >
-              Quiz corto
+              Quiz cultural
             </Text>
             <Text
               style={[
@@ -182,11 +190,39 @@ export function CulturalQuizScreen({ slug }: CulturalQuizScreenProps) {
             <CulturalQuizRunner
               sectionSlug={resolved.section.slug}
               quizBank={resolved.quizBank}
+              loading={loading}
               onProgressChange={handleProgressChange}
               onExitRequest={handleExitRequest}
               onSaveResult={handleSaveResult}
               onReadRelated={handleReadRelated}
             />
+          ) : loading ? (
+            <View style={styles.notFoundBlock}>
+              <View
+                style={[
+                  styles.infoCard,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    borderWidth,
+                    justifyContent: 'center',
+                  },
+                ]}
+              >
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text
+                  style={[
+                    styles.infoText,
+                    {
+                      color: colors.textSecondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                    },
+                  ]}
+                >
+                  Preparando el quiz…
+                </Text>
+              </View>
+            </View>
           ) : (
             <View style={styles.notFoundBlock}>
               <View

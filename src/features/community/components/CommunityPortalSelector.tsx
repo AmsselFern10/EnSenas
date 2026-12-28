@@ -1,5 +1,12 @@
 import React, { memo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Animated from 'react-native-reanimated';
 import {
   TAB_BANNER_ACTIVE_RADIUS,
@@ -9,7 +16,11 @@ import {
 import { usePressScale } from '@/ui/components/usePressScale';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import {
+  BASE_FONT_SIZES,
+  FONT_FAMILY,
+  getLineHeightForFontSize,
+} from '@/ui/tokens/typography';
 import {
   COMMUNITY_PORTAL_SECTIONS,
   type CommunityPortalSectionDefinition,
@@ -34,6 +45,8 @@ const PortalTabButton = memo(function PortalTabButton({
   const [focused, setFocused] = useState(false);
   const { animatedStyle, onPressIn, onPressOut } = usePressScale(false);
   const focusRingWidth = Math.max(borderWidth, 2);
+  const labelFontSize = scaleFont(BASE_FONT_SIZES.label + 1, 'label');
+  const labelLineHeight = getLineHeightForFontSize(labelFontSize, 1.25);
 
   return (
     <Animated.View style={[scrollFallback ? styles.tabScrollItem : styles.tabFlexItem, animatedStyle]}>
@@ -66,13 +79,15 @@ const PortalTabButton = memo(function PortalTabButton({
       >
         <Text
           numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
           style={[
             styles.tabLabel,
             {
               color: selected ? colors.invertedButtonText : colors.onHeader,
               fontFamily: selected ? FONT_FAMILY.bold : FONT_FAMILY.semiBold,
-              fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-              lineHeight: LINE_HEIGHTS.compact,
+              fontSize: labelFontSize,
+              lineHeight: labelLineHeight,
             },
           ]}
         >
@@ -89,16 +104,18 @@ interface CommunityPortalSelectorProps {
 }
 
 /**
- * Selector unificado `Cultura | Foro | Mapa | Asistente` con contenedor de 14 dp,
- * opción activa de 10 dp y altura de 48 dp. El ScrollView horizontal solo se usa
- * como respaldo cuando el texto está en escala EXTRA_GRANDE.
+ * Selector unificado `Cultura | Foro | Mapa | Ayuda` con contenedor de 14 dp,
+ * opción activa de 10 dp y altura de 48 dp. Distribuye las 4 pestañas al 100 %
+ * del ancho (máx. 720 dp en tablet) y activa scroll horizontal solo en
+ * pantallas muy estrechas (< 340 dp) o con texto EXTRA_GRANDE.
  */
 export const CommunityPortalSelector = memo(function CommunityPortalSelector({
   selected,
   onSelect,
 }: CommunityPortalSelectorProps) {
   const { colors, borderWidth, textScale } = useAppTheme();
-  const useScrollFallback = textScale === 'EXTRA_GRANDE';
+  const { width: windowWidth } = useWindowDimensions();
+  const useScrollFallback = textScale === 'EXTRA_GRANDE' || windowWidth < 340;
 
   const buttons = COMMUNITY_PORTAL_SECTIONS.map((section) => (
     <PortalTabButton
@@ -143,9 +160,11 @@ export const CommunityPortalSelector = memo(function CommunityPortalSelector({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
     minHeight: TAB_BANNER_CONTROL_MIN_HEIGHT,
     borderRadius: TAB_BANNER_CONTROL_RADIUS,
-    padding: 2,
+    padding: SPACING.xs,
     overflow: 'hidden',
     justifyContent: 'center',
   },
@@ -153,11 +172,13 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   rowContent: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: SPACING.xs,
   },
   scrollContent: {
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs,
@@ -167,18 +188,20 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   tabScrollItem: {
+    flexGrow: 1,
     flexShrink: 0,
   },
   tabButton: {
-    minHeight: TOUCH_TARGET.segmentedHeight,
+    width: '100%',
+    minHeight: TOUCH_TARGET.minSize,
     borderRadius: TAB_BANNER_ACTIVE_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: SPACING.xs + 2,
   },
   tabButtonScroll: {
-    minWidth: 66,
-    paddingHorizontal: SPACING.sm,
+    minWidth: 76,
+    paddingHorizontal: SPACING.sm + 2,
   },
   tabLabel: {
     textAlign: 'center',

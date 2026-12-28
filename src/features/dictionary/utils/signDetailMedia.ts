@@ -67,17 +67,43 @@ export function buildSignMediaTabs(
     AVATAR: 0,
     IMAGEN: 0,
   };
+  const usedLabels = new Set<string>();
 
   return activeForSign.map((item) => {
     countByType[item.tipo_recurso] += 1;
     const rawLabel = item.etiqueta.trim();
+    const baseLabel =
+      rawLabel || getDefaultMediaLabel(item.tipo_recurso, countByType[item.tipo_recurso]);
+    const label = dedupeMediaLabel(baseLabel, usedLabels);
     return {
       id: item.id,
       kind: mapMediaKind(item.tipo_recurso),
-      label: rawLabel || getDefaultMediaLabel(item.tipo_recurso, countByType[item.tipo_recurso]),
+      label,
       media: item,
     };
   });
+}
+
+/**
+ * Garantiza etiquetas únicas entre píldoras multimedia: si dos recursos
+ * comparten exactamente el mismo texto, añade un sufijo incremental numérico
+ * (`Video 1`, `Video 2`, …).
+ */
+function dedupeMediaLabel(base: string, used: Set<string>): string {
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  const match = base.match(/^(.*?)(\d+)$/);
+  const stem = match ? match[1] : `${base} `;
+  let n = match ? Number(match[2]) + 1 : 2;
+  let candidate = `${stem}${n}`.trim();
+  while (used.has(candidate)) {
+    n += 1;
+    candidate = `${stem}${n}`.trim();
+  }
+  used.add(candidate);
+  return candidate;
 }
 
 export interface SignSiblingsInfo {

@@ -97,6 +97,7 @@ describe('Foro comunitario — filtros, búsqueda y visibilidad por estado', () 
   test('filtra por temática y búsqueda sin distinguir mayúsculas ni tildes, respetando estados', () => {
     expect(FORUM_FILTER_CHIPS.map((c) => c.value)).toEqual([
       'ALL',
+      'COMUNIDAD',
       'DUDAS_SENAS',
       'CONSEJOS',
       'EXPERIENCIAS',
@@ -292,9 +293,9 @@ describe('Foro comunitario — filtros Me gusta y Mis publicaciones', () => {
     ).toEqual([]);
   });
 
-  test('debounce de búsqueda cancelable dentro del rango 200–250 ms', () => {
-    expect(FORUM_SEARCH_DEBOUNCE_MS).toBeGreaterThanOrEqual(200);
-    expect(FORUM_SEARCH_DEBOUNCE_MS).toBeLessThanOrEqual(250);
+  test('debounce de búsqueda cancelable dentro del rango 300–400 ms', () => {
+    expect(FORUM_SEARCH_DEBOUNCE_MS).toBeGreaterThanOrEqual(300);
+    expect(FORUM_SEARCH_DEBOUNCE_MS).toBeLessThanOrEqual(400);
 
     jest.useFakeTimers();
     try {

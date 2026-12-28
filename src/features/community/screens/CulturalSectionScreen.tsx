@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,7 +12,7 @@ import {
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Info } from 'phosphor-react-native';
+import { ArrowLeft, ArrowRight, Info } from 'phosphor-react-native';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { useSessionStore } from '@/store/useSessionStore';
 import { CurvedHeader } from '@/ui/components/CurvedHeader';
@@ -25,25 +27,48 @@ import {
   LINE_HEIGHTS,
 } from '@/ui/tokens/typography';
 import { CulturalQuizStickyFooter } from '../components/CulturalQuizStickyFooter';
+import { CultureArticleMarkdown } from '../components/CultureArticleMarkdown';
 import { CultureKeyPointAccordion } from '../components/CultureKeyPointAccordion';
-import { CultureTimeline } from '../components/CultureTimeline';
+import { CultureVisualModules } from '../components/visuals/CultureVisualModules';
 import { useResolvedCultureSection } from '../hooks/useCultureContent';
+import { CULTURAL_QUIZ_ROUND_SIZE } from '../utils/culturalQuiz';
 
 export interface CulturalSectionScreenProps {
   slug: string;
 }
 
 /**
- * Pantalla 4.1 — Lector Editorial de Cultura + Quiz corto por apartado.
- * Cabecera curva compacta de 20 dp, resumen único, puntos clave agrupados y
- * barra inferior fija con el acceso siempre visible al quiz.
+ * Pantalla 4.1 — Lector Editorial de Cultura + Quiz cultural por apartado:
+ * - Cabecera curva compacta (20 dp).
+ * - Pestañas nivel 1 subrayadas fijas (`Explorar` | `Artículo completo`) fuera
+ *   del scroll para evitar cortes bajo la curva y diferenciarlas de controles
+ *   internos de herramientas.
+ * - Cabecera editorial compacta sin texto repetido.
+ * - Herramientas integradas directamente sobre el lienzo (cero cajas anidadas).
  */
 export function CulturalSectionScreen({ slug }: CulturalSectionScreenProps) {
-  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
+    useAppTheme();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const maxContentWidth =
     windowWidth >= 600 || windowWidth > windowHeight ? 680 : 460;
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [viewMode, setViewMode] = useState<'explore' | 'full'>('explore');
+
+  useEffect(() => {
+    setViewMode('explore');
+  }, [slug]);
+
+  const switchViewMode = useCallback(
+    (nextMode: 'explore' | 'full') => {
+      if (nextMode === viewMode) return;
+      triggerSelectionHaptic();
+      setViewMode(nextMode);
+      scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
+    },
+    [reducedMotion, triggerSelectionHaptic, viewMode],
+  );
 
   const session = useSessionStore((state) => state.session);
   const practiceHydrated = usePracticeStore((state) => state.hydrated);
@@ -60,7 +85,7 @@ export function CulturalSectionScreen({ slug }: CulturalSectionScreenProps) {
     }
   }, [hydratePractice, practiceHydrated, session?.mode, session?.userId]);
 
-  const { section, resolved } = useResolvedCultureSection(slug);
+  const { section, resolved, loading } = useResolvedCultureSection(slug);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -117,28 +142,36 @@ export function CulturalSectionScreen({ slug }: CulturalSectionScreenProps) {
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
                 borderWidth,
+                justifyContent: loading ? 'center' : 'flex-start',
               },
             ]}
           >
-            <Info size={20} color={colors.secondary} weight="fill" />
+            {loading ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Info size={20} color={colors.secondary} weight="fill" />
+            )}
             <Text
               style={[
                 styles.infoText,
                 {
-                  color: colors.textPrimary,
+                  color: loading ? colors.textSecondary : colors.textPrimary,
                   fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
                 },
               ]}
             >
-              No encontramos este apartado. Puedes volver y elegir otro tema de
-              Cultura.
+              {loading
+                ? 'Cargando artículo…'
+                : 'No encontramos este apartado. Puedes volver y elegir otro tema de Cultura.'}
             </Text>
           </View>
-          <SecondaryButton
-            label="Volver a Cultura"
-            onPress={handleBack}
-            style={styles.notFoundButton}
-          />
+          {!loading ? (
+            <SecondaryButton
+              label="Volver a Cultura"
+              onPress={handleBack}
+              style={styles.notFoundButton}
+            />
+          ) : null}
         </View>
       </SafeAreaView>
     );
@@ -149,10 +182,11 @@ export function CulturalSectionScreen({ slug }: CulturalSectionScreenProps) {
     resolved.hasFullArticle &&
     resolved.displayTitle.length > 0 &&
     resolved.displayTitle !== section.title;
-  const showArticleSubtitle =
-    resolved.hasFullArticle &&
-    resolved.displaySubtitle.length > 0 &&
-    resolved.displaySubtitle !== section.subtitle;
+  const conciseSubtitle =
+    resolved.hasFullArticle && resolved.displaySubtitle.length > 0
+      ? resolved.displaySubtitle
+      : section.intro;
+
   const bodyFontSize = scaleFont(BASE_FONT_SIZES.body, 'body');
   const bodyLineHeight = getLineHeightForFontSize(bodyFontSize, 1.52);
   const labelFontSize = scaleFont(BASE_FONT_SIZES.label + 1, 'label');
@@ -203,43 +237,206 @@ export function CulturalSectionScreen({ slug }: CulturalSectionScreenProps) {
         </View>
       </CurvedHeader>
 
+      {resolved.hasFullArticle ? (
+        <View
+          accessibilityRole="tablist"
+          style={[
+            styles.underlineTabBar,
+            {
+              backgroundColor: colors.surface,
+              borderBottomColor: colors.border,
+              borderBottomWidth: borderWidth,
+            },
+          ]}
+        >
+          <View style={[styles.underlineTabInner, { maxWidth: maxContentWidth }]}>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityLabel="Explorar"
+              accessibilityState={{ selected: viewMode === 'explore' }}
+              onPress={() => switchViewMode('explore')}
+              style={styles.underlineTab}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.underlineTabText,
+                  {
+                    color:
+                      viewMode === 'explore'
+                        ? colors.primary
+                        : colors.textSecondary,
+                    fontFamily:
+                      viewMode === 'explore'
+                        ? FONT_FAMILY.bold
+                        : FONT_FAMILY.semiBold,
+                    fontSize: labelFontSize,
+                    lineHeight: labelLineHeight,
+                  },
+                ]}
+              >
+                Explorar
+              </Text>
+              <View
+                style={[
+                  styles.underlineIndicator,
+                  {
+                    backgroundColor:
+                      viewMode === 'explore' ? colors.primary : 'transparent',
+                  },
+                ]}
+              />
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityLabel="Artículo completo"
+              accessibilityState={{ selected: viewMode === 'full' }}
+              onPress={() => switchViewMode('full')}
+              style={styles.underlineTab}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.underlineTabText,
+                  {
+                    color:
+                      viewMode === 'full'
+                        ? colors.primary
+                        : colors.textSecondary,
+                    fontFamily:
+                      viewMode === 'full'
+                        ? FONT_FAMILY.bold
+                        : FONT_FAMILY.semiBold,
+                    fontSize: labelFontSize,
+                    lineHeight: labelLineHeight,
+                  },
+                ]}
+              >
+                Artículo completo
+              </Text>
+              <View
+                style={[
+                  styles.underlineIndicator,
+                  {
+                    backgroundColor:
+                      viewMode === 'full' ? colors.primary : 'transparent',
+                  },
+                ]}
+              />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.flexOne}>
         <ScrollView
+          ref={scrollRef}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: SPACING.xxxl + Math.max(insets.bottom, 0) },
+            { paddingBottom: SPACING.xxl + Math.max(insets.bottom, 0) },
           ]}
         >
           <View style={[styles.body, { maxWidth: maxContentWidth }]}>
-            <View
-              style={[
-                styles.summaryCard,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  borderWidth,
-                },
-              ]}
-            >
-              {!resolved.hasFullArticle ? (
-                <Text
-                  style={[
-                    styles.intro,
+            {viewMode === 'full' && resolved.hasFullArticle && article ? (
+              <View style={styles.articleFlow}>
+                <View style={styles.editorialHeader}>
+                  {showArticleTitle ? (
+                    <Text
+                      style={[
+                        styles.articleTitle,
+                        {
+                          color: colors.textPrimary,
+                          fontSize: articleTitleFontSize,
+                          lineHeight: articleTitleLineHeight,
+                        },
+                      ]}
+                    >
+                      {resolved.displayTitle}
+                    </Text>
+                  ) : null}
+                  {conciseSubtitle ? (
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.articleSubtitle,
+                        {
+                          color: colors.textSecondary,
+                          fontSize: bodyFontSize,
+                          lineHeight: bodyLineHeight,
+                        },
+                      ]}
+                    >
+                      {conciseSubtitle}
+                    </Text>
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.readingTime,
+                      {
+                        color: colors.textSecondary,
+                        fontSize: smallLabelFontSize,
+                        lineHeight: smallLabelLineHeight,
+                      },
+                    ]}
+                  >
+                    {`Lectura de ${resolved.readingMinutes} min`}
+                  </Text>
+                </View>
+
+                <View
+                  style={[styles.divider, { backgroundColor: colors.border }]}
+                />
+
+                <CultureArticleMarkdown blocks={resolved.blocks} />
+
+                {resolved.sourceReference ? (
+                  <Text
+                    style={[
+                      styles.sourceText,
+                      {
+                        color: colors.textSecondary,
+                        fontSize: smallLabelFontSize,
+                        lineHeight: smallLabelLineHeight,
+                      },
+                    ]}
+                  >
+                    {`Fuente: ${resolved.sourceReference}`}
+                  </Text>
+                ) : null}
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Volver a vista interactiva"
+                  onPress={() => switchViewMode('explore')}
+                  style={({ pressed }) => [
+                    styles.textTransitionLink,
                     {
-                      color: colors.textPrimary,
-                      fontSize: bodyFontSize,
-                      lineHeight: bodyLineHeight,
+                      borderTopColor: colors.border,
+                      opacity: pressed ? 0.68 : 1,
                     },
                   ]}
                 >
-                  {section.intro}
-                </Text>
-              ) : null}
-
-              {resolved.hasFullArticle && article ? (
-                <>
-                  {resolved.coverUrl ? (
+                  <ArrowLeft size={16} color={colors.primary} weight="bold" />
+                  <Text
+                    style={[
+                      styles.textTransitionLabel,
+                      {
+                        color: colors.primary,
+                        fontSize: labelFontSize,
+                        lineHeight: labelLineHeight,
+                      },
+                    ]}
+                  >
+                    Volver a vista interactiva
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                <View style={styles.editorialHeader}>
+                  {resolved.hasFullArticle && resolved.coverUrl ? (
                     <Image
                       source={{ uri: resolved.coverUrl }}
                       accessibilityLabel={`Portada de ${resolved.displayTitle}`}
@@ -265,105 +462,26 @@ export function CulturalSectionScreen({ slug }: CulturalSectionScreenProps) {
                       {resolved.displayTitle}
                     </Text>
                   ) : null}
-                  {showArticleSubtitle ? (
-                    <Text
-                      style={[
-                        styles.articleSubtitle,
-                        {
-                          color: colors.textSecondary,
-                          fontSize: labelFontSize,
-                          lineHeight: labelLineHeight,
-                        },
-                      ]}
-                    >
-                      {resolved.displaySubtitle}
-                    </Text>
-                  ) : null}
+
                   <Text
+                    numberOfLines={2}
+                    ellipsizeMode="tail"
                     style={[
-                      styles.readingTime,
+                      styles.articleSubtitle,
                       {
                         color: colors.textSecondary,
-                        fontSize: smallLabelFontSize,
-                        lineHeight: smallLabelLineHeight,
+                        fontSize: bodyFontSize,
+                        lineHeight: bodyLineHeight,
                       },
                     ]}
                   >
-                    {`Lectura de ${resolved.readingMinutes} min`}
+                    {conciseSubtitle}
                   </Text>
 
-                  {resolved.blocks.map((block) => {
-                    if (block.kind === 'heading') {
-                      return (
-                        <Text
-                          key={block.id}
-                          accessibilityRole="header"
-                          style={[
-                            styles.articleHeading,
-                            {
-                              color: colors.textPrimary,
-                              fontSize: headingFontSize,
-                              lineHeight: headingLineHeight,
-                            },
-                          ]}
-                        >
-                          {block.text}
-                        </Text>
-                      );
-                    }
-                    if (block.kind === 'bullets' && block.items) {
-                      return (
-                        <View key={block.id} style={styles.bulletList}>
-                          {block.items.map((item, itemIndex) => (
-                            <View
-                              key={`${block.id}-${itemIndex}`}
-                              style={styles.bulletRow}
-                            >
-                              <View
-                                style={[
-                                  styles.bulletDot,
-                                  { backgroundColor: colors.primary },
-                                ]}
-                              />
-                              <Text
-                                style={[
-                                  styles.articleParagraph,
-                                  styles.bulletText,
-                                  {
-                                    color: colors.textPrimary,
-                                    fontSize: bodyFontSize,
-                                    lineHeight: bodyLineHeight,
-                                  },
-                                ]}
-                              >
-                                {item}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      );
-                    }
-                    return (
-                      <Text
-                        key={block.id}
-                        style={[
-                          styles.articleParagraph,
-                          {
-                            color: colors.textPrimary,
-                            fontSize: bodyFontSize,
-                            lineHeight: bodyLineHeight,
-                          },
-                        ]}
-                      >
-                        {block.text}
-                      </Text>
-                    );
-                  })}
-
-                  {resolved.sourceReference ? (
+                  {resolved.hasFullArticle ? (
                     <Text
                       style={[
-                        styles.sourceText,
+                        styles.readingTime,
                         {
                           color: colors.textSecondary,
                           fontSize: smallLabelFontSize,
@@ -371,77 +489,112 @@ export function CulturalSectionScreen({ slug }: CulturalSectionScreenProps) {
                         },
                       ]}
                     >
-                      {`Fuente: ${resolved.sourceReference}`}
+                      {`Lectura de ${resolved.readingMinutes} min`}
                     </Text>
                   ) : null}
-                </>
-              ) : null}
-
-              {section.tipo === 'HISTORIA' ? <CultureTimeline /> : null}
-            </View>
-
-            {resolved.keyPoints.length > 0 ? (
-              <View style={styles.sectionBlock}>
-                <Text
-                  accessibilityRole="header"
-                  style={[
-                    styles.blockTitle,
-                    {
-                      color: colors.textPrimary,
-                      fontSize: headingFontSize,
-                      lineHeight: headingLineHeight,
-                    },
-                  ]}
-                >
-                  Puntos clave
-                </Text>
-                <View
-                  style={[
-                    styles.keyPointsCard,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                      borderWidth,
-                    },
-                  ]}
-                >
-                  {resolved.keyPoints.map((point, index) => (
-                    <React.Fragment key={point.id}>
-                      {index > 0 ? (
-                        <View
-                          style={[
-                            styles.keyPointDivider,
-                            { backgroundColor: colors.border },
-                          ]}
-                        />
-                      ) : null}
-                      <CultureKeyPointAccordion point={point} index={index} />
-                    </React.Fragment>
-                  ))}
                 </View>
-              </View>
-            ) : null}
+
+                <CultureVisualModules section={resolved.section} />
+
+                {resolved.keyPoints.length > 0 ? (
+                  <View style={styles.sectionBlock}>
+                    <Text
+                      accessibilityRole="header"
+                      style={[
+                        styles.blockTitle,
+                        {
+                          color: colors.textPrimary,
+                          fontSize: headingFontSize,
+                          lineHeight: headingLineHeight,
+                        },
+                      ]}
+                    >
+                      Puntos clave
+                    </Text>
+                    <View
+                      style={[
+                        styles.keyPointsCard,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                          borderWidth,
+                        },
+                      ]}
+                    >
+                      {resolved.keyPoints.map((point, index) => (
+                        <React.Fragment key={point.id}>
+                          {index > 0 ? (
+                            <View
+                              style={[
+                                styles.keyPointDivider,
+                                { backgroundColor: colors.border },
+                              ]}
+                            />
+                          ) : null}
+                          <CultureKeyPointAccordion point={point} index={index} />
+                        </React.Fragment>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {resolved.hasFullArticle ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Ver artículo completo"
+                    onPress={() => switchViewMode('full')}
+                    style={({ pressed }) => [
+                      styles.textTransitionLink,
+                      {
+                        borderTopColor: colors.border,
+                        opacity: pressed ? 0.68 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.textTransitionLabel,
+                        {
+                          color: colors.primary,
+                          fontSize: labelFontSize,
+                          lineHeight: labelLineHeight,
+                        },
+                      ]}
+                    >
+                      Ver artículo completo
+                    </Text>
+                    <ArrowRight size={16} color={colors.primary} weight="bold" />
+                  </Pressable>
+                ) : null}
+              </>
+            )}
           </View>
         </ScrollView>
 
-        <View
-          style={[
-            styles.quizFooter,
-            {
-              backgroundColor: colors.surface,
-              borderTopColor: colors.border,
-              borderTopWidth: borderWidth,
-              paddingBottom: Math.max(insets.bottom, SPACING.sm),
-            },
-          ]}
-        >
-          <View style={[styles.quizFooterInner, { maxWidth: maxContentWidth }]}>
-            <CulturalQuizStickyFooter
-              storedProgress={culturalQuizProgress[resolved.section.slug] ?? null}
-              onStartQuiz={handleStartQuiz}
-            />
+        {resolved.quizBank.length > 0 ? (
+          <View
+            style={[
+              styles.quizFooter,
+              {
+                backgroundColor: colors.surface,
+                borderTopColor: colors.border,
+                borderTopWidth: borderWidth,
+                paddingBottom: Math.max(insets.bottom, SPACING.sm),
+              },
+            ]}
+          >
+            <View style={[styles.quizFooterInner, { maxWidth: maxContentWidth }]}>
+              <CulturalQuizStickyFooter
+                storedProgress={culturalQuizProgress[resolved.section.slug] ?? null}
+                questionCount={Math.min(
+                  CULTURAL_QUIZ_ROUND_SIZE,
+                  resolved.quizBank.length,
+                )}
+                onStartQuiz={handleStartQuiz}
+              />
+            </View>
           </View>
-        </View>
+        ) : null}
       </View>
     </SafeAreaView>
   );
@@ -472,6 +625,31 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.bold,
     lineHeight: LINE_HEIGHTS.hero,
   },
+  underlineTabBar: {
+    width: '100%',
+  },
+  underlineTabInner: {
+    width: '100%',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    paddingHorizontal: SPACING.lg,
+  },
+  underlineTab: {
+    flex: 1,
+    minHeight: TOUCH_TARGET.minSize,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingHorizontal: SPACING.xs,
+  },
+  underlineTabText: {
+    paddingBottom: SPACING.sm + 2,
+  },
+  underlineIndicator: {
+    width: '100%',
+    height: 2,
+    borderTopLeftRadius: RADII.pill,
+    borderTopRightRadius: RADII.pill,
+  },
   scrollContent: {
     flexGrow: 1,
   },
@@ -480,15 +658,13 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.lg,
-    gap: SPACING.lg,
+    gap: SPACING.xl,
   },
-  summaryCard: {
-    borderRadius: RADII.cardLarge,
-    padding: SPACING.lg,
-    gap: SPACING.sm,
+  articleFlow: {
+    gap: SPACING.md,
   },
-  intro: {
-    fontFamily: FONT_FAMILY.regular,
+  editorialHeader: {
+    gap: SPACING.xs + 2,
   },
   coverImage: {
     width: '100%',
@@ -503,31 +679,10 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.bold,
   },
   articleSubtitle: {
-    fontFamily: FONT_FAMILY.medium,
-  },
-  articleHeading: {
-    fontFamily: FONT_FAMILY.bold,
-    marginTop: SPACING.xs,
-  },
-  articleParagraph: {
     fontFamily: FONT_FAMILY.regular,
   },
-  bulletList: {
-    gap: SPACING.xs,
-  },
-  bulletRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-  },
-  bulletDot: {
-    width: 6,
-    height: 6,
-    borderRadius: RADII.pill,
-    marginTop: 7,
-  },
-  bulletText: {
-    flex: 1,
+  divider: {
+    height: 1,
   },
   sourceText: {
     fontFamily: FONT_FAMILY.medium,
@@ -546,6 +701,18 @@ const styles = StyleSheet.create({
   keyPointDivider: {
     height: 1,
     marginHorizontal: SPACING.md,
+  },
+  textTransitionLink: {
+    minHeight: TOUCH_TARGET.minSize,
+    borderTopWidth: 1,
+    paddingTop: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs + 2,
+  },
+  textTransitionLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
   },
   quizFooter: {
     paddingTop: SPACING.sm,

@@ -4,6 +4,7 @@ import { getBundledSeed } from '@/data/local/seedLoader';
 import { practiceRepository } from '@/data/repositories/practiceRepository';
 import type { ArticuloCultural } from '@/data/supabase/types';
 import {
+  ANSNIC_TOP4_BARS,
   buildCulturalQuizAttempt,
   buildQuizSignature,
   cleanEditorialInlineText,
@@ -16,6 +17,7 @@ import {
   getCommunityPortalSection,
   getCulturalQuizProgressStorageKey,
   getCultureSectionBySlug,
+  getWhoHearingRange,
   INITIAL_CULTURAL_QUIZ_STATE,
   mergeQuizBank,
   normalizeEditorialText,
@@ -66,20 +68,22 @@ beforeEach(async () => {
   await usePracticeStore.getState().hydratePractice(false);
 });
 
-describe('Cultura 4.1 — 4 apartados base disponibles 100 % offline', () => {
-  test('existen los 4 apartados base con títulos, puntos clave y banco de quiz amplio', () => {
-    expect(CULTURE_BASE_SECTIONS).toHaveLength(4);
+describe('Cultura 4.1 — 6 apartados base disponibles 100 % offline', () => {
+  test('existen los 6 apartados base con títulos, puntos clave y banco de quiz amplio', () => {
+    expect(CULTURE_BASE_SECTIONS).toHaveLength(6);
 
     const titles = CULTURE_BASE_SECTIONS.map((section) => section.title);
     expect(titles).toEqual([
       'Historia del LSN',
       'Leyes',
+      'Conceptos y terminología',
+      'Cómo funciona el LSN',
       'Decálogo de convivencia',
       'Mitos, aclaraciones y curiosidades',
     ]);
 
     const slugs = CULTURE_BASE_SECTIONS.map((section) => section.slug);
-    expect(new Set(slugs).size).toBe(4);
+    expect(new Set(slugs).size).toBe(6);
 
     for (const section of CULTURE_BASE_SECTIONS) {
       expect(section.subtitle.trim().length).toBeGreaterThan(0);
@@ -101,9 +105,9 @@ describe('Cultura 4.1 — 4 apartados base disponibles 100 % offline', () => {
     }
   });
 
-  test('sin artículos en el catálogo, los 4 apartados resuelven contenido base útil con aviso amable', () => {
+  test('sin artículos en el catálogo, los 6 apartados resuelven contenido base útil con aviso amable', () => {
     const resolved = resolveAllCultureSections([]);
-    expect(resolved).toHaveLength(4);
+    expect(resolved).toHaveLength(6);
 
     for (const item of resolved) {
       expect(item.hasFullArticle).toBe(false);
@@ -195,22 +199,70 @@ describe('Cultura 4.1 — 4 apartados base disponibles 100 % offline', () => {
     ).toBe(true);
 
     expect(getCultureSectionBySlug('marco-legal-ley-675-y-763')?.slug).toBe('leyes');
+    expect(getCultureSectionBySlug('conceptos-clave')?.slug).toBe('conceptos-y-terminologia-sorda');
+    expect(getCultureSectionBySlug('linguistica-del-lsn')?.slug).toBe('como-funciona-el-lsn');
     expect(getCultureSectionBySlug('  HISTORIA-DEL-LSN  ')?.slug).toBe('historia-del-lsn');
     expect(getCultureSectionBySlug('slug-inexistente')).toBeNull();
   });
 
-  test('parseArticleBody interpreta encabezados, párrafos y listas sin romper con entradas inválidas', () => {
+  test('aísla por slug los dos apartados de tipo CONCEPTOS sin que uno robe el artículo del otro', () => {
+    const conceptosArticle: ArticuloCultural = {
+      id: 'art-conceptos-3a',
+      slug: 'conceptos-y-terminologia-sorda',
+      tipo: 'CONCEPTOS',
+      titulo: 'Conceptos clave y terminología',
+      subtitulo: null,
+      cuerpo_markdown: '## Identidad Sorda\n\nTexto exclusivo de **conceptos**.',
+      portada_path: null,
+      fuente_referencia: null,
+      quiz_jsonb: [],
+      revisado_en: null,
+      orden: 3,
+      activo: true,
+      created_at: '2026-12-24T00:00:00Z',
+      updated_at: '2026-12-24T00:00:00Z',
+    };
+    const resolved = resolveAllCultureSections([conceptosArticle]);
+    const bySlug = new Map(resolved.map((item) => [item.section.slug, item]));
+    expect(bySlug.get('conceptos-y-terminologia-sorda')?.hasFullArticle).toBe(true);
+    expect(bySlug.get('como-funciona-el-lsn')?.hasFullArticle).toBe(false);
+    expect(bySlug.get('como-funciona-el-lsn')?.article).toBeNull();
+  });
+
+  test('parseArticleBody interpreta encabezados, párrafos, listas, citas, tablas y spans inline sin HTML', () => {
     const blocks = parseArticleBody(
-      '## Título de prueba\n\nTexto **claro** y `breve`.\n\n- Primer punto\n- Segundo punto',
+      [
+        '## Título de prueba',
+        '',
+        'Texto **claro**, *vivo* y `breve`.',
+        '',
+        '> Cita **importante** <script>alert(1)</script>',
+        '',
+        '| Término | Uso |',
+        '| --- | --- |',
+        '| **Persona Sorda** | <script>x</script> Identidad cultural |',
+        '',
+        '- Primer punto',
+        '- Segundo punto',
+      ].join('\n'),
     );
     expect(blocks.map((block) => block.kind)).toEqual([
       'heading',
       'paragraph',
+      'quote',
+      'table',
       'bullets',
     ]);
     expect(blocks[0]?.text).toBe('Título de prueba');
-    expect(blocks[1]?.text).toBe('Texto claro y breve.');
-    expect(blocks[2]?.items).toEqual(['Primer punto', 'Segundo punto']);
+    expect(blocks[0]?.level).toBe(2);
+    expect(blocks[1]?.text).toBe('Texto claro, vivo y breve.');
+    expect(blocks[1]?.spans?.some((span) => span.bold && span.text === 'claro')).toBe(true);
+    expect(blocks[1]?.spans?.some((span) => span.italic && span.text === 'vivo')).toBe(true);
+    expect(blocks[2]?.text).toBe('Cita importante');
+    expect(blocks[2]?.text).not.toContain('script');
+    expect(blocks[3]?.headers).toEqual(['Término', 'Uso']);
+    expect(blocks[3]?.rows).toEqual([['Persona Sorda', 'Identidad cultural']]);
+    expect(blocks[4]?.items).toEqual(['Primer punto', 'Segundo punto']);
 
     expect(parseArticleBody('')).toEqual([]);
     expect(parseArticleBody(null)).toEqual([]);
@@ -266,7 +318,7 @@ describe('Cultura 4.1 — 4 apartados base disponibles 100 % offline', () => {
     expect(cleanEditorialInlineText('  **Título** ## _breve_  ')).toBe('Título breve');
     expect(parseArticleBody('### Encabezado sin espacio\\n---\\n1. Primer paso\\n2. Segundo paso'))
       .toEqual([
-        { id: 'bloque-1', kind: 'heading', text: 'Encabezado sin espacio' },
+        { id: 'bloque-1', kind: 'heading', level: 3, text: 'Encabezado sin espacio' },
         { id: 'bloque-2', kind: 'bullets', items: ['Primer paso', 'Segundo paso'] },
       ]);
   });
@@ -304,13 +356,13 @@ describe('Cultura 4.1 — 4 apartados base disponibles 100 % offline', () => {
 });
 
 describe('Portal de Comunidad 4.0 — selector de los 4 bloques', () => {
-  test('define exactamente Cultura, Foro, Mapa y Asistente con estados iniciales amables', () => {
+  test('define exactamente Cultura, Foro, Mapa y Ayuda con estados iniciales amables', () => {
     expect(COMMUNITY_PORTAL_SECTIONS).toHaveLength(4);
     expect(COMMUNITY_PORTAL_SECTIONS.map((section) => section.label)).toEqual([
       'Cultura',
       'Foro',
       'Mapa',
-      'Asistente',
+      'Ayuda',
     ]);
     expect(new Set(COMMUNITY_PORTAL_SECTIONS.map((section) => section.key)).size).toBe(4);
     expect(getCommunityPortalSection('CULTURA')?.label).toBe('Cultura');
@@ -408,6 +460,7 @@ describe('Quiz corto — variación entre intentos y evaluación tolerante', () 
 
   test('evita repetir exactamente la misma secuencia del intento anterior cuando hay alternativas', () => {
     const bank = HISTORIA?.quizBank ?? [];
+    expect(CULTURAL_QUIZ_ROUND_SIZE).toBe(5);
     let previousSignature: string | null = null;
     const signatures = new Set<string>();
 
@@ -428,6 +481,26 @@ describe('Quiz corto — variación entre intentos y evaluación tolerante', () 
     }
 
     expect(signatures.size).toBeGreaterThan(1);
+
+    // Verifica que excludeSourceIds prioriza preguntas no vistas en el segundo intento
+    const round1 = buildCulturalQuizAttempt({
+      sectionSlug: 'historia-del-lsn',
+      bank,
+      seed: 'ciclo-1',
+    });
+    const round1Ids = round1.questions.map((q) => q.sourceId);
+    const round2 = buildCulturalQuizAttempt({
+      sectionSlug: 'historia-del-lsn',
+      bank,
+      excludeSourceIds: round1Ids,
+      previousSignature: round1.signature,
+      seed: 'ciclo-2',
+      attemptNumber: 2,
+    });
+    const overlap = round2.questions.filter((q) =>
+      round1Ids.includes(q.sourceId),
+    );
+    expect(overlap).toHaveLength(0);
   });
 
   test('varía la selección de preguntas cuando el banco es más amplio que la ronda', () => {
@@ -798,6 +871,7 @@ describe('Guardado exclusivo en @cultural_quiz_progress', () => {
     expect(raw).not.toBeNull();
     const parsed = JSON.parse(raw ?? '{}') as Record<string, { score: number; total: number; completedAt: string }>;
     expect(parsed['historia-del-lsn']?.score).toBe(2);
+    expect(parsed['decalogo-de-convivencia']?.score).toBe(3);
     expect(parsed['decalogo-de-convivencia']?.total).toBe(3);
     expect(typeof parsed['decalogo-de-convivencia']?.completedAt).toBe('string');
 
@@ -824,5 +898,22 @@ describe('Guardado exclusivo en @cultural_quiz_progress', () => {
 
     await AsyncStorage.setItem(STORAGE_KEYS.CULTURAL_QUIZ_PROGRESS, '[]');
     expect(await practiceRepository.getCulturalQuizProgress()).toEqual({});
+  });
+});
+
+describe('Cultura Fase 4 — datos visuales y simulador OMS 2021', () => {
+  test('getWhoHearingRange clasifica correctamente los umbrales OMS 2021', () => {
+    expect(getWhoHearingRange(0).label).toBe('Audición normal');
+    expect(getWhoHearingRange(42).label).toBe('Hipoacusia moderada');
+    expect(getWhoHearingRange(85).label).toBe('Sordera profunda');
+    expect(getWhoHearingRange(106).label).toBe('Sordera completa / total');
+    expect(getWhoHearingRange(-5).label).toBe('Audición normal');
+    expect(getWhoHearingRange(200).label).toBe('Sordera completa / total');
+  });
+
+  test('ANSNIC_TOP4_BARS refleja la auditoría primaria de 84 / 184 páginas (45.65 %)', () => {
+    const sumPages = ANSNIC_TOP4_BARS.reduce((sum, item) => sum + item.pages, 0);
+    expect(sumPages).toBe(84);
+    expect(((sumPages / 184) * 100).toFixed(2)).toBe('45.65');
   });
 });

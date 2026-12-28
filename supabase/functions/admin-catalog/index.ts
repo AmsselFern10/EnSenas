@@ -287,6 +287,52 @@ async function assertUniqueCategoria(
   }
 }
 
+async function assertUniqueCategoriaOrden(
+  service: AdminServiceClient,
+  orden: number,
+  excludeId?: string,
+): Promise<void> {
+  let query = service
+    .from('categorias')
+    .select('id, nombre')
+    .eq('orden', orden);
+  if (excludeId) query = query.neq('id', excludeId);
+  const { data, error } = await query.limit(1);
+  if (error) throw mapDbError(error, 'No se pudo validar el orden de la categoría.');
+  const conflict = (Array.isArray(data) ? data[0] : null) as { id: string; nombre: string } | null;
+  if (conflict) {
+    throw new AdminHttpError(
+      409,
+      'DUPLICATE_ORDER',
+      `Ya existe otra categoría ("${conflict.nombre}") con el orden ${orden}. Elige un número distinto.`,
+    );
+  }
+}
+
+async function assertUniqueSenaOrden(
+  service: AdminServiceClient,
+  categoriaId: string,
+  ordenEnCategoria: number,
+  excludeId?: string,
+): Promise<void> {
+  let query = service
+    .from('senas')
+    .select('id, glosa')
+    .eq('categoria_id', categoriaId)
+    .eq('orden_en_categoria', ordenEnCategoria);
+  if (excludeId) query = query.neq('id', excludeId);
+  const { data, error } = await query.limit(1);
+  if (error) throw mapDbError(error, 'No se pudo validar el orden de la seña.');
+  const conflict = (Array.isArray(data) ? data[0] : null) as { id: string; glosa: string } | null;
+  if (conflict) {
+    throw new AdminHttpError(
+      409,
+      'DUPLICATE_ORDER',
+      `Ya existe otra seña ("${conflict.glosa}") en esta categoría con el orden ${ordenEnCategoria}. Elige un número distinto.`,
+    );
+  }
+}
+
 async function assertUniqueSena(
   service: AdminServiceClient,
   input: { id?: string; categoria_id: string; glosa: string; nombre_comun: string },
@@ -700,6 +746,7 @@ async function handleCategorias(
   if (req.method === 'POST') {
     const payload = await parseJsonBody(req, categoriaCreateSchema);
     await assertUniqueCategoria(service, payload.nombre);
+    await assertUniqueCategoriaOrden(service, payload.orden);
     const { data, error } = await service
       .from('categorias')
       .insert({
@@ -738,6 +785,9 @@ async function handleCategorias(
     }
     if (payload.nombre !== undefined) {
       await assertUniqueCategoria(service, payload.nombre, payload.id);
+    }
+    if (payload.orden !== undefined && payload.orden !== existing.orden) {
+      await assertUniqueCategoriaOrden(service, payload.orden, payload.id);
     }
     const metadataPatch: Record<string, unknown> = {};
     if (payload.nombre !== undefined) metadataPatch.nombre = payload.nombre;
@@ -1369,6 +1419,7 @@ async function handleSenas(
       glosa,
       nombre_comun: payload.nombre_comun,
     });
+    await assertUniqueSenaOrden(service, payload.categoria_id, payload.orden_en_categoria);
 
     const social = validateSocioculturalText({
       definicion: payload.definicion ?? null,
@@ -1456,6 +1507,10 @@ async function handleSenas(
         glosa: nextGlosa,
         nombre_comun: nextNombre,
       });
+    }
+    const nextOrden = payload.orden_en_categoria ?? existing.orden_en_categoria;
+    if (nextCategoriaId !== existing.categoria_id || nextOrden !== existing.orden_en_categoria) {
+      await assertUniqueSenaOrden(service, nextCategoriaId, nextOrden, payload.id);
     }
 
     const social = validateSocioculturalText({

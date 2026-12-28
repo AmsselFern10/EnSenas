@@ -4,7 +4,7 @@ const BASE_NOTE =
   'Estamos ampliando este apartado con más artículos y recursos. Por ahora puedes explorar estos puntos clave y poner a prueba lo aprendido.';
 
 /**
- * Cuatro apartados base de Cultura (Módulo 4 — 100 % offline).
+ * Seis apartados base de Cultura (Módulo 4 — 100 % offline).
  * Siempre disponibles aunque el catálogo local aún no tenga artículos largos.
  */
 export const CULTURE_BASE_SECTIONS: readonly CultureSectionDefinition[] = [
@@ -357,6 +357,337 @@ export const CULTURE_BASE_SECTIONS: readonly CultureSectionDefinition[] = [
         correctIndex: 0,
         explanation:
           'Nombrar con respeto reconoce la identidad cultural y lingüística de la comunidad Sorda.',
+      },
+    ],
+  },
+  {
+    slug: 'conceptos-y-terminologia-sorda',
+    tipo: 'CONCEPTOS',
+    title: 'Conceptos y terminología',
+    subtitle: 'Identidad Sorda, audiología OMS (2021) y vocabulario respetuoso',
+    intro:
+      'Comprende los conceptos fundamentales sobre la comunidad Sorda, la pérdida auditiva y el uso respetuoso del lenguaje.',
+    catalogSlugs: ['conceptos-y-terminologia-sorda', 'conceptos-clave'],
+    catalogTipos: [],
+    iconKey: 'concepts',
+    baseNote: BASE_NOTE,
+    keyPoints: [
+      {
+        id: 'conceptos-identidad-sorda',
+        title: 'Persona Sorda y comunidad Sorda',
+        body: 'Escribir Sorda con S mayúscula reconoce una identidad cultural y lingüística compartida en torno al LSN, más allá de una condición auditiva clínica.',
+      },
+      {
+        id: 'conceptos-sordera-hipoacusia',
+        title: 'Sordera e hipoacusia según la escala OMS (2021)',
+        body: 'La pérdida auditiva se mide en decibeles (dB HL) en el mejor oído. La hipoacusia abarca desde leve hasta severa, mientras que la sordera profunda o completa implica umbrales iguales o superiores a 80 dB HL.',
+      },
+      {
+        id: 'conceptos-cultura-sorda',
+        title: 'Cultura Sorda e identidad visual',
+        body: 'La cultura Sorda reúne historia, normas de convivencia visual, valores comunitarios y formas propias de comunicación que se transmiten entre generaciones.',
+      },
+      {
+        id: 'conceptos-lengua-natural',
+        title: 'Lenguaje de Señas Nicaragüense (LSN) como lengua natural',
+        body: 'El LSN es una lengua completa con gramática propia que permite conversar, estudiar, narrar y expresar cualquier idea sin depender de la traducción literal del español.',
+      },
+      {
+        id: 'conceptos-vocabulario-respetuoso',
+        title: 'Vocabulario respetuoso frente a términos incorrectos',
+        body: 'Preferir «persona Sorda», «comunidad Sorda» y «Lenguaje de Señas Nicaragüense (LSN)» evita expresiones excluyentes o imprecisas que no reflejan la identidad de la comunidad.',
+      },
+    ],
+    quizBank: [
+      {
+        id: 'conceptos-q1',
+        prompt: '¿Por qué se escribe «persona Sorda» con S mayúscula?',
+        options: [
+          'Porque reconoce una identidad cultural y lingüística propia',
+          'Porque es una sigla oficial',
+          'Por una regla de puntuación musical',
+        ],
+        correctIndex: 0,
+        explanation:
+          'La S mayúscula expresa pertenencia a una comunidad con lengua, historia y cultura propias.',
+      },
+      {
+        id: 'conceptos-q2',
+        prompt: '¿Qué unidad se utiliza en la escala OMS (2021) para medir el umbral auditivo?',
+        options: [
+          'Metros por segundo',
+          'Decibeles de nivel de audición (dB HL)',
+          'Grados Celsius',
+        ],
+        correctIndex: 1,
+        explanation:
+          'La escala OMS (2021) clasifica los umbrales auditivos en decibeles (dB HL) en el mejor oído.',
+      },
+      {
+        id: 'conceptos-q3',
+        prompt: '¿Qué diferencia existe entre el enfoque clínico y el enfoque cultural de la sordera?',
+        options: [
+          'No existe ninguna diferencia',
+          'El clínico mide la audición y el cultural reconoce una lengua y comunidad propias',
+          'El cultural solo se aplica a niños pequeños',
+        ],
+        correctIndex: 1,
+        explanation:
+          'Ambos enfoques describen realidades distintas: la audición física y la identidad comunitaria Sorda.',
+      },
+      {
+        id: 'conceptos-q4',
+        prompt: '¿Cuál es el término correcto para nombrar la lengua de señas usada en Nicaragua?',
+        options: [
+          'Señas universales',
+          'Español con manos',
+          'Lenguaje de Señas Nicaragüense (LSN)',
+        ],
+        correctIndex: 2,
+        explanation:
+          'Su denominación oficial en Nicaragua es Lenguaje de Señas Nicaragüense (LSN).',
+      },
+      {
+        id: 'conceptos-q5',
+        prompt: '¿Qué umbral marca el inicio de la sordera profunda según la escala OMS (2021)?',
+        options: ['20 dB HL', '50 dB HL', '80 dB HL o más'],
+        correctIndex: 2,
+        explanation:
+          'En la escala OMS (2021), la sordera profunda corresponde a 80–94 dB HL y la completa a 95 dB HL o más.',
+      },
+      {
+        id: 'conceptos-q6',
+        prompt: '¿Qué reúne la cultura Sorda?',
+        options: [
+          'Historia, normas visuales, valores y lengua compartida',
+          'Únicamente un tipo de audífono',
+          'Solo reglas ortográficas del español',
+        ],
+        correctIndex: 0,
+        explanation:
+          'La cultura Sorda integra identidad, historia, lengua de señas y formas visuales de convivencia.',
+      },
+      {
+        id: 'conceptos-tf1',
+        type: 'true_false',
+        prompt: 'La hipoacusia y la sordera profunda significan exactamente el mismo nivel auditivo.',
+        options: ['Verdadero', 'Falso'],
+        correctIndex: 1,
+        explanation:
+          'Falso. Existen distintos grados de pérdida auditiva desde leve hasta completa según la escala OMS (2021).',
+      },
+      {
+        id: 'conceptos-tf2',
+        type: 'true_false',
+        prompt: 'Usar vocabulario respetuoso forma parte del reconocimiento de los derechos de la comunidad Sorda.',
+        options: ['Verdadero', 'Falso'],
+        correctIndex: 0,
+        explanation:
+          'Verdadero. Nombrar con precisión y respeto fortalece la inclusión y la identidad cultural.',
+      },
+      {
+        id: 'conceptos-tf3',
+        type: 'true_false',
+        prompt: 'El LSN es únicamente una forma reducida de escribir español en el aire.',
+        options: ['Verdadero', 'Falso'],
+        correctIndex: 1,
+        explanation:
+          'Falso. El LSN es una lengua natural completa con gramática propia.',
+      },
+      {
+        id: 'conceptos-fill1',
+        type: 'fill_blank',
+        prompt: 'La escala OMS (2021) mide la pérdida auditiva en ______ (dB HL).',
+        options: ['decibeles', 'minutos', 'litros'],
+        correctIndex: 0,
+        explanation:
+          'El umbral auditivo se expresa en decibeles de nivel de audición (dB HL).',
+      },
+      {
+        id: 'conceptos-fill2',
+        type: 'fill_blank',
+        prompt: 'Se escribe «persona ______» con mayúscula para reconocer su identidad cultural.',
+        options: ['Sorda', 'distante', 'rápida'],
+        correctIndex: 0,
+        explanation:
+          'Escribir Sorda con S mayúscula reconoce una identidad cultural y lingüística compartida.',
+      },
+      {
+        id: 'conceptos-fill3',
+        type: 'fill_blank',
+        prompt: 'La ______ es una disminución auditiva que puede ser leve, moderada o severa.',
+        options: ['hipoacusia', 'alfabetización', 'melodía'],
+        correctIndex: 0,
+        explanation:
+          'Hipoacusia es el término clínico para distintos grados de disminución de la audición.',
+      },
+    ],
+  },
+  {
+    slug: 'como-funciona-el-lsn',
+    tipo: 'CONCEPTOS',
+    title: 'Cómo funciona el LSN',
+    subtitle: 'Parámetros articulatorios, gramática espacial y Diccionario ANSNIC (1997)',
+    intro:
+      'Descubre cómo se construye cada seña del LSN, cómo funciona el espacio y cómo se organiza su léxico.',
+    catalogSlugs: [
+      'como-funciona-el-lsn',
+      'linguistica-del-lsn',
+      'conceptos-y-linguistica-del-lsn',
+    ],
+    catalogTipos: [],
+    iconKey: 'linguistics',
+    baseNote: BASE_NOTE,
+    keyPoints: [
+      {
+        id: 'lsn-cinco-parametros',
+        title: 'Los 5 parámetros simultáneos del LSN',
+        body: 'Cada seña combina cinco elementos al mismo tiempo: configuración de la mano, lugar de articulación, movimiento, orientación de la palma y rasgos no manuales.',
+      },
+      {
+        id: 'lsn-configuracion-orientacion',
+        title: 'Configuración de la mano y orientación',
+        body: 'La forma de los dedos y hacia dónde apunta la palma permiten distinguir significados precisos entre señas que comparten ubicación o movimiento.',
+      },
+      {
+        id: 'lsn-espacio-clasificadores',
+        title: 'Espacio señante y clasificadores',
+        body: 'El LSN organiza personas, objetos y acciones en el espacio frente al cuerpo. Los clasificadores representan formas, tamaños y desplazamientos con gran precisión visual.',
+      },
+      {
+        id: 'lsn-expresion-facial',
+        title: 'Expresión facial y rasgos no manuales',
+        body: 'La postura de las cejas, la mirada y la inclinación corporal cumplen funciones gramaticales clave, como diferenciar preguntas, negaciones y énfasis.',
+      },
+      {
+        id: 'lsn-oraciones-simples',
+        title: 'Orden de oraciones simples en LSN',
+        body: 'El LSN suele omitir artículos (el, la, un), ubicar el tiempo al inicio y poner el verbo al final (ej. AYER · ESCUELA · YO · ESTUDIAR). Las preguntas y negaciones se marcan con el rostro y la cabeza.',
+      },
+      {
+        id: 'lsn-diccionario-ansnic',
+        title: 'Diccionario de LSN de ANSNIC (1997)',
+        body: 'El diccionario oficial documentó 27 configuraciones de la mano organizadas en 184 páginas léxicas reales, siendo una referencia histórica fundamental para el estudio del LSN.',
+      },
+    ],
+    quizBank: [
+      {
+        id: 'lsn-func-q1',
+        prompt: '¿Cuántos parámetros simultáneos combinan las señas del LSN?',
+        options: ['Dos', 'Tres', 'Cinco'],
+        correctIndex: 2,
+        explanation:
+          'Combinan configuración manual, ubicación, movimiento, orientación de la palma y rasgos no manuales.',
+      },
+      {
+        id: 'lsn-func-q2',
+        prompt: '¿Qué son los rasgos no manuales en el LSN?',
+        options: [
+          'Adornos opcionales sin significado',
+          'Expresión facial, mirada y postura corporal con valor gramatical',
+          'Solo el color de la ropa',
+        ],
+        correctIndex: 1,
+        explanation:
+          'Los rasgos no manuales forman parte integral de la gramática del LSN.',
+      },
+      {
+        id: 'lsn-func-q3',
+        prompt: '¿Cuántas configuraciones de la mano documentó el Diccionario de ANSNIC (1997)?',
+        options: ['12 configuraciones', '27 configuraciones', '60 configuraciones'],
+        correctIndex: 1,
+        explanation:
+          'El Diccionario de ANSNIC (1997) organizó su léxico en 27 configuraciones de la mano a lo largo de 184 páginas léxicas reales.',
+      },
+      {
+        id: 'lsn-func-q4',
+        prompt: '¿Para qué se usan los clasificadores en el LSN?',
+        options: [
+          'Para representar formas, tamaños y movimientos de objetos o personas',
+          'Para ordenar archivos en una computadora',
+          'Para sustituir la mirada',
+        ],
+        correctIndex: 0,
+        explanation:
+          'Los clasificadores permiten describir visualmente la forma y el desplazamiento de referentes en el espacio.',
+      },
+      {
+        id: 'lsn-func-q5',
+        prompt: '¿Cuál de estos NO es uno de los 5 parámetros articulatorios?',
+        options: [
+          'Orientación de la palma',
+          'Lugar de articulación',
+          'Volumen de voz',
+        ],
+        correctIndex: 2,
+        explanation:
+          'Los cinco parámetros son configuración manual, ubicación, movimiento, orientación y rasgos no manuales.',
+      },
+      {
+        id: 'lsn-func-q6',
+        prompt: '¿Cómo se organizan las personas y objetos al relatar una escena en LSN?',
+        options: [
+          'Al azar sin referencia visual',
+          'Mediante puntos estables en el espacio señante frente al cuerpo',
+          'Solo deletreando cada nombre dos veces',
+        ],
+        correctIndex: 1,
+        explanation:
+          'Asignar referentes a lugares del espacio frente al cuerpo permite dar coherencia a toda la narración.',
+      },
+      {
+        id: 'lsn-func-tf1',
+        type: 'true_false',
+        prompt: 'En el LSN, la ubicación y la orientación de la palma pueden cambiar el significado de una seña.',
+        options: ['Verdadero', 'Falso'],
+        correctIndex: 0,
+        explanation:
+          'Verdadero. Todos los parámetros articulatorios distinguen significados en el LSN.',
+      },
+      {
+        id: 'lsn-func-tf2',
+        type: 'true_false',
+        prompt: 'La expresión facial solo muestra emociones y nunca cumple funciones gramaticales.',
+        options: ['Verdadero', 'Falso'],
+        correctIndex: 1,
+        explanation:
+          'Falso. Los rasgos no manuales marcan preguntas, negaciones, condicionales y énfasis.',
+      },
+      {
+        id: 'lsn-func-tf3',
+        type: 'true_false',
+        prompt: 'El Diccionario de ANSNIC (1997) organiza su contenido léxico por configuración de la mano.',
+        options: ['Verdadero', 'Falso'],
+        correctIndex: 0,
+        explanation:
+          'Verdadero. Agrupa las entradas en 27 configuraciones manuales distribuidas en 184 páginas léxicas reales.',
+      },
+      {
+        id: 'lsn-func-fill1',
+        type: 'fill_blank',
+        prompt: 'La configuración de la mano, la ubicación, el movimiento, la orientación y los rasgos no manuales son los cinco ______ del LSN.',
+        options: ['parámetros', 'sonidos', 'horarios'],
+        correctIndex: 0,
+        explanation:
+          'Estos cinco parámetros actúan de manera simultánea al articular cada seña.',
+      },
+      {
+        id: 'lsn-func-fill2',
+        type: 'fill_blank',
+        prompt: 'La expresión ______ aporta información gramatical y matices en el LSN.',
+        options: ['facial', 'escrita', 'numérica'],
+        correctIndex: 0,
+        explanation:
+          'La expresión facial, la mirada y la postura son parte esencial de la gramática del LSN.',
+      },
+      {
+        id: 'lsn-func-fill3',
+        type: 'fill_blank',
+        prompt: 'Los ______ representan visualmente la forma y el movimiento de objetos en el espacio.',
+        options: ['clasificadores', 'subtítulos', 'capítulos'],
+        correctIndex: 0,
+        explanation:
+          'Los clasificadores son recursos gramaticales centrales del LSN.',
       },
     ],
   },

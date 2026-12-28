@@ -1,4 +1,107 @@
 import type { PreguntaFrecuente } from '@/data/supabase/types';
+import { normalizeSearchText } from '@/utils/text';
+
+export type FaqSectionKey =
+  | 'APP_PRIVACY'
+  | 'CAMERA_PRACTICE'
+  | 'LSN_DICTIONARY'
+  | 'OTHER';
+
+export interface FaqSectionGroup {
+  key: FaqSectionKey;
+  title: string;
+  data: PreguntaFrecuente[];
+}
+
+const FAQ_SECTION_META: ReadonlyArray<{ key: FaqSectionKey; title: string }> = [
+  { key: 'APP_PRIVACY', title: 'Uso de la app y privacidad' },
+  { key: 'CAMERA_PRACTICE', title: 'Práctica con cámara' },
+  { key: 'LSN_DICTIONARY', title: 'Sobre el LSN y el diccionario' },
+  { key: 'OTHER', title: 'Otras preguntas' },
+];
+
+function classifyFaqSection(item: PreguntaFrecuente): FaqSectionKey {
+  const tema = normalizeSearchText(item.tema ?? '');
+  const pregunta = normalizeSearchText(item.pregunta ?? '');
+
+  if (
+    tema.includes('uso de la aplicacion') ||
+    tema.includes('aplicacion') ||
+    tema.includes('privacidad')
+  ) {
+    if (
+      tema.includes('camara') &&
+      !pregunta.includes('graba') &&
+      !pregunta.includes('sube') &&
+      !pregunta.includes('privacidad')
+    ) {
+      return 'CAMERA_PRACTICE';
+    }
+    return 'APP_PRIVACY';
+  }
+
+  if (tema.includes('camara')) {
+    if (
+      pregunta.includes('graba') ||
+      pregunta.includes('sube') ||
+      pregunta.includes('privacidad')
+    ) {
+      return 'APP_PRIVACY';
+    }
+    return 'CAMERA_PRACTICE';
+  }
+
+  if (
+    tema.includes('aprender') ||
+    tema.includes('lsn') ||
+    tema.includes('cultura') ||
+    tema.includes('convivencia') ||
+    tema.includes('curso') ||
+    tema.includes('ley') ||
+    tema.includes('apoyo') ||
+    tema.includes('diccionario')
+  ) {
+    return 'LSN_DICTIONARY';
+  }
+
+  return 'OTHER';
+}
+
+/**
+ * Agrupa las preguntas frecuentes en 3 bloques temáticos (más un bloque de
+ * respaldo `Otras preguntas` para cualquier tema nuevo creado desde Admin),
+ * preservando el orden configurado en catálogo.
+ */
+export function groupFaqSections(
+  items: readonly PreguntaFrecuente[],
+): FaqSectionGroup[] {
+  const buckets: Record<FaqSectionKey, PreguntaFrecuente[]> = {
+    APP_PRIVACY: [],
+    CAMERA_PRACTICE: [],
+    LSN_DICTIONARY: [],
+    OTHER: [],
+  };
+
+  const sorted = items
+    .filter((item) => item && item.activo !== false)
+    .slice()
+    .sort((a, b) => {
+      if (a.orden !== b.orden) return a.orden - b.orden;
+      return a.id.localeCompare(b.id);
+    });
+
+  for (const item of sorted) {
+    buckets[classifyFaqSection(item)].push(item);
+  }
+
+  return FAQ_SECTION_META.filter((meta) => buckets[meta.key].length > 0).map(
+    (meta) => ({
+      key: meta.key,
+      title: meta.title,
+      data: buckets[meta.key],
+    }),
+  );
+}
 
 export type TutorFaqLinkKind =
   | 'sena'

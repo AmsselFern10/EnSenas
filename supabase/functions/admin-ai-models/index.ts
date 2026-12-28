@@ -124,6 +124,33 @@ type ModeloRow = {
   updated_at: string;
 };
 
+type VigenteResumenRow = {
+  id: string;
+  version_codigo: string;
+  tipo_modelo: string;
+  modelo_sha256: string;
+  num_clases: number;
+  tamano_bytes: number;
+  updated_at: string;
+};
+
+function buildResumenVigentes(vRows: VigenteResumenRow[]) {
+  return {
+    estatico_alfabeto:
+      vRows.find((r) => r.tipo_modelo === 'ESTATICO_ALFABETO') ?? null,
+    estatico_numeros:
+      vRows.find((r) => r.tipo_modelo === 'ESTATICO_NUMEROS') ?? null,
+    dinamico: vRows.find((r) => r.tipo_modelo === 'DINAMICO') ?? null,
+    cortesia_cuerpo:
+      vRows.find((r) => r.tipo_modelo === 'CORTESIA_CUERPO') ?? null,
+    estatico: vRows.find((r) => r.tipo_modelo === 'ESTATICO') ?? null,
+  };
+}
+
+function isModeloTipoFilter(value: string | null): value is (typeof MODELO_TIPOS)[number] {
+  return value !== null && (MODELO_TIPOS as readonly string[]).includes(value);
+}
+
 function mapDbError(error: { code?: string; message?: string }, fallback: string): AdminHttpError {
   switch (error.code) {
     case '23505':
@@ -235,18 +262,12 @@ async function verifyStoredModel(
   if (!modelHead.exists) {
     throw new AdminHttpError(422, 'MODEL_OBJECT_MISSING', 'El artefacto del modelo no existe en almacenamiento.');
   }
-  if (!Number.isFinite(modelHead.size) || modelHead.size <= 0) {
-    throw new AdminHttpError(422, 'MODEL_OBJECT_EMPTY', 'El artefacto del modelo está vacío.');
-  }
-  if (modelHead.size !== row.tamano_bytes) {
+  if (Number.isFinite(modelHead.size) && modelHead.size > 0 && modelHead.size !== row.tamano_bytes) {
     throw new AdminHttpError(422, 'MODEL_SIZE_MISMATCH', 'El tamaño real del modelo no coincide con el registrado.');
   }
 
   if (!labelsHead.exists) {
     throw new AdminHttpError(422, 'LABELS_OBJECT_MISSING', 'El archivo de etiquetas no existe en almacenamiento.');
-  }
-  if (!Number.isFinite(labelsHead.size) || labelsHead.size <= 0) {
-    throw new AdminHttpError(422, 'LABELS_OBJECT_EMPTY', 'El archivo de etiquetas está vacío.');
   }
 
   const [modelBuffer, labelsBuffer] = await Promise.all([
@@ -259,6 +280,16 @@ async function verifyStoredModel(
 
   if (!modelBuffer) {
     throw new AdminHttpError(422, 'MODEL_OBJECT_MISSING', 'No se pudo leer el artefacto del modelo.');
+  }
+  const modelSize =
+    Number.isFinite(modelHead.size) && modelHead.size > 0
+      ? modelHead.size
+      : modelBuffer.byteLength;
+  if (modelSize <= 0) {
+    throw new AdminHttpError(422, 'MODEL_OBJECT_EMPTY', 'El artefacto del modelo está vacío.');
+  }
+  if (modelSize !== row.tamano_bytes) {
+    throw new AdminHttpError(422, 'MODEL_SIZE_MISMATCH', 'El tamaño real del modelo no coincide con el registrado.');
   }
   const modelSignature = validateBinarySignature('tflite', new Uint8Array(modelBuffer));
   if (!modelSignature.ok) {
@@ -280,6 +311,9 @@ async function verifyStoredModel(
   if (!labelsBuffer) {
     throw new AdminHttpError(422, 'LABELS_OBJECT_MISSING', 'No se pudo leer el archivo de etiquetas.');
   }
+  if (labelsBuffer.byteLength <= 0) {
+    throw new AdminHttpError(422, 'LABELS_OBJECT_EMPTY', 'El archivo de etiquetas está vacío.');
+  }
   const labelsSignature = validateBinarySignature('utf8-text', new Uint8Array(labelsBuffer));
   if (!labelsSignature.ok) {
     throw new AdminHttpError(
@@ -300,7 +334,7 @@ async function verifyStoredModel(
       'El número de etiquetas no coincide con las clases registradas.',
     );
   }
-  return { size: modelHead.size, labels: parsedLabels.labels };
+  return { size: modelSize, labels: parsedLabels.labels };
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -366,23 +400,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
               'id, version_codigo, tipo_modelo, modelo_sha256, num_clases, tamano_bytes, updated_at',
             )
             .eq('es_vigente', true);
-          const vRows = (Array.isArray(vigentes) ? vigentes : []) as Array<{
-            id: string;
-            version_codigo: string;
-            tipo_modelo: string;
-            modelo_sha256: string;
-            num_clases: number;
-            tamano_bytes: number;
-            updated_at: string;
-          }>;
+          const vRows = (Array.isArray(vigentes) ? vigentes : []) as VigenteResumenRow[];
           return jsonOk(
             {
               ...buildPaginatedResult([], page, pageSize, 0),
               bucket: MODEL_BUCKET,
-              resumenVigentes: {
-                estatico: vRows.find((r) => r.tipo_modelo === 'ESTATICO') ?? null,
-                dinamico: vRows.find((r) => r.tipo_modelo === 'DINAMICO') ?? null,
-              },
+              resumenVigentes: buildResumenVigentes(vRows),
             },
             origin,
           );
@@ -397,7 +420,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .order('created_at', { ascending: false })
         .range(from, to);
       if (matchedIds) query = query.in('id', matchedIds);
-      if (tipo === 'ESTATICO' || tipo === 'DINAMICO') {
+      if (isModeloTipoFilter(tipo)) {
         query = query.eq('tipo_modelo', tipo);
       }
       const [{ data, error, count }, { data: vigentesData }] = await Promise.all([
@@ -412,23 +435,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (error) throw mapDbError(error, 'No se pudieron listar los modelos IA.');
       const items = (Array.isArray(data) ? data : []) as Array<Record<string, unknown>>;
       const total = typeof count === 'number' ? count : items.length;
-      const vRows = (Array.isArray(vigentesData) ? vigentesData : []) as Array<{
-        id: string;
-        version_codigo: string;
-        tipo_modelo: string;
-        modelo_sha256: string;
-        num_clases: number;
-        tamano_bytes: number;
-        updated_at: string;
-      }>;
+      const vRows = (Array.isArray(vigentesData) ? vigentesData : []) as VigenteResumenRow[];
       return jsonOk(
         {
           ...buildPaginatedResult(items, page, pageSize, total),
           bucket: MODEL_BUCKET,
-          resumenVigentes: {
-            estatico: vRows.find((r) => r.tipo_modelo === 'ESTATICO') ?? null,
-            dinamico: vRows.find((r) => r.tipo_modelo === 'DINAMICO') ?? null,
-          },
+          resumenVigentes: buildResumenVigentes(vRows),
         },
         origin,
       );
@@ -523,18 +535,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (!labelsHead.exists) {
           throw new AdminHttpError(422, 'LABELS_OBJECT_MISSING', 'El archivo de etiquetas no fue encontrado en almacenamiento.');
         }
-        const modelSize = modelHead.size;
-        const labelsSize = labelsHead.size;
-        if (!Number.isFinite(modelSize) || modelSize <= 0) {
-          throw new AdminHttpError(422, 'MODEL_OBJECT_EMPTY', 'El artefacto del modelo está vacío.');
-        }
-        if (modelSize > bucket.maxBytes) {
+        if (Number.isFinite(modelHead.size) && modelHead.size > bucket.maxBytes) {
           throw new AdminHttpError(422, 'FILE_TOO_LARGE', 'El modelo supera el límite del bucket.');
         }
-        if (!Number.isFinite(labelsSize) || labelsSize <= 0) {
-          throw new AdminHttpError(422, 'LABELS_OBJECT_EMPTY', 'El archivo de etiquetas está vacío.');
-        }
-        if (labelsSize > MAX_LABELS_BYTES) {
+        if (Number.isFinite(labelsHead.size) && labelsHead.size > MAX_LABELS_BYTES) {
           throw new AdminHttpError(422, 'LABELS_TOO_LARGE', 'El archivo de etiquetas supera 1 MB.');
         }
 
@@ -554,6 +558,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (!modelBuffer) {
           throw new AdminHttpError(422, 'MODEL_OBJECT_MISSING', 'No se pudo leer el artefacto del modelo.');
         }
+        const modelSize =
+          Number.isFinite(modelHead.size) && modelHead.size > 0
+            ? modelHead.size
+            : modelBuffer.byteLength;
+        if (!Number.isFinite(modelSize) || modelSize <= 0) {
+          throw new AdminHttpError(422, 'MODEL_OBJECT_EMPTY', 'El artefacto del modelo está vacío.');
+        }
+        if (modelSize > bucket.maxBytes) {
+          throw new AdminHttpError(422, 'FILE_TOO_LARGE', 'El modelo supera el límite del bucket.');
+        }
         const modelSignature = validateBinarySignature('tflite', new Uint8Array(modelBuffer));
         if (!modelSignature.ok) {
           throw new AdminHttpError(
@@ -566,6 +580,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
         if (!labelsBuffer) {
           throw new AdminHttpError(422, 'LABELS_OBJECT_MISSING', 'No se pudo leer el archivo de etiquetas.');
+        }
+        const labelsSize =
+          Number.isFinite(labelsHead.size) && labelsHead.size > 0
+            ? labelsHead.size
+            : labelsBuffer.byteLength;
+        if (!Number.isFinite(labelsSize) || labelsSize <= 0) {
+          throw new AdminHttpError(422, 'LABELS_OBJECT_EMPTY', 'El archivo de etiquetas está vacío.');
+        }
+        if (labelsSize > MAX_LABELS_BYTES) {
+          throw new AdminHttpError(422, 'LABELS_TOO_LARGE', 'El archivo de etiquetas supera 1 MB.');
         }
         const labelsSignature = validateBinarySignature('utf8-text', new Uint8Array(labelsBuffer));
         if (!labelsSignature.ok) {

@@ -1,8 +1,10 @@
 import { ExpoConfig, ConfigContext } from 'expo/config';
-import { withAppBuildGradle } from 'expo/config-plugins';
+import { withAppBuildGradle, withProjectBuildGradle } from 'expo/config-plugins';
 
 const WINDOWS_CMAKE_MARKER = '// EnSenas: Windows short CMake staging';
 const WINDOWS_AUTOLINKED_MARKER = '// EnSenas: Windows short autolinked CMake dirs';
+const WINDOWS_SUBPROJECTS_CMAKE_MARKER =
+  '// EnSenas: Windows short CMake staging for Android library subprojects';
 
 const WINDOWS_APP_CMAKE_SNIPPET = `    ${WINDOWS_CMAKE_MARKER}
     if (System.getProperty('os.name').toLowerCase().contains('windows')) {
@@ -33,8 +35,24 @@ if (System.getProperty('os.name').toLowerCase().contains('windows')) {
 }
 `;
 
+const WINDOWS_SUBPROJECTS_CMAKE_SNIPPET = `
+${WINDOWS_SUBPROJECTS_CMAKE_MARKER} (evita MAX_PATH 260 en RelWithDebInfo)
+if (System.getProperty('os.name').toLowerCase().contains('windows')) {
+  subprojects { sub ->
+    sub.plugins.withId('com.android.library') {
+      sub.androidComponents.finalizeDsl { dsl ->
+        def cmakeExt = dsl.externalNativeBuild?.cmake
+        if (cmakeExt != null && cmakeExt.path != null) {
+          cmakeExt.buildStagingDirectory = sub.file("C:/cxx/\${sub.name}")
+        }
+      }
+    }
+  }
+}
+`;
+
 function withShortAutolinkedCmakeDirs(expoConfig: ExpoConfig): ExpoConfig {
-  return withAppBuildGradle(expoConfig, (cfg) => {
+  const withApp = withAppBuildGradle(expoConfig, (cfg) => {
     if (cfg.modResults.language === 'groovy') {
       if (!cfg.modResults.contents.includes(WINDOWS_CMAKE_MARKER)) {
         cfg.modResults.contents = cfg.modResults.contents.replace(
@@ -45,6 +63,16 @@ function withShortAutolinkedCmakeDirs(expoConfig: ExpoConfig): ExpoConfig {
       if (!cfg.modResults.contents.includes(WINDOWS_AUTOLINKED_MARKER)) {
         cfg.modResults.contents = `${cfg.modResults.contents.trimEnd()}\n${WINDOWS_AUTOLINKED_SNIPPET}`;
       }
+    }
+    return cfg;
+  });
+
+  return withProjectBuildGradle(withApp, (cfg) => {
+    if (
+      cfg.modResults.language === 'groovy' &&
+      !cfg.modResults.contents.includes(WINDOWS_SUBPROJECTS_CMAKE_MARKER)
+    ) {
+      cfg.modResults.contents = `${cfg.modResults.contents.trimEnd()}\n${WINDOWS_SUBPROJECTS_CMAKE_SNIPPET}`;
     }
     return cfg;
   });
@@ -83,6 +111,8 @@ export default ({ config }: ConfigContext): ExpoConfig =>
     'expo-web-browser',
     'expo-sharing',
     'expo-status-bar',
+    ['react-native-fast-tflite', { enableAndroidGpuLibraries: false }],
+    './plugins/withEnSenasCamera',
     [
       'expo-splash-screen',
       {

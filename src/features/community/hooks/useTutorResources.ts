@@ -37,9 +37,10 @@ export function useTutorResourcesContent(): TutorResourcesContentState {
   ]);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadContent = useCallback(async () => {
+  const loadContent = useCallback(async (isCancelled?: () => boolean) => {
     try {
       const content = await communityRepository.loadOfflineCommunityContent();
+      if (isCancelled?.()) return;
       if (Array.isArray(content.faq) && content.faq.length > 0) {
         setFaq(content.faq);
       }
@@ -53,24 +54,11 @@ export function useTutorResourcesContent(): TutorResourcesContentState {
 
   useEffect(() => {
     let active = true;
-    void communityRepository
-      .loadOfflineCommunityContent()
-      .then((content) => {
-        if (!active) return;
-        if (Array.isArray(content.faq) && content.faq.length > 0) {
-          setFaq(content.faq);
-        }
-        if (Array.isArray(content.recursos) && content.recursos.length > 0) {
-          setRecursos(content.recursos);
-        }
-      })
-      .catch(() => {
-        // Los datos semilla locales permanecen disponibles sin conexión.
-      });
+    void loadContent(() => !active);
     return () => {
       active = false;
     };
-  }, [lastCatalogSyncAt]);
+  }, [lastCatalogSyncAt, loadContent]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -89,10 +77,16 @@ export interface TutorChatMessage {
   role: 'user' | 'tutor';
   text: string;
   references: readonly TutorReferenceCard[];
+  cardKeys?: readonly string[];
+  retryQuestion?: string;
   isError?: boolean;
 }
 
 const MAX_EPHEMERAL_HISTORY_MESSAGES = 6;
+const CARD_SUPPRESSION_TURNS = 3;
+
+const EXPLICIT_RESOURCE_REQUEST_REGEX =
+  /\b(?:abre|abrir|muestrame|muestra|ver\s+(?:el|la)?\s*(?:ficha|articulo|diccionario|mapa|recurso|camara)|dame\s+(?:la\s+)?(?:ficha|tarjeta)|ir\s+al?\s+(?:diccionario|mapa|articulo|recurso))\b/i;
 
 export function buildEphemeralTutorHistory(
   messages: readonly TutorChatMessage[],
@@ -104,6 +98,26 @@ export function buildEphemeralTutorHistory(
   }));
 }
 
+export function collectRecentTutorCardKeys(
+  messages: readonly TutorChatMessage[],
+  windowTurns: number = CARD_SUPPRESSION_TURNS,
+): string[] {
+  const recentTutorMsgs = messages
+    .filter((msg) => msg.role === 'tutor' && !msg.isError)
+    .slice(-windowTurns);
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  for (const msg of recentTutorMsgs) {
+    for (const key of msg.cardKeys ?? []) {
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        keys.push(key);
+      }
+    }
+  }
+  return keys.slice(0, 12);
+}
+
 export interface UseTutorChatOptions {
   isOnline?: boolean;
   isAuthenticated?: boolean;
@@ -111,11 +125,11 @@ export interface UseTutorChatOptions {
 
 export interface TutorChatController {
   messages: TutorChatMessage[];
-  input: string;
   loading: boolean;
   requiresAuth: boolean;
-  setInput: (value: string) => void;
-  sendMessage: () => void;
+  sendQuestionText: (text: string) => void;
+  retryQuestion: (text: string) => void;
+  cancelInFlight: () => void;
   selectSuggestion: (suggestion: TutorSuggestion) => void;
   resetConversation: () => void;
   hasMessages: boolean;
@@ -128,23 +142,42 @@ export function useTutorChat(
   const isAuthenticated = options.isAuthenticated ?? true;
 
   const [messages, setMessages] = useState<TutorChatMessage[]>([]);
-  const [input, setInput] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [requiresAuth, setRequiresAuth] = useState<boolean>(false);
 
   const messagesRef = useRef<TutorChatMessage[]>([]);
   const nextIdRef = useRef(0);
   const inFlightRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
 
+  const cancelInFlight = useCallback(() => {
+    requestSeqRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    inFlightRef.current = false;
+    if (mountedRef.current) {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      requestSeqRef.current += 1;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      inFlightRef.current = false;
     };
   }, []);
 
@@ -159,6 +192,7 @@ export function useTutorChat(
       tutorText: string,
       references: readonly TutorReferenceCard[],
       isError: boolean = false,
+      cardKeys?: readonly string[],
     ) => {
       const userId = createMessageId('user');
       const tutorId = createMessageId('tutor');
@@ -176,6 +210,7 @@ export function useTutorChat(
           role: 'tutor',
           text: tutorText,
           references,
+          cardKeys,
           isError,
         },
       ]);
@@ -212,7 +247,14 @@ export function useTutorChat(
       }
 
       const historyPayload = buildEphemeralTutorHistory(messagesRef.current);
+      const recentCardKeys = collectRecentTutorCardKeys(messagesRef.current);
+      const allowRepeatCards = EXPLICIT_RESOURCE_REQUEST_REGEX.test(clean);
+      const recentCardKeySet = new Set(allowRepeatCards ? [] : recentCardKeys);
 
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const seq = requestSeqRef.current + 1;
+      requestSeqRef.current = seq;
       inFlightRef.current = true;
       setRequiresAuth(false);
       setLoading(true);
@@ -228,11 +270,26 @@ export function useTutorChat(
         },
       ]);
 
+      const pendingUserId = userId;
       try {
-        const response = await communityRepository.askTutorOnline(clean, historyPayload);
-        if (!mountedRef.current) return;
+        const response = await communityRepository.askTutorOnline(
+          clean,
+          historyPayload,
+          {
+            signal: controller.signal,
+            recentCardKeys,
+          },
+        );
+        if (!mountedRef.current || requestSeqRef.current !== seq) return;
 
-        const refs = mapTutorCardsToReferences(response.cards);
+        const filteredCards = response.cards.filter((card) => {
+          const key = `${card.type}:${card.id}`;
+          return !recentCardKeySet.has(key);
+        });
+        const refs = mapTutorCardsToReferences(filteredCards);
+        const emittedKeys = filteredCards
+          .slice(0, 2)
+          .map((card) => `${card.type}:${card.id}`);
         const tutorId = createMessageId('tutor');
         setMessages((prev) => [
           ...prev,
@@ -241,11 +298,17 @@ export function useTutorChat(
             role: 'tutor',
             text: response.answer,
             references: refs,
+            cardKeys: emittedKeys,
           },
         ]);
       } catch (err) {
         if (!mountedRef.current) return;
+        if (requestSeqRef.current !== seq || (err instanceof TutorOnlineError && err.code === 'ABORTED')) {
+          setMessages((prev) => prev.filter((m) => m.id !== pendingUserId));
+          return;
+        }
         let replyText = TUTOR_UNAVAILABLE_REPLY;
+        let retryQuestion: string | undefined;
         if (err instanceof TutorOnlineError) {
           if (err.code === 'UNAUTHORIZED') {
             setRequiresAuth(true);
@@ -256,40 +319,59 @@ export function useTutorChat(
             replyText = TUTOR_OFFLINE_REPLY;
           } else {
             replyText = err.message || TUTOR_UNAVAILABLE_REPLY;
+            if (err.code === 'TIMEOUT' || err.code === 'SERVICE_UNAVAILABLE') {
+              retryQuestion = clean;
+            }
           }
+        } else {
+          retryQuestion = clean;
         }
         const tutorId = createMessageId('tutor');
         setMessages((prev) => [
-          ...prev,
+          ...prev.map((m) => (m.id === userId ? { ...m, isError: true } : m)),
           {
             id: tutorId,
             role: 'tutor',
             text: replyText,
             references: [],
+            retryQuestion,
             isError: true,
           },
         ]);
       } finally {
-        inFlightRef.current = false;
-        if (mountedRef.current) {
-          setLoading(false);
+        if (requestSeqRef.current === seq) {
+          inFlightRef.current = false;
+          abortControllerRef.current = null;
+          if (mountedRef.current) {
+            setLoading(false);
+          }
         }
       }
     },
     [appendExchange, createMessageId, isAuthenticated, isOnline],
   );
 
-  const sendMessage = useCallback(() => {
-    const clean = input.trim();
-    if (!clean || inFlightRef.current) return;
-    setInput('');
-    void submitQuestion(clean);
-  }, [input, submitQuestion]);
+  const sendQuestionText = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean || inFlightRef.current) return;
+      void submitQuestion(clean);
+    },
+    [submitQuestion],
+  );
+
+  const retryQuestion = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean || inFlightRef.current) return;
+      void submitQuestion(clean);
+    },
+    [submitQuestion],
+  );
 
   const selectSuggestion = useCallback(
     (suggestion: TutorSuggestion) => {
       if (inFlightRef.current) return;
-      setInput('');
       if (!isOnline && isAuthenticated) {
         appendExchange(
           suggestion.question,
@@ -304,19 +386,18 @@ export function useTutorChat(
   );
 
   const resetConversation = useCallback(() => {
-    if (inFlightRef.current) return;
+    cancelInFlight();
     setMessages([]);
-    setInput('');
     setRequiresAuth(false);
-  }, []);
+  }, [cancelInFlight]);
 
   return {
     messages,
-    input,
     loading,
     requiresAuth,
-    setInput,
-    sendMessage,
+    sendQuestionText,
+    retryQuestion,
+    cancelInFlight,
     selectSuggestion,
     resetConversation,
     hasMessages: messages.length > 0,

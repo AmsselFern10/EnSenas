@@ -17,9 +17,8 @@ export interface NormalizedHandFrame {
   coordsNorm: number[];
   rawLandmarks: Landmark3D[];
   scale: number;
-  v: [number, number, number];
-  uPalm: [number, number, number];
-  n: [number, number, number];
+  palmNormal: [number, number, number];
+  palmAxis: [number, number, number];
   handedness: Handedness;
 }
 
@@ -30,13 +29,19 @@ export interface DynamicSequenceFrame {
 
 export const LANDMARK_COUNT = 21;
 
-const EPSILON = AI_FEATURE_CONTRACT.epsilon;
+const SCALE_EPSILON = AI_FEATURE_CONTRACT.epsilon;
+const FEATURE_EPSILON = AI_FEATURE_CONTRACT.feature_epsilon;
 const MCP_INDICES = AI_FEATURE_CONTRACT.mcp_indices;
 const STATIC_DIM = AI_FEATURE_CONTRACT.static_input_dim;
 const DYNAMIC_FRAMES = AI_FEATURE_CONTRACT.dynamic_window_frames;
 const DYNAMIC_DIM = AI_FEATURE_CONTRACT.dynamic_input_dim;
 
-const FINGER_TRIPLETS: readonly (readonly [number, number, number])[] = [
+/**
+ * Tripletes `(a, b, c)` para coseno de flexión articular en `b`:
+ * `cos(b - a, c - b)`. 1.0 = extendido recto, < 0 = doblado hacia atrás.
+ * Réplica exacta de `FLEX_TRIPLETS` en `features_lsn.py`.
+ */
+const FLEX_TRIPLETS: readonly (readonly [number, number, number])[] = [
   // Pulgar
   [0, 1, 2],
   [1, 2, 3],
@@ -59,39 +64,29 @@ const FINGER_TRIPLETS: readonly (readonly [number, number, number])[] = [
   [18, 19, 20],
 ];
 
-const KEY_DISTANCE_PAIRS: readonly (readonly [number, number])[] = [
-  // [78..81] pulgar a yemas
-  [4, 8],
-  [4, 12],
-  [4, 16],
-  [4, 20],
-  // [82..88] pulgar a nudillos/falanges
-  [4, 5],
-  [4, 6],
-  [4, 9],
-  [4, 10],
-  [4, 13],
-  [4, 14],
-  [4, 17],
-  // [89..92] separación entre yemas
-  [8, 12],
-  [12, 16],
-  [16, 20],
-  [8, 20],
-];
+/** Puntas clave en `features_lsn.py` para desplazamiento acumulado y rapidez. */
+const KEY_TIPS_DIN: readonly number[] = [4, 8, 12, 20];
 
 const IDLE_ENERGY_RATIO = 0.08;
 const IDLE_MARGIN_FRAMES = 3;
 const MAX_INTERPOLATION_GAP = 5;
 
+function clip(value: number, min: number, max: number): number {
+  if (value < min) return min;
+  if (value > max) return max;
+  return value;
+}
+
 function vecNorm(v: readonly [number, number, number]): number {
   return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
 }
 
-function normalizeVec(v: readonly [number, number, number]): [number, number, number] {
-  const len = vecNorm(v);
-  if (len < EPSILON) return [0, 0, 0];
-  return [v[0] / len, v[1] / len, v[2] / len];
+function normalizeVec(
+  v: readonly [number, number, number],
+  eps: number = FEATURE_EPSILON,
+): [number, number, number] {
+  const denom = Math.max(vecNorm(v), eps);
+  return [v[0] / denom, v[1] / denom, v[2] / denom];
 }
 
 function subVec(
@@ -119,16 +114,38 @@ function crossVec(
   ];
 }
 
-function getPoint(coordsNorm: readonly number[], index: number): [number, number, number] {
+function getPoint(
+  coordsNorm: ArrayLike<number>,
+  index: number,
+): [number, number, number] {
   const offset = index * 3;
   return [coordsNorm[offset], coordsNorm[offset + 1], coordsNorm[offset + 2]];
 }
 
-function distance3D(coordsNorm: readonly number[], a: number, b: number): number {
+function distance3D(
+  coordsNorm: ArrayLike<number>,
+  a: number,
+  b: number,
+): number {
   return vecNorm(subVec(getPoint(coordsNorm, a), getPoint(coordsNorm, b)));
 }
 
-function isValidLandmarkList(landmarks: readonly Landmark3D[] | null | undefined): landmarks is readonly Landmark3D[] {
+/**
+ * Coseno seguro entre vectores 3D acotado a `[-1, 1]` con `FEATURE_EPSILON = 1e-6`.
+ * Paridad exacta con `_cos_angle` en `features_lsn.py`.
+ */
+function cosAngle(
+  u: readonly [number, number, number],
+  v: readonly [number, number, number],
+): number {
+  const dot = dotVec(u, v);
+  const denom = Math.max(vecNorm(u) * vecNorm(v), FEATURE_EPSILON);
+  return clip(dot / denom, -1.0, 1.0);
+}
+
+function isValidLandmarkList(
+  landmarks: readonly Landmark3D[] | null | undefined,
+): landmarks is readonly Landmark3D[] {
   if (!landmarks || landmarks.length !== LANDMARK_COUNT) return false;
   for (let i = 0; i < LANDMARK_COUNT; i += 1) {
     const p = landmarks[i];
@@ -148,7 +165,9 @@ function isValidLandmarkList(landmarks: readonly Landmark3D[] | null | undefined
  * Selecciona la mano más activa entre múltiples detecciones para señas unimanuales:
  * prioriza la mano más alta en la imagen (menor Y promedio).
  */
-export function selectActiveHand(hands: readonly DetectedHand[]): DetectedHand | null {
+export function selectActiveHand(
+  hands: readonly DetectedHand[],
+): DetectedHand | null {
   const valid = hands.filter((hand) => isValidLandmarkList(hand.landmarks));
   if (valid.length === 0) return null;
   if (valid.length === 1) return valid[0];
@@ -171,7 +190,7 @@ export function selectActiveHand(hands: readonly DetectedHand[]): DetectedHand |
 
 /**
  * Normaliza los 21 landmarks de un fotograma según `mcp_mean_3d` y canonización
- * opcional `Left -> Right`. Devuelve `null` si el fotograma es inválido o `s < epsilon`.
+ * opcional `Left -> Right`. Devuelve `null` si el fotograma es inválido o `scale < 1e-4`.
  */
 export function normalizeHandFrame(
   landmarks: readonly Landmark3D[],
@@ -196,7 +215,7 @@ export function normalizeHandFrame(
     mcpSum += vecNorm(getPoint(relative, idx));
   }
   const scale = mcpSum / MCP_INDICES.length;
-  if (!Number.isFinite(scale) || scale < EPSILON) {
+  if (!Number.isFinite(scale) || scale < SCALE_EPSILON) {
     return null;
   }
 
@@ -210,45 +229,228 @@ export function normalizeHandFrame(
     coordsNorm[i * 3 + 2] = relative[i * 3 + 2] / scale;
   }
 
+  const p0 = getPoint(coordsNorm, 0);
   const p5 = getPoint(coordsNorm, 5);
   const p9 = getPoint(coordsNorm, 9);
   const p17 = getPoint(coordsNorm, 17);
 
-  const v = normalizeVec(p9);
-  const uPalm = normalizeVec(subVec(p17, p5));
-  const n = normalizeVec(crossVec(p5, p17));
+  const palmNormal = normalizeVec(crossVec(subVec(p5, p0), subVec(p17, p0)));
+  const palmAxis = normalizeVec(subVec(p9, p0));
 
   return {
     coordsNorm,
     rawLandmarks: landmarks.map((p) => ({ x: p.x, y: p.y, z: p.z })),
     scale,
-    v,
-    uPalm,
-    n,
+    palmNormal,
+    palmAxis,
     handedness,
   };
 }
 
-function computeFingerAngleCosines(coordsNorm: readonly number[]): number[] {
-  const out: number[] = new Array<number>(FINGER_TRIPLETS.length);
-  for (let i = 0; i < FINGER_TRIPLETS.length; i += 1) {
-    const [aIdx, bIdx, cIdx] = FINGER_TRIPLETS[i];
-    const b = getPoint(coordsNorm, bIdx);
-    const vecA = subVec(getPoint(coordsNorm, aIdx), b);
-    const vecB = subVec(getPoint(coordsNorm, cIdx), b);
-    const denom = vecNorm(vecA) * vecNorm(vecB) + EPSILON;
-    out[i] = dotVec(vecA, vecB) / denom;
+/**
+ * Convierte un vector `63` ya normalizado a `float32[100]`.
+ * Réplica exacta 1:1 de `extraer_features_estatica` en `features_lsn.py`:
+ * - `[0..62]`  (63) Landmarks 3D normalizados
+ * - `[63..77]` (15) Cosenos articulares `cos(b - a, c - b)`
+ * - `[78..89]` (12) Distancias y ángulo interdigital clave (`clip [-4, 4]`)
+ * - `[90..95]` ( 6) Orientación 3D palmar (`palm_normal` 3 + `palm_axis` 3)
+ * - `[96..99]` ( 4) Cruce lateral palmar índice–medio `(s_tip, s_dip, ratio_tip, cross_im)`
+ */
+export function extractStaticFeatures100(vec63: ArrayLike<number>): Float32Array {
+  const out = new Float32Array(STATIC_DIM);
+  for (let i = 0; i < 63; i += 1) {
+    out[i] = vec63[i];
   }
+
+  // 1. Ángulos articulares de flexión (15): cos(b - a, c - b)
+  for (let i = 0; i < FLEX_TRIPLETS.length; i += 1) {
+    const [aIdx, bIdx, cIdx] = FLEX_TRIPLETS[i];
+    const a = getPoint(out, aIdx);
+    const b = getPoint(out, bIdx);
+    const c = getPoint(out, cIdx);
+    out[63 + i] = cosAngle(subVec(b, a), subVec(c, b));
+  }
+
+  // 2. Distancias y ángulo interdigitales (12), acotados a [-4, 4]
+  const p0 = getPoint(out, 0);
+  const p5 = getPoint(out, 5);
+  const p7 = getPoint(out, 7);
+  const p8 = getPoint(out, 8);
+  const p9 = getPoint(out, 9);
+  const p11 = getPoint(out, 11);
+  const p12 = getPoint(out, 12);
+  const p17 = getPoint(out, 17);
+
+  out[78] = clip(distance3D(out, 8, 12), -4.0, 4.0);
+  out[79] = clip(cosAngle(subVec(p8, p5), subVec(p12, p9)), -4.0, 4.0);
+  out[80] = clip(distance3D(out, 4, 8), -4.0, 4.0);
+  out[81] = clip(distance3D(out, 4, 12), -4.0, 4.0);
+  out[82] = clip(distance3D(out, 4, 5), -4.0, 4.0);
+  out[83] = clip(distance3D(out, 4, 6), -4.0, 4.0);
+  out[84] = clip(distance3D(out, 4, 9), -4.0, 4.0);
+  out[85] = clip(distance3D(out, 4, 10), -4.0, 4.0);
+  out[86] = clip(distance3D(out, 4, 13), -4.0, 4.0);
+  out[87] = clip(distance3D(out, 4, 17), -4.0, 4.0);
+  out[88] = clip(distance3D(out, 12, 16), -4.0, 4.0);
+  out[89] = clip(distance3D(out, 16, 20), -4.0, 4.0);
+
+  // 3. Orientación 3D de palma y eje de dedos (6): palm_normal + palm_axis
+  const palmNormal = normalizeVec(crossVec(subVec(p5, p0), subVec(p17, p0)));
+  const palmAxis = normalizeVec(subVec(p9, p0));
+  out[90] = palmNormal[0];
+  out[91] = palmNormal[1];
+  out[92] = palmNormal[2];
+  out[93] = palmAxis[0];
+  out[94] = palmAxis[1];
+  out[95] = palmAxis[2];
+
+  // 4. Cruce lateral palmar índice–medio (4): separa R vs U vs V en 3D
+  const v5_17 = subVec(p5, p17);
+  const projAx = dotVec(v5_17, palmAxis);
+  const latAxis = normalizeVec([
+    v5_17[0] - projAx * palmAxis[0],
+    v5_17[1] - projAx * palmAxis[1],
+    v5_17[2] - projAx * palmAxis[2],
+  ]);
+
+  const sTip = clip(dotVec(subVec(p8, p12), latAxis), -1.5, 1.5);
+  const sDip = clip(dotVec(subVec(p7, p11), latAxis), -1.5, 1.5);
+  const sMcp = Math.max(dotVec(subVec(p5, p9), latAxis), 0.18);
+  const ratioTip = clip(sTip / sMcp, -1.5, 1.5);
+
+  const vi = subVec(p8, p5);
+  const vm = subVec(p12, p9);
+  const niNm = Math.max(vecNorm(vi) * vecNorm(vm), FEATURE_EPSILON);
+  const crossIm = clip(dotVec(crossVec(vi, vm), palmNormal) / niNm, -1.0, 1.0);
+
+  out[96] = sTip;
+  out[97] = sDip;
+  out[98] = ratioTip;
+  out[99] = crossIm;
+
   return out;
 }
 
 /**
- * Construye el vector estático exacto `float32[104]` según el contrato v1.0.0:
- * - `[0..62]`: coords_norm (63)
- * - `[63..77]`: cos_angulos_dedos (15)
- * - `[78..92]`: distancias_clave (15)
- * - `[93..98]`: orientacion_palma [vx, vy, vz, nx, ny, nz] (6)
- * - `[99..103]`: rasgos_finos (5)
+ * Devuelve los 15 cosenos de flexión de un frame normalizado `(63,)` para los
+ * verificadores geométricos deterministas del motor LSN.
+ */
+export function computeFlexionCosines(vec63: ArrayLike<number>): Float32Array {
+  return extractStaticFeatures100(vec63).slice(63, 78);
+}
+
+/**
+ * Convierte una secuencia `(T, 66)` (63 landmarks normalizados + 3 trayectoria
+ * de muñeca `(dx_w, dy_w, dz_w)`) a `float32[T * 112]`.
+ * Réplica exacta 1:1 de `extraer_features_dinamica` en `features_lsn.py`:
+ * - `[0..62]`   (63) Landmarks 3D normalizados
+ * - `[63..65]`  ( 3) Trayectoria relativa de muñeca en `[-3, 3]`
+ * - `[66..68]`  ( 3) Velocidad frame-a-frame de muñeca en `[-1.5, 1.5]`
+ * - `[69..80]`  (12) Desplazamiento acumulado de puntas `{4, 8, 12, 20}`
+ * - `[81..95]`  (15) Cosenos articulares de flexión
+ * - `[96..101]` ( 6) Distancias clave `d(8,12), d(4,8), d(4,12), d(4,5), d(4,9), d(12,16)`
+ * - `[102..107]`( 6) Orientación 3D de palma (`palm_normal` 3 + `palm_axis` 3)
+ * - `[108..111]`( 4) Rapidez frame-a-frame de puntas `{4, 8, 12, 20}` en `[0, 1.5]`
+ */
+export function extractDynamicFeatures112(
+  seq66: readonly ArrayLike<number>[],
+): Float32Array {
+  const tCount = seq66.length;
+  const out = new Float32Array(tCount * DYNAMIC_DIM);
+  if (tCount === 0) return out;
+
+  const tips0: [number, number, number][] = [];
+  let prevTraj: [number, number, number] = [0, 0, 0];
+  let prevTips: [number, number, number][] = [];
+
+  for (let t = 0; t < tCount; t += 1) {
+    const row = seq66[t];
+    const base = t * DYNAMIC_DIM;
+
+    const est = extractStaticFeatures100(row);
+
+    // [0..62] raw63
+    for (let i = 0; i < 63; i += 1) {
+      out[base + i] = est[i];
+    }
+
+    // [63..65] traj3
+    const traj: [number, number, number] = [
+      Math.fround(clip(row[63], -3.0, 3.0)),
+      Math.fround(clip(row[64], -3.0, 3.0)),
+      Math.fround(clip(row[65], -3.0, 3.0)),
+    ];
+    out[base + 63] = traj[0];
+    out[base + 64] = traj[1];
+    out[base + 65] = traj[2];
+
+    // [66..68] vel_w
+    if (t === 0) {
+      out[base + 66] = 0;
+      out[base + 67] = 0;
+      out[base + 68] = 0;
+    } else {
+      out[base + 66] = clip(traj[0] - prevTraj[0], -1.5, 1.5);
+      out[base + 67] = clip(traj[1] - prevTraj[1], -1.5, 1.5);
+      out[base + 68] = clip(traj[2] - prevTraj[2], -1.5, 1.5);
+    }
+
+    // [69..80] tips_disp y [108..111] tips_spd para {4, 8, 12, 20}
+    const currTips: [number, number, number][] = [];
+    for (let k = 0; k < KEY_TIPS_DIN.length; k += 1) {
+      const tipIdx = KEY_TIPS_DIN[k];
+      const pt = getPoint(est, tipIdx);
+      const worldTip: [number, number, number] = [
+        pt[0] + traj[0],
+        pt[1] + traj[1],
+        pt[2] + traj[2],
+      ];
+      currTips.push(worldTip);
+      if (t === 0) {
+        tips0.push(worldTip);
+      }
+
+      const refTip = tips0[k];
+      const dispOffset = base + 69 + k * 3;
+      out[dispOffset] = clip(worldTip[0] - refTip[0], -3.0, 3.0);
+      out[dispOffset + 1] = clip(worldTip[1] - refTip[1], -3.0, 3.0);
+      out[dispOffset + 2] = clip(worldTip[2] - refTip[2], -3.0, 3.0);
+
+      if (t === 0) {
+        out[base + 108 + k] = 0;
+      } else {
+        const dt = subVec(worldTip, prevTips[k]);
+        out[base + 108 + k] = clip(vecNorm(dt), 0.0, 1.5);
+      }
+    }
+
+    // [81..95] flex15
+    for (let i = 0; i < 15; i += 1) {
+      out[base + 81 + i] = est[63 + i];
+    }
+
+    // [96..101] inter6: d(8,12), d(4,8), d(4,12), d(4,5), d(4,9), d(12,16)
+    out[base + 96] = est[78];
+    out[base + 97] = est[80];
+    out[base + 98] = est[81];
+    out[base + 99] = est[82];
+    out[base + 100] = est[84];
+    out[base + 101] = est[88];
+
+    // [102..107] orient6: palm_normal (3) + palm_axis (3)
+    for (let i = 0; i < 6; i += 1) {
+      out[base + 102 + i] = est[90 + i];
+    }
+
+    prevTraj = traj;
+    prevTips = currTips;
+  }
+
+  return out;
+}
+
+/**
+ * Construye el vector estático `float32[100]` desde landmarks crudos de MediaPipe.
  */
 export function buildStaticFeatureVector(
   landmarks: readonly Landmark3D[],
@@ -256,60 +458,16 @@ export function buildStaticFeatureVector(
 ): Float32Array | null {
   const frame = normalizeHandFrame(landmarks, handedness);
   if (!frame) return null;
-
-  const { coordsNorm, v, uPalm, n } = frame;
-  const out = new Float32Array(STATIC_DIM);
-  let cursor = 0;
-
-  for (let i = 0; i < 63; i += 1) {
-    out[cursor] = coordsNorm[i];
-    cursor += 1;
-  }
-
-  const angles = computeFingerAngleCosines(coordsNorm);
-  for (let i = 0; i < angles.length; i += 1) {
-    out[cursor] = angles[i];
-    cursor += 1;
-  }
-
-  for (let i = 0; i < KEY_DISTANCE_PAIRS.length; i += 1) {
-    const [a, b] = KEY_DISTANCE_PAIRS[i];
-    out[cursor] = distance3D(coordsNorm, a, b);
-    cursor += 1;
-  }
-
-  out[cursor++] = v[0];
-  out[cursor++] = v[1];
-  out[cursor++] = v[2];
-  out[cursor++] = n[0];
-  out[cursor++] = n[1];
-  out[cursor++] = n[2];
-
-  const p4 = getPoint(coordsNorm, 4);
-  const p5 = getPoint(coordsNorm, 5);
-  const p6 = getPoint(coordsNorm, 6);
-  const p8 = getPoint(coordsNorm, 8);
-  const p12 = getPoint(coordsNorm, 12);
-
-  // [99] cruce lateral R vs U
-  out[cursor++] = dotVec(subVec(p12, p8), uPalm);
-  // [100] profundidad relativa R vs U
-  out[cursor++] = p12[2] - p8[2];
-  // [101] posición lateral del pulgar A/E/T/M/N
-  out[cursor++] = dotVec(subVec(p4, p5), uPalm);
-  // [102] profundidad relativa del pulgar
-  out[cursor++] = p4[2] - p6[2];
-  // [103] razón de apertura C vs O
-  out[cursor++] = distance3D(coordsNorm, 4, 8) / (distance3D(coordsNorm, 5, 8) + EPSILON);
-
-  return out;
+  return extractStaticFeatures100(frame.coordsNorm);
 }
 
 function interpolateMissingFrames(
   frames: readonly (readonly Landmark3D[] | null)[],
 ): (Landmark3D[] | null)[] {
   const result: (Landmark3D[] | null)[] = frames.map((frame) =>
-    isValidLandmarkList(frame) ? frame.map((p) => ({ x: p.x, y: p.y, z: p.z })) : null,
+    isValidLandmarkList(frame)
+      ? frame.map((p) => ({ x: p.x, y: p.y, z: p.z }))
+      : null,
   );
 
   let i = 0;
@@ -355,7 +513,9 @@ function computeMedian(values: readonly number[]): number {
   return (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function trimIdleFrames(frames: readonly NormalizedHandFrame[]): NormalizedHandFrame[] {
+function trimIdleFrames(
+  frames: readonly NormalizedHandFrame[],
+): NormalizedHandFrame[] {
   if (frames.length <= 2) return [...frames];
 
   const energies: number[] = new Array<number>(frames.length).fill(0);
@@ -372,7 +532,7 @@ function trimIdleFrames(frames: readonly NormalizedHandFrame[]): NormalizedHandF
     if (e > maxEnergy) maxEnergy = e;
   }
 
-  if (maxEnergy < EPSILON) return [...frames];
+  if (maxEnergy < SCALE_EPSILON) return [...frames];
 
   const threshold = IDLE_ENERGY_RATIO * maxEnergy;
   let firstActive = -1;
@@ -404,43 +564,31 @@ function interpolateNormalizedFrame(
   b: NormalizedHandFrame,
   alpha: number,
 ): NormalizedHandFrame {
-  const coordsNorm = a.coordsNorm.map((val, i) => val + (b.coordsNorm[i] - val) * alpha);
+  const coordsNorm = a.coordsNorm.map(
+    (val, i) => val + (b.coordsNorm[i] - val) * alpha,
+  );
   const rawLandmarks = a.rawLandmarks.map((p, i) => ({
     x: p.x + (b.rawLandmarks[i].x - p.x) * alpha,
     y: p.y + (b.rawLandmarks[i].y - p.y) * alpha,
     z: p.z + (b.rawLandmarks[i].z - p.z) * alpha,
   }));
+  const p0 = getPoint(coordsNorm, 0);
+  const p5 = getPoint(coordsNorm, 5);
+  const p9 = getPoint(coordsNorm, 9);
+  const p17 = getPoint(coordsNorm, 17);
   return {
     coordsNorm,
     rawLandmarks,
     scale: a.scale + (b.scale - a.scale) * alpha,
-    v: normalizeVec([
-      a.v[0] + (b.v[0] - a.v[0]) * alpha,
-      a.v[1] + (b.v[1] - a.v[1]) * alpha,
-      a.v[2] + (b.v[2] - a.v[2]) * alpha,
-    ]),
-    uPalm: normalizeVec([
-      a.uPalm[0] + (b.uPalm[0] - a.uPalm[0]) * alpha,
-      a.uPalm[1] + (b.uPalm[1] - a.uPalm[1]) * alpha,
-      a.uPalm[2] + (b.uPalm[2] - a.uPalm[2]) * alpha,
-    ]),
-    n: normalizeVec([
-      a.n[0] + (b.n[0] - a.n[0]) * alpha,
-      a.n[1] + (b.n[1] - a.n[1]) * alpha,
-      a.n[2] + (b.n[2] - a.n[2]) * alpha,
-    ]),
+    palmNormal: normalizeVec(crossVec(subVec(p5, p0), subVec(p17, p0))),
+    palmAxis: normalizeVec(subVec(p9, p0)),
     handedness: a.handedness,
   };
 }
 
 /**
- * Construye el tensor dinámico aplanado `float32[30 * 93]` según el contrato v1.0.0:
- * - `[0..62]`: coords_norm (63)
- * - `[63..77]`: cos_angulos_dedos (15)
- * - `[78..83]`: orientacion_palma [vx, vy, vz, nx, ny, nz] (6)
- * - `[84..86]`: trayectoria_muneca (3)
- * - `[87..89]`: velocidad_muneca (3)
- * - `[90..92]`: velocidad_yemas [8, 20, 4] (3)
+ * Construye el tensor dinámico aplanado `float32[30 * 112]` desde una secuencia
+ * de fotogramas crudos de MediaPipe, garantizando paridad exacta con `features_lsn.py`.
  */
 export function buildDynamicFeatureTensor(
   sequence: readonly DynamicSequenceFrame[],
@@ -454,11 +602,14 @@ export function buildDynamicFeatureTensor(
     if (item.handedness === 'Left') leftVotes += 1;
     else rightVotes += 1;
   }
-  const majorityHandedness: Handedness = leftVotes > rightVotes ? 'Left' : 'Right';
+  const majorityHandedness: Handedness =
+    leftVotes > rightVotes ? 'Left' : 'Right';
   const mirrorClip =
     AI_FEATURE_CONTRACT.canonize_left_to_right && majorityHandedness === 'Left';
 
-  const interpolatedRaw = interpolateMissingFrames(sequence.map((s) => s.landmarks));
+  const interpolatedRaw = interpolateMissingFrames(
+    sequence.map((s) => s.landmarks),
+  );
   const normalizedFrames: NormalizedHandFrame[] = [];
   for (const raw of interpolatedRaw) {
     if (!raw) continue;
@@ -479,75 +630,28 @@ export function buildDynamicFeatureTensor(
   });
 
   const medianScale = computeMedian(active.map((f) => f.scale));
-  if (medianScale < EPSILON) return null;
+  if (medianScale < SCALE_EPSILON) return null;
 
   const wrist0 = resampled[0].rawLandmarks[0];
   const mirrorSign = mirrorClip ? -1.0 : 1.0;
 
-  const tensor = new Float32Array(DYNAMIC_FRAMES * DYNAMIC_DIM);
-  let prevTrajectory: [number, number, number] = [0, 0, 0];
-
-  for (let t = 0; t < DYNAMIC_FRAMES; t += 1) {
-    const frame = resampled[t];
-    const base = t * DYNAMIC_DIM;
-    let cursor = base;
-
+  const seq66: Float32Array[] = resampled.map((frame, t) => {
+    const row = new Float32Array(66);
     for (let i = 0; i < 63; i += 1) {
-      tensor[cursor++] = frame.coordsNorm[i];
+      row[i] = frame.coordsNorm[i];
     }
-
-    const angles = computeFingerAngleCosines(frame.coordsNorm);
-    for (let i = 0; i < angles.length; i += 1) {
-      tensor[cursor++] = angles[i];
+    if (t > 0) {
+      const wrist = frame.rawLandmarks[0];
+      row[63] = clip(
+        ((wrist.x - wrist0.x) * mirrorSign) / medianScale,
+        -3.0,
+        3.0,
+      );
+      row[64] = clip((wrist.y - wrist0.y) / medianScale, -3.0, 3.0);
+      row[65] = clip((wrist.z - wrist0.z) / medianScale, -3.0, 3.0);
     }
+    return row;
+  });
 
-    tensor[cursor++] = frame.v[0];
-    tensor[cursor++] = frame.v[1];
-    tensor[cursor++] = frame.v[2];
-    tensor[cursor++] = frame.n[0];
-    tensor[cursor++] = frame.n[1];
-    tensor[cursor++] = frame.n[2];
-
-    const wrist = frame.rawLandmarks[0];
-    const trajectory: [number, number, number] =
-      t === 0
-        ? [0, 0, 0]
-        : [
-            ((wrist.x - wrist0.x) * mirrorSign) / medianScale,
-            (wrist.y - wrist0.y) / medianScale,
-            (wrist.z - wrist0.z) / medianScale,
-          ];
-
-    tensor[cursor++] = trajectory[0];
-    tensor[cursor++] = trajectory[1];
-    tensor[cursor++] = trajectory[2];
-
-    if (t === 0) {
-      tensor[cursor++] = 0;
-      tensor[cursor++] = 0;
-      tensor[cursor++] = 0;
-      tensor[cursor++] = 0;
-      tensor[cursor++] = 0;
-      tensor[cursor++] = 0;
-    } else {
-      tensor[cursor++] = trajectory[0] - prevTrajectory[0];
-      tensor[cursor++] = trajectory[1] - prevTrajectory[1];
-      tensor[cursor++] = trajectory[2] - prevTrajectory[2];
-
-      const prevCoords = resampled[t - 1].coordsNorm;
-      tensor[cursor++] = vecNorm(
-        subVec(getPoint(frame.coordsNorm, 8), getPoint(prevCoords, 8)),
-      );
-      tensor[cursor++] = vecNorm(
-        subVec(getPoint(frame.coordsNorm, 20), getPoint(prevCoords, 20)),
-      );
-      tensor[cursor++] = vecNorm(
-        subVec(getPoint(frame.coordsNorm, 4), getPoint(prevCoords, 4)),
-      );
-    }
-
-    prevTrajectory = trajectory;
-  }
-
-  return tensor;
+  return extractDynamicFeatures112(seq66);
 }

@@ -312,6 +312,30 @@ async function assertUniqueSlug(
   }
 }
 
+async function assertUniqueContentOrden(
+  service: AdminServiceClient,
+  table: 'articulos_culturales' | 'preguntas_frecuentes' | 'recursos',
+  orden: number,
+  excludeId?: string,
+): Promise<void> {
+  const labelField = table === 'preguntas_frecuentes' ? 'pregunta' : 'titulo';
+  let query = service
+    .from(table)
+    .select(`id, ${labelField}`)
+    .eq('orden', orden);
+  if (excludeId) query = query.neq('id', excludeId);
+  const { data, error } = await query.limit(1);
+  if (error) throw mapDbError(error, 'No se pudo validar el orden.');
+  const conflict = (Array.isArray(data) ? data[0] : null) as Record<string, unknown> | null;
+  if (conflict) {
+    throw new AdminHttpError(
+      409,
+      'DUPLICATE_ORDER',
+      `Ya existe otro registro con el orden ${orden}. Elige un número distinto.`,
+    );
+  }
+}
+
 function validateArticuloFields(input: {
   slug: string;
   portada_path: string | null;
@@ -659,6 +683,7 @@ async function handleArticulos(
   if (req.method === 'POST') {
     const payload = await parseJsonBody(req, articuloCreateSchema, 160 * 1024);
     await assertUniqueSlug(service, 'articulos_culturales', payload.slug);
+    await assertUniqueContentOrden(service, 'articulos_culturales', payload.orden);
     const cuerpoNormalizado = unescapeLiteralNewlines(payload.cuerpo_markdown).trim();
     const { quiz } = validateArticuloFields({
       slug: payload.slug,
@@ -703,6 +728,9 @@ async function handleArticulos(
     if (!existing) throw new AdminHttpError(404, 'NOT_FOUND', 'El artículo no existe.');
     if (payload.slug !== undefined) {
       await assertUniqueSlug(service, 'articulos_culturales', payload.slug, payload.id);
+    }
+    if (payload.orden !== undefined && payload.orden !== existing.orden) {
+      await assertUniqueContentOrden(service, 'articulos_culturales', payload.orden, payload.id);
     }
     const nextSlug = payload.slug ?? existing.slug;
     const nextPortada = payload.portada_path !== undefined ? payload.portada_path : existing.portada_path;
@@ -1033,6 +1061,7 @@ async function handleFaq(
       recurso_id: payload.recurso_id ?? null,
     };
     await assertFaqTargetExists(service, target);
+    await assertUniqueContentOrden(service, 'preguntas_frecuentes', payload.orden);
     const { data, error } = await service
       .from('preguntas_frecuentes')
       .insert({
@@ -1069,6 +1098,9 @@ async function handleFaq(
       recurso_id: payload.recurso_id !== undefined ? payload.recurso_id : existing.recurso_id,
     };
     await assertFaqTargetExists(service, nextTarget);
+    if (payload.orden !== undefined && payload.orden !== existing.orden) {
+      await assertUniqueContentOrden(service, 'preguntas_frecuentes', payload.orden, payload.id);
+    }
     const patch: Record<string, unknown> = {};
     if (payload.tema !== undefined) patch.tema = payload.tema;
     if (payload.pregunta !== undefined) patch.pregunta = payload.pregunta;
@@ -1385,6 +1417,7 @@ async function handleRecursos(
       thumbnail_path: thumbnailPath,
     });
     await assertUniqueSlug(service, 'recursos', payload.slug);
+    await assertUniqueContentOrden(service, 'recursos', payload.orden);
 
     let tamanoBytes: number | null = null;
     let mimeType: string | null = null;
@@ -1430,6 +1463,9 @@ async function handleRecursos(
     if (!existing) throw new AdminHttpError(404, 'NOT_FOUND', 'El recurso no existe.');
     if (payload.slug !== undefined) {
       await assertUniqueSlug(service, 'recursos', payload.slug, payload.id);
+    }
+    if (payload.orden !== undefined && payload.orden !== existing.orden) {
+      await assertUniqueContentOrden(service, 'recursos', payload.orden, payload.id);
     }
     const nextSlug = payload.slug ?? existing.slug;
     const nextTipo = payload.tipo_recurso ?? existing.tipo_recurso;

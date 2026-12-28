@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { checkIsWifiConnection } from '@/data/local/networkAdapter';
 import {
-  canDownloadResource,
   type DownloadedResourceEntry,
   LARGE_RESOURCE_CELLULAR_WARNING_BYTES,
   resourceDownloads,
 } from '@/data/local/resourceDownloads';
+import { canDownloadResource } from '@/utils/resources';
 import type { Recurso } from '@/data/supabase/types';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
 import { useSyncStore } from '@/store/useSyncStore';
@@ -25,6 +25,7 @@ export interface ResourcePreviewItem {
 export interface ResourceItemRuntimeState {
   status: ResourceItemStatus;
   error: string | null;
+  infoMessage?: string | null;
   entry: DownloadedResourceEntry | null;
   needsCellularConfirm: boolean;
 }
@@ -32,6 +33,7 @@ export interface ResourceItemRuntimeState {
 const EMPTY_STATE: ResourceItemRuntimeState = {
   status: 'idle',
   error: null,
+  infoMessage: null,
   entry: null,
   needsCellularConfirm: false,
 };
@@ -107,6 +109,23 @@ export function useCommunityResources(resources: readonly Recurso[]) {
         needsCellularConfirm: false,
       },
     }));
+  }, []);
+
+  const dismissNotice = useCallback((resourceId: string) => {
+    setItemStates((prev) => {
+      const current = prev[resourceId];
+      if (!current || current.status === 'downloading') return prev;
+      return {
+        ...prev,
+        [resourceId]: {
+          status: current.entry ? 'downloaded' : 'idle',
+          error: null,
+          infoMessage: null,
+          entry: current.entry,
+          needsCellularConfirm: false,
+        },
+      };
+    });
   }, []);
 
   const downloadResource = useCallback(
@@ -298,6 +317,54 @@ export function useCommunityResources(resources: readonly Recurso[]) {
     [downloadResource, itemStates],
   );
 
+  const exportDownload = useCallback(
+    async (resource: Recurso) => {
+      const state = itemStates[resource.id];
+      if (!state?.entry) return;
+      try {
+        const result = await resourceDownloads.exportDownloadedResource(
+          resource,
+          state.entry,
+        );
+        if (!mountedRef.current) return;
+        if (result === 'saved') {
+          setItemStates((prev) => ({
+            ...prev,
+            [resource.id]: {
+              ...(prev[resource.id] ?? state),
+              status: 'downloaded',
+              error: null,
+              infoMessage: 'Copia guardada en tu dispositivo.',
+              needsCellularConfirm: false,
+            },
+          }));
+        } else if (result === 'unsupported') {
+          setItemStates((prev) => ({
+            ...prev,
+            [resource.id]: {
+              ...(prev[resource.id] ?? state),
+              status: 'error',
+              error: 'No se pudo guardar una copia en tu dispositivo.',
+              infoMessage: null,
+            },
+          }));
+        }
+      } catch {
+        if (!mountedRef.current) return;
+        setItemStates((prev) => ({
+          ...prev,
+          [resource.id]: {
+            ...(prev[resource.id] ?? state),
+            status: 'error',
+            error: 'No se pudo guardar una copia en tu dispositivo.',
+            infoMessage: null,
+          },
+        }));
+      }
+    },
+    [itemStates],
+  );
+
   const closePreview = useCallback(() => {
     setPreviewItem(null);
   }, []);
@@ -306,7 +373,9 @@ export function useCommunityResources(resources: readonly Recurso[]) {
     getItemState,
     downloadResource,
     cancelDownload,
+    dismissNotice,
     deleteDownload,
+    exportDownload,
     openResource,
     previewItem,
     closePreview,

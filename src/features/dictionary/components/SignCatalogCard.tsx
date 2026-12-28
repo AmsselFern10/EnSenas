@@ -71,13 +71,13 @@ export const SignCatalogCard = memo(function SignCatalogCard({
         animatedStyle,
       ]}
     >
-      <HandSignIcon size={48} tone="secondary" />
+      <HandSignIcon size={42} tone="secondary" />
 
       <View style={styles.textColumn}>
         {showDistinctCommonName ? (
           <>
             <Text
-              numberOfLines={1}
+              numberOfLines={2}
               style={[
                 styles.commonNameTitle,
                 {
@@ -98,12 +98,12 @@ export const SignCatalogCard = memo(function SignCatalogCard({
                 },
               ]}
             >
-              {`GLOSA: ${glosaText}`}
+              {glosaText}
             </Text>
           </>
         ) : (
           <Text
-            numberOfLines={1}
+            numberOfLines={2}
             style={[
               styles.glosaTitle,
               {
@@ -112,7 +112,7 @@ export const SignCatalogCard = memo(function SignCatalogCard({
               },
             ]}
           >
-            {`GLOSA: ${glosaText}`}
+            {glosaText}
           </Text>
         )}
 
@@ -166,10 +166,11 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   textColumn: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   commonNameTitle: {
@@ -193,7 +194,7 @@ const styles = StyleSheet.create({
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 0,
     marginRight: -SPACING.xs,
   },
 });

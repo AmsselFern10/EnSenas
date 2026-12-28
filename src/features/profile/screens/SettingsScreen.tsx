@@ -614,6 +614,79 @@ export function SettingsScreen({ initialSection }: SettingsScreenProps) {
                 />
               ) : null}
             </View>
+
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+            <View style={styles.actionSettingBlock}>
+              <Text
+                maxFontSizeMultiplier={1.35}
+                style={[
+                  styles.settingTitle,
+                  {
+                    color: colors.textPrimary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
+                  },
+                ]}
+              >
+                {SETTINGS_COPY.aiModels.title}
+              </Text>
+              <Text
+                maxFontSizeMultiplier={1.35}
+                style={[
+                  styles.settingHelp,
+                  {
+                    color: colors.textSecondary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                  },
+                ]}
+              >
+                {SETTINGS_COPY.aiModels.help}
+              </Text>
+              {controller.aiModelsOverview.items.map((item) => (
+                <Text
+                  key={item.kind}
+                  maxFontSizeMultiplier={1.35}
+                  style={[
+                    styles.storageHint,
+                    {
+                      color: colors.textSecondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    },
+                  ]}
+                >
+                  {`${item.displayName}: v${item.versionCodigo} · ${
+                    item.source === 'ota_cache'
+                      ? SETTINGS_COPY.aiModels.updatedTag
+                      : SETTINGS_COPY.aiModels.bundledTag
+                  } (${Math.max(1, Math.round(item.sizeBytes / 1024))} KB)`}
+                </Text>
+              ))}
+              <SecondaryButton
+                label={
+                  controller.updatingModels
+                    ? 'Buscando actualizaciones…'
+                    : SETTINGS_COPY.aiModels.button
+                }
+                onPress={() => {
+                  void controller.handleCheckModelUpdates();
+                }}
+                disabled={controller.updatingModels}
+                style={styles.blockActionButton}
+                icon={
+                  <ArrowsClockwise
+                    size={18}
+                    color={colors.primary}
+                    weight="regular"
+                  />
+                }
+              />
+              {controller.modelsNotice ? (
+                <MultichannelFeedback
+                  tone={controller.modelsNotice.tone}
+                  message={controller.modelsNotice.message}
+                />
+              ) : null}
+            </View>
           </SettingsSectionCard>
 
           <SettingsSectionCard

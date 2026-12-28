@@ -39,15 +39,15 @@ export const TUTOR_UNAVAILABLE_REPLY =
   'El Tutor LSN no está disponible en este momento. Intenta más tarde o revisa Preguntas y Recursos.';
 
 export const TUTOR_SUPPORT_LINE =
-  'Resuelve dudas sobre señas, cultura e instituciones. No guarda tus conversaciones.';
+  'Apoyo en línea sobre LSN, cultura Sorda e instituciones. No guarda tus conversaciones ni reemplaza a un docente o intérprete.';
 
-export const TUTOR_OFFLINE_LINE = 'Necesitas internet para usar el Tutor';
+export const TUTOR_OFFLINE_LINE = 'Sin conexión · El Tutor requiere internet';
 
 export const TUTOR_OFFLINE_REPLY =
-  'No tienes conexión a internet en este momento. Puedes consultar Preguntas y Recursos sin conexión.';
+  'No tienes conexión a internet en este momento. Puedes consultar Preguntas y el Diccionario sin conexión.';
 
 export const TUTOR_GUEST_LINE =
-  'Inicia sesión con tu cuenta para preguntar al Tutor. Preguntas y Recursos siguen disponibles.';
+  'Inicia sesión con tu cuenta para preguntar al Tutor. Preguntas y Diccionario siguen disponibles sin cuenta.';
 
 export const TUTOR_GUEST_REPLY =
   'El Tutor en línea está disponible para usuarios con cuenta. Inicia sesión o revisa Preguntas y Recursos.';
@@ -55,7 +55,7 @@ export const TUTOR_GUEST_REPLY =
 export const TUTOR_RATE_LIMIT_REPLY =
   'El Tutor alcanzó el límite temporal de consultas. Intenta en unos minutos o revisa Preguntas.';
 
-export const TUTOR_LOADING_LINE = 'Consultando fuentes verificadas de EnSeñas...';
+export const TUTOR_LOADING_LINE = 'Consultando catálogo LSN…';
 
 export const TUTOR_PRIVACY_LINE = 'Evita escribir datos personales.';
 
@@ -67,45 +67,61 @@ export const TUTOR_INPUT_COUNTER_THRESHOLD = 400;
 export const TUTOR_RESOURCE_UNAVAILABLE_MESSAGE =
   'Este recurso estará disponible próximamente.';
 
-const HOLA_SIGN_ID = '20000000-0000-4000-8000-000000000005';
+const LETRA_A_SIGN_ID = '20000000-0000-4000-8000-000000000001';
 const SALUDOS_CATEGORY_ID = '10000000-0000-4000-8000-000000000003';
 
 export const TUTOR_SUGGESTIONS: readonly TutorSuggestion[] = [
   {
-    id: 'sugerencia-hola',
-    question: '¿Cómo se dice HOLA?',
+    id: 'sugerencia-letra-a',
+    question: '¿Cómo se hace la A?',
     reply: {
-      text: 'En LSN, HOLA se forma con la mano abierta y los dedos juntos cerca de la sien, con un movimiento corto hacia adelante. Revisa la ficha para ver la configuración completa y practica frente a la cámara.',
+      text: 'En LSN, la seña **LETRA A** forma parte del alfabeto dactilológico verificado. Revisa la ficha en el Diccionario para ver sus 4 parámetros articulatorios y practícala frente a la cámara.',
       references: [
         {
-          id: 'ref-hola-diccionario',
+          id: 'ref-letra-a-diccionario',
           kind: 'dictionary',
-          title: 'Diccionario: HOLA',
+          title: 'Diccionario: LETRA A',
           subtitle: 'Configuración de mano y demostración',
-          href: `/dictionary/sign/${HOLA_SIGN_ID}`,
+          href: `/dictionary/sign/${LETRA_A_SIGN_ID}`,
         },
         {
-          id: 'ref-hola-camara',
+          id: 'ref-letra-a-camara',
           kind: 'camera',
-          title: 'Practicar con cámara',
-          subtitle: 'Práctica guiada de HOLA',
-          href: `/practice/camera?mode=sign&senaId=${HOLA_SIGN_ID}&categoryId=${SALUDOS_CATEGORY_ID}&glosa=HOLA`,
+          title: 'Practicar LETRA A con cámara',
+          subtitle: 'Práctica guiada con cámara',
+          href: `/practice/camera?mode=sign&senaId=${LETRA_A_SIGN_ID}&glosa=LETRA%20A`,
+        },
+      ],
+    },
+  },
+  {
+    id: 'sugerencia-cultura-sorda',
+    question: '¿Qué significa persona Sorda?',
+    reply: {
+      text: 'En la **comunidad Sorda**, escribir **Sordo o Sorda** con «S» mayúscula destaca una identidad lingüística y cultural compartida en torno al Lenguaje de Señas Nicaragüense (LSN).',
+      references: [
+        {
+          id: 'ref-conceptos-cultura',
+          kind: 'culture',
+          title: 'Cultura: Conceptos y terminología',
+          subtitle: 'Identidad Sorda y lenguaje respetuoso',
+          href: '/community/article/conceptos-y-terminologia-sorda',
         },
       ],
     },
   },
   {
     id: 'sugerencia-ley-675',
-    question: '¿Qué es la Ley 675?',
+    question: '¿Qué dice la Ley 675?',
     reply: {
-      text: 'La Ley N.° 675 reconoce el Lenguaje de Señas Nicaragüense como idioma oficial de la comunidad Sorda y promueve su enseñanza y difusión.',
+      text: 'La **Ley N.° 675** reconoce el Lenguaje de Señas Nicaragüense (LSN) como idioma oficial de la comunidad Sorda y promueve su enseñanza y difusión en Nicaragua.',
       references: [
         {
           id: 'ref-leyes-cultura',
           kind: 'culture',
           title: 'Cultura: Leyes',
           subtitle: 'Ley N.° 675 y Ley N.° 763',
-          href: '/community/article/leyes',
+          href: '/community/article/marco-legal-ley-675-y-763',
         },
       ],
     },
@@ -114,21 +130,21 @@ export const TUTOR_SUGGESTIONS: readonly TutorSuggestion[] = [
     id: 'sugerencia-aprender-lsn',
     question: '¿Dónde puedo estudiar LSN?',
     reply: {
-      text: 'Puedes empezar en la app con el Diccionario y las prácticas guiadas. También puedes revisar el Mapa para conocer asociaciones y escuelas de apoyo.',
+      text: 'Puedes empezar en la app con el Diccionario y las prácticas guiadas. También puedes consultar el **Mapa y directorio** para conocer asociaciones y escuelas de apoyo en Nicaragua.',
       references: [
+        {
+          id: 'ref-aprender-mapa',
+          kind: 'culture',
+          title: 'Mapa y directorio de apoyo',
+          subtitle: 'Asociaciones y escuelas registradas',
+          href: '/(tabs)/community?section=mapa',
+        },
         {
           id: 'ref-aprender-camara',
           kind: 'camera',
           title: 'Practicar con cámara',
           subtitle: 'Empieza con saludos básicos',
           href: `/practice/camera?mode=category&categoryId=${SALUDOS_CATEGORY_ID}`,
-        },
-        {
-          id: 'ref-aprender-cultura',
-          kind: 'culture',
-          title: 'Cultura: Historia del LSN',
-          subtitle: 'Conoce cómo nació el LSN',
-          href: '/community/article/historia-del-lsn',
         },
       ],
     },
@@ -300,7 +316,7 @@ export function mapTutorCardsToReferences(
         kind: 'culture',
         title: card.label,
         subtitle: card.subtitle ?? 'Ver en Mapa y directorio',
-        href: '/(tabs)/community?section=mapa',
+        href: `/(tabs)/community?section=mapa&institucionId=${encodeURIComponent(card.id)}`,
       });
       continue;
     }
@@ -311,7 +327,7 @@ export function mapTutorCardsToReferences(
         kind: 'culture',
         title: card.label,
         subtitle: card.subtitle ?? 'Ver en Recursos',
-        href: '/(tabs)/community?section=tutor&subtab=RECURSOS',
+        href: `/(tabs)/community?section=tutor&subtab=RECURSOS&resourceId=${encodeURIComponent(card.id)}`,
       });
     }
   }

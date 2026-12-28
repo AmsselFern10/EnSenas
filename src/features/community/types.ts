@@ -1,4 +1,30 @@
-import type { TipoArticuloCultural } from '@/data/supabase/types';
+import type {
+  ArticuloCultural,
+  DirectorioApoyo,
+  EstadoContenidoForo,
+  EtiquetaForo,
+  MotivoReporte,
+  PreguntaFrecuente,
+  Recurso,
+  TipoArticuloCultural,
+  TipoInstitucionApoyo,
+  TipoVoto,
+} from '@/data/supabase/types';
+
+export type TipoRecurso = Recurso['tipo_recurso'];
+
+export type {
+  ArticuloCultural,
+  DirectorioApoyo,
+  EstadoContenidoForo,
+  EtiquetaForo,
+  MotivoReporte,
+  PreguntaFrecuente,
+  Recurso,
+  TipoArticuloCultural,
+  TipoInstitucionApoyo,
+  TipoVoto,
+};
 
 export type CulturalQuizQuestionType =
   | 'multiple_choice'
@@ -20,7 +46,13 @@ export interface CultureKeyPoint {
   body: string;
 }
 
-export type CultureSectionIconKey = 'history' | 'laws' | 'community' | 'myths';
+export type CultureSectionIconKey =
+  | 'history'
+  | 'laws'
+  | 'concepts'
+  | 'linguistics'
+  | 'community'
+  | 'myths';
 
 export interface CultureSectionDefinition {
   slug: string;
@@ -36,9 +68,20 @@ export interface CultureSectionDefinition {
   iconKey: CultureSectionIconKey;
 }
 
+export interface CultureInlineSpan {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
 export interface CultureArticleBlock {
   id: string;
-  kind: 'heading' | 'paragraph' | 'bullets';
+  kind: 'heading' | 'paragraph' | 'bullets' | 'quote' | 'table';
+  level?: 2 | 3;
   text?: string;
+  spans?: readonly CultureInlineSpan[];
   items?: readonly string[];
+  itemSpans?: readonly (readonly CultureInlineSpan[])[];
+  headers?: readonly string[];
+  rows?: readonly (readonly string[])[];
 }

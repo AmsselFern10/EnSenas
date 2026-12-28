@@ -1,7 +1,6 @@
 import React, { memo, useCallback } from 'react';
 import {
   FlatList,
-  Platform,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -54,7 +53,8 @@ export function DictionaryScreen({
     favoritesSet,
     favoritesCount,
     categoryMap,
-    cameraCategoryIds,
+    cameraModelCategoryIds,
+    activeSignsCount,
     filteredCategories,
     filteredSigns,
     selectedGroup,
@@ -85,7 +85,10 @@ export function DictionaryScreen({
 
   const handlePressCamera = useCallback(
     (sena: Sena) => {
-      if (sena.soporta_camara !== true || !cameraCategoryIds.has(sena.categoria_id)) {
+      if (
+        sena.soporta_camara !== true ||
+        !cameraModelCategoryIds.has(sena.categoria_id)
+      ) {
         return;
       }
       router.push(
@@ -97,7 +100,7 @@ export function DictionaryScreen({
         }) as Href,
       );
     },
-    [cameraCategoryIds],
+    [cameraModelCategoryIds],
   );
 
   const showSignList =
@@ -111,7 +114,7 @@ export function DictionaryScreen({
       ? `${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña favorita' : 'señas favoritas'}`
       : selectedGroup === 'CON_CAMARA'
         ? `${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña con cámara' : 'señas con cámara'}`
-        : `${filteredCategories.length} ${filteredCategories.length === 1 ? 'categoría' : 'categorías'} · ${filteredSigns.length} ${filteredSigns.length === 1 ? 'seña' : 'señas'}`;
+        : `${filteredCategories.length} ${filteredCategories.length === 1 ? 'categoría' : 'categorías'} · ${activeSignsCount} ${activeSignsCount === 1 ? 'seña' : 'señas'}`;
 
   const renderCategoryItem = useCallback(
     ({ item }: { item: Categoria }) => {
@@ -124,12 +127,12 @@ export function DictionaryScreen({
         <CategoryGridCard
           category={item}
           signCount={signCount}
-          supportsCamera={cameraCategoryIds.has(item.id)}
+          supportsCamera={cameraModelCategoryIds.has(item.id)}
           onPress={handleOpenCategory}
         />
       );
     },
-    [cameraCategoryIds, favoritesSet, handleOpenCategory, selectedGroup, senas],
+    [cameraModelCategoryIds, favoritesSet, handleOpenCategory, selectedGroup, senas],
   );
 
   const renderSignItem = useCallback(
@@ -141,7 +144,7 @@ export function DictionaryScreen({
         isFavorite={favoritesSet.has(item.id)}
         supportsCamera={
           item.soporta_camara === true &&
-          cameraCategoryIds.has(item.categoria_id)
+          cameraModelCategoryIds.has(item.categoria_id)
         }
         onPress={handleOpenSign}
         onToggleFavorite={(id) => void toggleFavorite(id)}
@@ -149,7 +152,7 @@ export function DictionaryScreen({
       />
     ),
     [
-      cameraCategoryIds,
+      cameraModelCategoryIds,
       categoryMap,
       favoritesSet,
       handleOpenSign,
@@ -195,7 +198,7 @@ export function DictionaryScreen({
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={7}
-          removeClippedSubviews={Platform.OS === 'android'}
+          removeClippedSubviews={false}
           contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
           ItemSeparatorComponent={SignListSeparator}
           ListEmptyComponent={
@@ -219,7 +222,7 @@ export function DictionaryScreen({
           initialNumToRender={12}
           maxToRenderPerBatch={12}
           windowSize={7}
-          removeClippedSubviews={Platform.OS === 'android'}
+          removeClippedSubviews={false}
           columnWrapperStyle={styles.gridRow}
           contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
           ItemSeparatorComponent={CategoryGridSeparator}

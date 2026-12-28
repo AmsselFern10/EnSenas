@@ -12,6 +12,7 @@
 export const ARTICULO_TIPOS = [
   'HISTORIA',
   'MARCO_LEGAL',
+  'CONCEPTOS',
   'MITOS_REALIDADES',
   'CONVIVENCIA',
 ] as const;

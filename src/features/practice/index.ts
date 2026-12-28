@@ -152,11 +152,32 @@ export {
   ActiveGameScreen,
   type ActiveGameScreenProps,
 } from './screens/ActiveGameScreen';
+export type { CameraPracticeMode } from '@/ai/contract';
 export {
-  CameraPracticePlaceholderScreen,
-  type CameraPracticeMode,
-  type CameraPracticePlaceholderScreenProps,
-} from './screens/CameraPracticePlaceholderScreen';
+  CameraHudOverlay,
+  type CameraHudOverlayProps,
+} from './components/CameraHudOverlay';
+export {
+  ConfidenceProgressBar,
+  type ConfidenceProgressBarProps,
+} from './components/ConfidenceProgressBar';
+export {
+  HAND_CONNECTIONS,
+  HandLandmarksOverlay,
+  type HandLandmarksOverlayProps,
+} from './components/HandLandmarksOverlay';
+export {
+  SpellingBufferBar,
+  type SpellingBufferBarProps,
+} from './components/SpellingBufferBar';
+export {
+  type CameraModelPlan,
+  formatCameraModeSubtitle,
+  formatDisplayGlosa,
+  formatModelSourceBadge,
+  normalizeGlosaForMatch,
+  resolveCameraModelPlan,
+} from './utils/cameraSessionConfig';
 export {
   PracticeHubScreen,
   type PracticeHubScreenProps,

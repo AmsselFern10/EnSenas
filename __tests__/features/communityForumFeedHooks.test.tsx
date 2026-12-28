@@ -184,8 +184,7 @@ describe('Foro — carga cache-first y paginación', () => {
       await flushAsync();
     });
 
-    expect(getLatest().threads.map((t) => t.id)).toContain('fresh-1');
-    expect(getLatest().threads.map((t) => t.id)).toContain('cached-1');
+    expect(getLatest().threads.map((t) => t.id)).toEqual(['fresh-1']);
     expect(getLatest().fromCache).toBe(false);
   });
 
@@ -341,6 +340,7 @@ describe('Foro — búsqueda con debounce y voto optimista', () => {
   });
 
   test('actualiza voto de forma optimista y revierte con aviso si falla la red', async () => {
+    useSyncStore.setState({ isOnline: true });
     useSessionStore.setState({
       session: {
         mode: 'auth',

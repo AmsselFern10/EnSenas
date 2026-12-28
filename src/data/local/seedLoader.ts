@@ -77,11 +77,18 @@ function sanitizeSena(raw: unknown): Sena | null {
   return raw as unknown as Sena;
 }
 
+const OBSOLETE_DEMO_MEDIA_IDS = new Set([
+  '70000000-0000-4000-8000-000000000001',
+  '70000000-0000-4000-8000-000000000002',
+  '70000000-0000-4000-8000-000000000003',
+]);
+
 function sanitizeMultimedia(raw: unknown): MultimediaSena | null {
   if (!isRecord(raw)) return null;
   if (
     typeof raw.id !== 'string' ||
     !raw.id.trim() ||
+    OBSOLETE_DEMO_MEDIA_IDS.has(raw.id) ||
     typeof raw.sena_id !== 'string' ||
     !raw.sena_id.trim() ||
     (raw.tipo_recurso !== 'VIDEO' && raw.tipo_recurso !== 'AVATAR' && raw.tipo_recurso !== 'IMAGEN') ||
@@ -97,6 +104,35 @@ function sanitizeMultimedia(raw: unknown): MultimediaSena | null {
     return null;
   }
   return raw as unknown as MultimediaSena;
+}
+
+function sanitizeDirectorio(raw: unknown): DirectorioApoyo | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.nombre !== 'string' ||
+    !raw.nombre.trim() ||
+    typeof raw.activo !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw as unknown as DirectorioApoyo;
+}
+
+function sanitizeFaq(raw: unknown): PreguntaFrecuente | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.pregunta !== 'string' ||
+    !raw.pregunta.trim() ||
+    typeof raw.respuesta !== 'string' ||
+    typeof raw.activo !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw as unknown as PreguntaFrecuente;
 }
 
 function sanitizeRecurso(raw: unknown): Recurso | null {
@@ -199,12 +235,24 @@ export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
           !existingIds.has(item.id) &&
           !existingOrderKeys.has(`${item.sena_id}:${item.orden}`),
       );
+      const existingTipos = Array.isArray(dict.tipos_actividad)
+        ? dict.tipos_actividad
+        : [];
+      const existingCodigos = new Set(existingTipos.map((t) => t.codigo));
+      const missingTipos = seedBundle.tipos_actividad.filter(
+        (t) => !existingCodigos.has(t.codigo),
+      );
       dictionaryPayload = {
         ...dict,
         version: seedBundle.version,
         categorias: mergeSeedRowsById(cleanCategorias, seedBundle.categorias),
         senas: mergeSeedRowsById(cleanSenas, seedBundle.senas),
         multimedia_senas: [...cleanMedia, ...missingSeedMedia],
+        tipos_actividad: [...existingTipos, ...missingTipos],
+        articulos_culturales: mergeSeedRowsById(
+          Array.isArray(dict.articulos_culturales) ? dict.articulos_culturales : [],
+          seedBundle.articulos_culturales,
+        ),
       };
       tasks.push(writeJsonStorage(STORAGE_KEYS.DICTIONARY_CACHE, dictionaryPayload));
     } else {
@@ -224,14 +272,34 @@ export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
     }
   }
 
-  const directoryPayload = Array.isArray(dir) ? (dir as DirectorioApoyo[]) : seedBundle.directorio_apoyo;
+  const cleanDir = sanitizeArray(dir, sanitizeDirectorio);
+  let directoryPayload: DirectorioApoyo[];
   if (!Array.isArray(dir)) {
+    directoryPayload = seedBundle.directorio_apoyo;
     tasks.push(writeJsonStorage(STORAGE_KEYS.DIRECTORY_CACHE, directoryPayload));
+  } else if (needsSeedVersionUpgrade) {
+    directoryPayload = mergeSeedRowsById(cleanDir, seedBundle.directorio_apoyo);
+    tasks.push(writeJsonStorage(STORAGE_KEYS.DIRECTORY_CACHE, directoryPayload));
+  } else {
+    directoryPayload = cleanDir;
+    if (cleanDir.length !== dir.length) {
+      tasks.push(writeJsonStorage(STORAGE_KEYS.DIRECTORY_CACHE, directoryPayload));
+    }
   }
 
-  const faqPayload = Array.isArray(faq) ? (faq as PreguntaFrecuente[]) : seedBundle.preguntas_frecuentes;
+  const cleanFaq = sanitizeArray(faq, sanitizeFaq);
+  let faqPayload: PreguntaFrecuente[];
   if (!Array.isArray(faq)) {
+    faqPayload = seedBundle.preguntas_frecuentes;
     tasks.push(writeJsonStorage(STORAGE_KEYS.FAQ_LOCAL, faqPayload));
+  } else if (needsSeedVersionUpgrade) {
+    faqPayload = mergeSeedRowsById(cleanFaq, seedBundle.preguntas_frecuentes);
+    tasks.push(writeJsonStorage(STORAGE_KEYS.FAQ_LOCAL, faqPayload));
+  } else {
+    faqPayload = cleanFaq;
+    if (cleanFaq.length !== faq.length) {
+      tasks.push(writeJsonStorage(STORAGE_KEYS.FAQ_LOCAL, faqPayload));
+    }
   }
 
   const cleanRecursos = sanitizeArray(rec, sanitizeRecurso);

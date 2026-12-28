@@ -22,11 +22,20 @@ import type {
 } from '@/data/supabase/types';
 import {
   computeVoteDelta,
+  FORUM_BODY_MAX_LENGTH,
+  FORUM_BODY_MIN_LENGTH,
+  FORUM_COMMENT_LIMIT,
+  FORUM_COMMENT_MAX_LENGTH,
+  FORUM_COMMENT_MIN_LENGTH,
   FORUM_DEFAULT_AUTHOR_ALIAS,
   FORUM_EDIT_WINDOW_MS,
+  FORUM_MAX_COMMENT_DEPTH,
   FORUM_REPORT_DETAIL_MAX_LENGTH,
   FORUM_REPORT_DETAIL_MIN_LENGTH,
   FORUM_REPORT_THRESHOLD,
+  FORUM_TITLE_MAX_LENGTH,
+  FORUM_TITLE_MIN_LENGTH,
+  FORUM_UNSAFE_LINK_ERROR_MESSAGE,
   type ForumSortOrder,
   hasUnsafeForumLink,
   isValidForumStatus,
@@ -108,7 +117,8 @@ export type TutorOnlineErrorCode =
   | 'SERVICE_UNAVAILABLE'
   | 'OFFLINE'
   | 'TIMEOUT'
-  | 'BAD_REQUEST';
+  | 'BAD_REQUEST'
+  | 'ABORTED';
 
 export class TutorOnlineError extends Error {
   readonly code: TutorOnlineErrorCode;
@@ -162,8 +172,9 @@ export const DIRECTORY_SELECT =
 
 const COMMUNITY_QUERY_TIMEOUT_MS = 10_000;
 const DIRECTORY_LIMIT = 200;
+let latestThreadsFeedSeq = 0;
 export const FORUM_COMMENT_PAGE_SIZE = 40;
-const FORUM_COMMENT_LIMIT = 100;
+export { FORUM_COMMENT_LIMIT };
 const USER_INTERACTIONS_LIMIT = 200;
 
 export interface FetchForumThreadsOptions {
@@ -762,6 +773,7 @@ export const communityRepository = {
     options: FetchForumThreadsOptions = {},
   ): Promise<ForumThreadsPageResult> {
     const requestEpoch = getSessionEpoch();
+    const requestFeedSeq = ++latestThreadsFeedSeq;
     const rawLimit = Number(options.limit);
     const limit =
       Number.isFinite(rawLimit) && rawLimit > 0
@@ -900,7 +912,7 @@ export const communityRepository = {
             reportedTargets: rpcReportedTargets,
           };
         }
-        if (isUnfilteredDefault) {
+        if (isUnfilteredDefault && requestFeedSeq === latestThreadsFeedSeq) {
           if (offset === 0 && !cursorId) {
             if (rows.length < limit) {
               // El servidor devolvió todo el conjunto activo (incluyendo []):
@@ -1272,6 +1284,7 @@ export const communityRepository = {
     viewerUserId?: string | null,
   ): Promise<ForumThreadDetailResult> {
     const requestEpoch = getSessionEpoch();
+    const requestFeedSeq = ++latestThreadsFeedSeq;
     const cleanHiloId = typeof hiloId === 'string' ? hiloId.trim() : '';
     if (!cleanHiloId) {
       return {
@@ -1444,14 +1457,16 @@ export const communityRepository = {
   ): Promise<ForumThreadView> {
     const cleanTitle = sanitizeForumText(titulo);
     const cleanBody = sanitizeForumText(cuerpo);
-    if (cleanTitle.length < 5 || cleanTitle.length > 150) {
-      throw new Error('Escribe un título de entre 5 y 150 caracteres.');
+    if (cleanTitle.length < FORUM_TITLE_MIN_LENGTH || cleanTitle.length > FORUM_TITLE_MAX_LENGTH) {
+      throw new Error(
+        `Escribe un título de entre ${FORUM_TITLE_MIN_LENGTH} y ${FORUM_TITLE_MAX_LENGTH} caracteres.`,
+      );
     }
-    if (cleanBody.length < 1 || cleanBody.length > 5000) {
+    if (cleanBody.length < FORUM_BODY_MIN_LENGTH || cleanBody.length > FORUM_BODY_MAX_LENGTH) {
       throw new Error('Escribe el mensaje principal antes de publicar.');
     }
     if (hasUnsafeForumLink(cleanTitle) || hasUnsafeForumLink(cleanBody)) {
-      throw new Error('Por seguridad, usa únicamente enlaces web normales (https://) o texto plano.');
+      throw new Error(FORUM_UNSAFE_LINK_ERROR_MESSAGE);
     }
 
     const nowIso = new Date().toISOString();
@@ -1520,11 +1535,13 @@ export const communityRepository = {
     autorAlias: string = FORUM_DEFAULT_AUTHOR_ALIAS,
   ): Promise<ForumCommentView> {
     const cleanBody = sanitizeForumText(contenido);
-    if (cleanBody.length < 1 || cleanBody.length > 2000) {
-      throw new Error('Escribe un comentario de entre 1 y 2000 caracteres.');
+    if (cleanBody.length < FORUM_COMMENT_MIN_LENGTH || cleanBody.length > FORUM_COMMENT_MAX_LENGTH) {
+      throw new Error(
+        `Escribe un comentario de entre ${FORUM_COMMENT_MIN_LENGTH} y ${FORUM_COMMENT_MAX_LENGTH} caracteres.`,
+      );
     }
     if (hasUnsafeForumLink(cleanBody)) {
-      throw new Error('Por seguridad, usa únicamente enlaces web normales (https://) o texto plano.');
+      throw new Error(FORUM_UNSAFE_LINK_ERROR_MESSAGE);
     }
 
     const commentsMap = await readCommentsMapSafe();
@@ -1538,7 +1555,7 @@ export const communityRepository = {
         }
         if (parentCached.comentario_padre_id) {
           throw new Error(
-            'Las respuestas tienen un máximo de 2 niveles para mantener la conversación ordenada.',
+            `Las respuestas tienen un máximo de ${FORUM_MAX_COMMENT_DEPTH} niveles para mantener la conversación ordenada.`,
           );
         }
       }
@@ -1622,14 +1639,16 @@ export const communityRepository = {
   ): Promise<ForumThreadView> {
     const cleanTitle = sanitizeForumText(updates.titulo);
     const cleanBody = sanitizeForumText(updates.cuerpo);
-    if (cleanTitle.length < 5 || cleanTitle.length > 150) {
-      throw new Error('Escribe un título claro de entre 5 y 150 caracteres.');
+    if (cleanTitle.length < FORUM_TITLE_MIN_LENGTH || cleanTitle.length > FORUM_TITLE_MAX_LENGTH) {
+      throw new Error(
+        `Escribe un título claro de entre ${FORUM_TITLE_MIN_LENGTH} y ${FORUM_TITLE_MAX_LENGTH} caracteres.`,
+      );
     }
-    if (cleanBody.length < 1 || cleanBody.length > 5000) {
+    if (cleanBody.length < FORUM_BODY_MIN_LENGTH || cleanBody.length > FORUM_BODY_MAX_LENGTH) {
       throw new Error('Escribe el contenido antes de guardar los cambios.');
     }
     if (hasUnsafeForumLink(cleanTitle) || hasUnsafeForumLink(cleanBody)) {
-      throw new Error('Por seguridad, usa únicamente enlaces web normales (https://) o texto plano.');
+      throw new Error(FORUM_UNSAFE_LINK_ERROR_MESSAGE);
     }
 
     const cachedThreads = await readThreadsCacheSafe();
@@ -1707,11 +1726,13 @@ export const communityRepository = {
     nowMs: number = Date.now(),
   ): Promise<ForumCommentView> {
     const cleanBody = sanitizeForumText(contenido);
-    if (cleanBody.length < 1 || cleanBody.length > 2000) {
-      throw new Error('Escribe un comentario de entre 1 y 2000 caracteres.');
+    if (cleanBody.length < FORUM_COMMENT_MIN_LENGTH || cleanBody.length > FORUM_COMMENT_MAX_LENGTH) {
+      throw new Error(
+        `Escribe un comentario de entre ${FORUM_COMMENT_MIN_LENGTH} y ${FORUM_COMMENT_MAX_LENGTH} caracteres.`,
+      );
     }
     if (hasUnsafeForumLink(cleanBody)) {
-      throw new Error('Por seguridad, usa únicamente enlaces web normales (https://) o texto plano.');
+      throw new Error(FORUM_UNSAFE_LINK_ERROR_MESSAGE);
     }
 
     const commentsMap = await readCommentsMapSafe();
@@ -1894,13 +1915,19 @@ export const communityRepository = {
 
     const cleanDetail = sanitizeForumText(detalle);
     if (motivo === 'OTRO' && cleanDetail.length < FORUM_REPORT_DETAIL_MIN_LENGTH) {
-      throw new Error('Describe brevemente el motivo (al menos 5 caracteres).');
+      throw new Error(
+        `Describe brevemente el motivo (al menos ${FORUM_REPORT_DETAIL_MIN_LENGTH} caracteres).`,
+      );
     }
     if (cleanDetail.length > 0 && cleanDetail.length < FORUM_REPORT_DETAIL_MIN_LENGTH) {
-      throw new Error('Si agregas un detalle, escribe al menos 5 caracteres.');
+      throw new Error(
+        `Si agregas un detalle, escribe al menos ${FORUM_REPORT_DETAIL_MIN_LENGTH} caracteres.`,
+      );
     }
     if (cleanDetail.length > FORUM_REPORT_DETAIL_MAX_LENGTH) {
-      throw new Error('El detalle no puede superar los 300 caracteres.');
+      throw new Error(
+        `El detalle no puede superar los ${FORUM_REPORT_DETAIL_MAX_LENGTH} caracteres.`,
+      );
     }
     if (cleanDetail.length > 0 && hasUnsafeForumLink(cleanDetail)) {
       throw new Error('Por seguridad, evita incluir enlaces no seguros en el reporte.');
@@ -2073,12 +2100,20 @@ export const communityRepository = {
   async askTutorOnline(
     question: string,
     history?: readonly TutorHistoryMessage[],
+    options?: {
+      signal?: AbortSignal;
+      recentCardKeys?: readonly string[];
+    },
   ): Promise<TutorResponse> {
     if (!supabase) {
       throw new TutorOnlineError(
         'OFFLINE',
         'El Tutor LSN requiere conexión a internet.',
       );
+    }
+
+    if (options?.signal?.aborted) {
+      throw new TutorOnlineError('ABORTED', 'Consulta cancelada.');
     }
 
     const cleanQuestion = question.trim();
@@ -2105,15 +2140,31 @@ export const communityRepository = {
       }
     }
 
+    const sanitizedCardKeys: string[] = [];
+    if (Array.isArray(options?.recentCardKeys)) {
+      const seen = new Set<string>();
+      for (const key of options.recentCardKeys) {
+        if (typeof key !== 'string') continue;
+        const cleanKey = key.trim();
+        if (!cleanKey || seen.has(cleanKey)) continue;
+        seen.add(cleanKey);
+        sanitizedCardKeys.push(cleanKey);
+        if (sanitizedCardKeys.length >= 12) break;
+      }
+    }
+
     const requestBody: {
       question: string;
       history?: TutorHistoryMessage[];
-    } =
-      sanitizedHistory.length > 0
-        ? { question: cleanQuestion, history: sanitizedHistory }
-        : { question: cleanQuestion };
+      recentCardKeys?: string[];
+    } = {
+      question: cleanQuestion,
+      ...(sanitizedHistory.length > 0 ? { history: sanitizedHistory } : {}),
+      ...(sanitizedCardKeys.length > 0 ? { recentCardKeys: sanitizedCardKeys } : {}),
+    };
 
     let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    let onAbort: (() => void) | null = null;
     try {
       const invokePromise = supabase.functions.invoke<TutorResponse>('tutor-lsn', {
         body: requestBody,
@@ -2128,8 +2179,25 @@ export const communityRepository = {
           );
         }, TUTOR_INVOKE_TIMEOUT_MS);
       });
+      const racers: Promise<{ data: TutorResponse | null; error: unknown }>[] = [
+        invokePromise,
+        timeoutPromise,
+      ];
+      if (options?.signal) {
+        const abortPromise = new Promise<never>((_, reject) => {
+          onAbort = () => {
+            reject(new TutorOnlineError('ABORTED', 'Consulta cancelada.'));
+          };
+          if (options.signal?.aborted) {
+            onAbort();
+          } else {
+            options.signal?.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+        racers.push(abortPromise);
+      }
 
-      const { data, error } = await Promise.race([invokePromise, timeoutPromise]);
+      const { data, error } = await Promise.race(racers);
 
       if (error) {
         const errWithStatus = error as {
@@ -2208,6 +2276,9 @@ export const communityRepository = {
     } finally {
       if (timeoutHandle !== null) {
         clearTimeout(timeoutHandle);
+      }
+      if (onAbort && options?.signal) {
+        options.signal.removeEventListener('abort', onAbort);
       }
     }
   },

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
+import { aiModelsRepository } from '@/data/repositories/aiModelsRepository';
 import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
 import { resourceDownloads } from '@/data/local/resourceDownloads';
 import { configureReminderNotificationHandler } from '@/features/profile/utils/reminderNotifications';
@@ -67,6 +68,13 @@ export function useAppBootstrap({
       ).catch(() => {});
       void dictionaryRepository.reconcileVideoCache().catch(() => {});
       void resourceDownloads.reconcileDownloadedResources().catch(() => {});
+      void aiModelsRepository
+        .syncActiveModels({
+          wifiOnly:
+            usePreferencesStore.getState().preferences.wifi_only_downloads ??
+            true,
+        })
+        .catch(() => {});
     })();
 
     const stopNetListener = startNetworkListener(() => {

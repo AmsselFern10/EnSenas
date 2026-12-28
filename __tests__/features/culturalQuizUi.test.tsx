@@ -186,7 +186,7 @@ describe('Quiz cultural UI — acción única y reducer', () => {
     expect(getText(renderer)).not.toContain('Ver resultado');
     expect(getText(renderer)).not.toContain('Título duplicado del encabezado');
 
-    for (let step = 0; step < 3; step += 1) {
+    for (let step = 0; step < 5; step += 1) {
       const option = renderer.container.queryAll(
         (node) =>
           typeof node.props?.accessibilityLabel === 'string' &&
@@ -213,11 +213,12 @@ describe('Quiz cultural UI — acción única y reducer', () => {
     expect(onSaveResult).toHaveBeenCalledWith(
       'historia-del-lsn',
       expect.any(Number),
-      3,
+      5,
     );
+    expect(getText(renderer)).toContain('Nuevo intento (5 preguntas)');
     const related = renderer.container.queryAll(
       (node) =>
-        node.props?.accessibilityLabel === 'Leer apartado relacionado',
+        node.props?.accessibilityLabel === 'Volver al artículo',
     )[0];
     expect(related).toBeDefined();
     await act(async () => {
@@ -255,7 +256,7 @@ describe('Quiz cultural UI — acción única y reducer', () => {
 });
 
 describe('Cultura 4.1 UI — lector unificado y footer fijo del quiz', () => {
-  test('los 4 apartados muestran Puntos clave y Comenzar quiz sin aviso de ampliación', async () => {
+  test('los 6 apartados muestran Puntos clave y Comenzar quiz sin aviso de ampliación', async () => {
     jest
       .spyOn(communityRepository, 'loadOfflineCommunityContent')
       .mockResolvedValue({
@@ -268,6 +269,8 @@ describe('Cultura 4.1 UI — lector unificado y footer fijo del quiz', () => {
     const slugs = [
       'historia-del-lsn',
       'leyes',
+      'conceptos-y-terminologia-sorda',
+      'como-funciona-el-lsn',
       'decalogo-de-convivencia',
       'mitos-aclaraciones-y-curiosidades',
     ];
@@ -281,7 +284,7 @@ describe('Cultura 4.1 UI — lector unificado y footer fijo del quiz', () => {
       const text = getText(renderer);
       expect(text).toContain('Puntos clave');
       expect(text).toContain('Comenzar quiz');
-      expect(text).toContain('Quiz corto · 3–5 preguntas');
+      expect(text).toContain('Quiz · 5 preguntas');
       expect(text).not.toContain('Estamos ampliando este apartado');
       const quizButtons = renderer.container.queryAll(
         (node) => node.props?.accessibilityLabel === 'Comenzar quiz',
@@ -305,7 +308,9 @@ describe('Cultura 4.1 UI — lector unificado y footer fijo del quiz', () => {
     await act(async () => {
       await flushAsync();
     });
-    expect(getText(historyRenderer)).toContain('2009 · Ley N.° 675');
+    const historyText = getText(historyRenderer);
+    expect(historyText).toContain('2009');
+    expect(historyText).toContain('Ley N.° 675');
 
     usePracticeStore.setState({
       culturalQuizProgress: {
@@ -319,10 +324,10 @@ describe('Cultura 4.1 UI — lector unificado y footer fijo del quiz', () => {
     await act(async () => {
       await flushAsync();
     });
-    expect(getText(leyesRenderer)).toContain('Quiz completado · 2 de 3');
+    expect(getText(leyesRenderer)).toContain('Último intento · 2 de 3');
     expect(
       leyesRenderer.container.queryAll(
-        (node) => node.props?.accessibilityLabel === 'Comenzar quiz',
+        (node) => node.props?.accessibilityLabel === 'Repetir quiz',
       ).length,
     ).toBeGreaterThan(0);
   });
@@ -368,6 +373,7 @@ describe('Cultura 4.1 UI — portada, línea de tiempo y lectura proporcional', 
     expect(text).toContain('1986');
     expect(text).toContain('2009');
     expect(text).toContain('Lectura de');
+    expect(text).toContain('Ver artículo completo');
     expect(text).not.toContain('Estamos ampliando este apartado');
 
     const coverImages = renderer.container.queryAll(
@@ -377,6 +383,19 @@ describe('Cultura 4.1 UI — portada, línea de tiempo y lectura proporcional', 
         node.props.source.uri === 'https://cdn.ejemplo.com/historia.jpg',
     );
     expect(coverImages.length).toBeGreaterThan(0);
+
+    const fullButton = renderer.container.queryAll(
+      (node) => node.props?.accessibilityLabel === 'Ver artículo completo',
+    )[0];
+    expect(fullButton).toBeDefined();
+    await act(async () => {
+      pressNode(fullButton);
+      await flushAsync();
+    });
+
+    const fullText = getText(renderer);
+    expect(fullText).toContain('Volver a vista interactiva');
+    expect(fullText).toContain('El LSN nació de la interacción');
 
     const paragraphNode = renderer.container.queryAll(
       (node) =>

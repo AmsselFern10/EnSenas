@@ -383,13 +383,13 @@ describe('Foro — modales accesibles y errores en línea (F-06, F-08, F-15)', (
     });
 
     // Cerrar con cambios sin guardar muestra confirmación en lugar de cerrar directo
-    const cancelBtn = renderer.container.queryAll(
+    const closeBtn = renderer.container.queryAll(
       (node) =>
         node.props?.accessibilityRole === 'button' &&
-        node.props?.accessibilityLabel === 'Cancelar',
+        node.props?.accessibilityLabel === 'Cerrar',
     )[0];
     await act(async () => {
-      triggerPress(cancelBtn);
+      triggerPress(closeBtn);
     });
     expect(onClose).not.toHaveBeenCalled();
     expect(collectText(renderer.container)).toContain('Tienes cambios sin guardar');
