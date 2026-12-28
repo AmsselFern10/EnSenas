@@ -208,9 +208,10 @@ export const DirectoryMapSectionView = memo(function DirectoryMapSectionView({
   const handleCopyAddress = useCallback(() => {
     const selected = dir.selectedItem;
     if (selected) {
+      triggerSelectionHaptic();
       void dir.copyInstitutionAddress(selected.institution);
     }
-  }, [dir.copyInstitutionAddress, dir.selectedItem]);
+  }, [dir.copyInstitutionAddress, dir.selectedItem, triggerSelectionHaptic]);
 
   const keyExtractor = useCallback(
     (item: DirectoryInstitutionWithDistance) => item.institution.id,

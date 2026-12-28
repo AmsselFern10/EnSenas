@@ -872,8 +872,12 @@ export function filterAndSortDirectoryEntries({
     if (!normQuery) {
       return true;
     }
+    const searchableAddress =
+      normalizeDirectoryText(entry.direccion) === 'direccion pendiente de confirmar'
+        ? ''
+        : entry.direccion;
     const haystack = normalizeDirectoryText(
-      `${entry.nombre} ${entry.municipio} ${entry.departamento} ${entry.direccion} ${getDirectoryTypeLabel(entry.tipo)}`,
+      `${entry.nombre} ${entry.municipio} ${entry.departamento} ${searchableAddress} ${getDirectoryTypeLabel(entry.tipo)}`,
     );
     return haystack.includes(normQuery);
   });

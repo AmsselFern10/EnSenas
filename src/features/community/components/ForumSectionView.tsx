@@ -652,7 +652,10 @@ export const ForumSectionView = memo(function ForumSectionView({
               <Text
                 style={[
                   styles.filterBadgeText,
-                  { color: colors.onPrimary },
+                  {
+                    color: colors.onPrimary,
+                    fontSize: Math.min(13, scaleFont(BASE_FONT_SIZES.label - 1, 'label')),
+                  },
                 ]}
               >
                 {String(extraFilterCount)}
@@ -973,7 +976,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   clearLinkBtn: {
-    minHeight: 36,
+    minHeight: TOUCH_TARGET.minSize,
     paddingHorizontal: SPACING.xs,
     justifyContent: 'center',
   },

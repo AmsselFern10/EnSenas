@@ -75,6 +75,7 @@ export interface ResourceFileSystemAdapter {
 export interface ResourceOpenerAdapter {
   openLocalFile(uri: string, mimeType: string, dialogTitle: string): Promise<boolean>;
   openExternalUrl(url: string): Promise<boolean>;
+  openInAppBrowser?(url: string): Promise<boolean>;
   exportLocalFile?(
     uri: string,
     fileName: string,
@@ -293,6 +294,22 @@ function createExpoResourceFsAdapter(): ResourceFileSystemAdapter {
 function createDefaultOpenerAdapter(): ResourceOpenerAdapter {
   return {
     async openLocalFile(uri, mimeType, dialogTitle) {
+      // En Android intenta abrir primero con la app PDF/visor predeterminada vía content://
+      if (Platform.OS === 'android') {
+        try {
+          const file = new File(uri);
+          const contentUri =
+            typeof (file as { contentUri?: unknown }).contentUri === 'string'
+              ? (file as { contentUri: string }).contentUri
+              : '';
+          if (contentUri.startsWith('content://')) {
+            await Linking.openURL(contentUri);
+            return true;
+          }
+        } catch {
+          // Respaldo limpio al selector de compartir/abrir del sistema
+        }
+      }
       try {
         if (
           typeof Sharing.isAvailableAsync !== 'function' ||
@@ -310,6 +327,29 @@ function createDefaultOpenerAdapter(): ResourceOpenerAdapter {
     },
     async openExternalUrl(url) {
       if (!isSafeResourceHttpsUrl(url)) return false;
+      try {
+        const canOpen = await Linking.canOpenURL(url);
+        if (!canOpen) return false;
+        await Linking.openURL(url);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async openInAppBrowser(url) {
+      if (!isSafeResourceHttpsUrl(url)) return false;
+      try {
+        const WebBrowser = await import('expo-web-browser');
+        if (typeof WebBrowser.openBrowserAsync === 'function') {
+          await WebBrowser.openBrowserAsync(url, {
+            presentationStyle:
+              WebBrowser.WebBrowserPresentationStyle?.FULL_SCREEN,
+          });
+          return true;
+        }
+      } catch {
+        // Fallback al navegador externo si Custom Tabs no está disponible
+      }
       try {
         const canOpen = await Linking.canOpenURL(url);
         if (!canOpen) return false;
@@ -583,6 +623,25 @@ export function createResourceDownloadsManager(
     return openerAdapter.openExternalUrl(resource.url_externa!.trim());
   }
 
+  async function openResourceInApp(resource: Recurso): Promise<boolean> {
+    const remoteUrl = urlResolver(resource);
+    if (!remoteUrl || !isSafeResourceHttpsUrl(remoteUrl)) {
+      return false;
+    }
+    if (typeof openerAdapter.openInAppBrowser === 'function') {
+      return openerAdapter.openInAppBrowser(remoteUrl);
+    }
+    return openerAdapter.openExternalUrl(remoteUrl);
+  }
+
+  async function openResourceInBrowser(resource: Recurso): Promise<boolean> {
+    const remoteUrl = urlResolver(resource);
+    if (!remoteUrl || !isSafeResourceHttpsUrl(remoteUrl)) {
+      return false;
+    }
+    return openerAdapter.openExternalUrl(remoteUrl);
+  }
+
   async function reconcileDownloadedResources(
     activeResources?: readonly Recurso[],
   ): Promise<{
@@ -651,6 +710,8 @@ export function createResourceDownloadsManager(
     openDownloadedResource,
     exportDownloadedResource,
     openExternalResource,
+    openResourceInApp,
+    openResourceInBrowser,
     reconcileDownloadedResources,
   };
 }

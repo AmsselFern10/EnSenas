@@ -121,6 +121,7 @@ export function collectRecentTutorCardKeys(
 export interface UseTutorChatOptions {
   isOnline?: boolean;
   isAuthenticated?: boolean;
+  sessionKey?: string;
 }
 
 export interface TutorChatController {
@@ -140,12 +141,14 @@ export function useTutorChat(
 ): TutorChatController {
   const isOnline = options.isOnline ?? true;
   const isAuthenticated = options.isAuthenticated ?? true;
+  const sessionKey = options.sessionKey ?? (isAuthenticated ? 'auth' : 'anon');
 
   const [messages, setMessages] = useState<TutorChatMessage[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [requiresAuth, setRequiresAuth] = useState<boolean>(false);
 
   const messagesRef = useRef<TutorChatMessage[]>([]);
+  const lastSessionKeyRef = useRef<string>(sessionKey);
   const nextIdRef = useRef(0);
   const inFlightRef = useRef(false);
   const requestSeqRef = useRef(0);
@@ -180,6 +183,15 @@ export function useTutorChat(
       inFlightRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (lastSessionKeyRef.current === sessionKey) return;
+    lastSessionKeyRef.current = sessionKey;
+    cancelInFlight();
+    messagesRef.current = [];
+    setMessages([]);
+    setRequiresAuth(false);
+  }, [cancelInFlight, sessionKey]);
 
   const createMessageId = useCallback((role: TutorChatMessage['role']) => {
     nextIdRef.current += 1;

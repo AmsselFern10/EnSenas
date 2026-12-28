@@ -24,6 +24,7 @@ import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
 import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { triggerSuccessHaptic } from '@/utils/haptics';
 import { MOTION_DURATION, MOTION_EASING, MOTION_SCALE } from '@/ui/tokens/motion';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import {
@@ -335,7 +336,8 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
   onSaveResult,
   onReadRelated,
 }: CulturalQuizRunnerProps) {
-  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const { colors, borderWidth, hapticsEnabled, scaleFont, triggerSoundCue } =
+    useAppTheme();
   const quiz = useCulturalQuiz({
     sectionSlug,
     quizBank,
@@ -380,9 +382,14 @@ export const CulturalQuizRunner = memo(function CulturalQuizRunner({
 
   const handleSelectOption = useCallback(
     (optionId: string) => {
+      const selected = currentQuestion?.options.find((opt) => opt.id === optionId);
       selectOption(optionId);
+      if (selected?.isCorrect) {
+        triggerSuccessHaptic(hapticsEnabled);
+        triggerSoundCue('success');
+      }
     },
-    [selectOption],
+    [currentQuestion, hapticsEnabled, selectOption, triggerSoundCue],
   );
 
   const handleNext = useCallback(() => {

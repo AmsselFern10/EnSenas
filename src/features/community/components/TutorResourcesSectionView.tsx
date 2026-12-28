@@ -159,7 +159,8 @@ export const TutorResourcesSectionView = memo(
           ? initialResourceId.trim()
           : null,
     );
-    const chat = useTutorChat({ isOnline, isAuthenticated });
+    const sessionKey = `${isAuthenticated ? 'auth' : 'guest'}:${sessionUserId ?? ''}`;
+    const chat = useTutorChat({ isOnline, isAuthenticated, sessionKey });
     const { cancelInFlight, resetConversation } = chat;
     const prevIdentityRef = React.useRef<string>(`${isAuthenticated}:${sessionUserId ?? ''}`);
     useEffect(() => {

@@ -154,6 +154,23 @@ function sanitizeRecurso(raw: unknown): Recurso | null {
   return raw as unknown as Recurso;
 }
 
+function sanitizeArticulo(raw: unknown): ArticuloCultural | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.slug !== 'string' ||
+    !raw.slug.trim() ||
+    typeof raw.titulo !== 'string' ||
+    !raw.titulo.trim() ||
+    typeof raw.cuerpo_markdown !== 'string' ||
+    typeof raw.activo !== 'boolean'
+  ) {
+    return null;
+  }
+  return raw as unknown as ArticuloCultural;
+}
+
 function sanitizeArray<T>(raw: unknown, guard: (item: unknown) => T | null): T[] {
   if (!Array.isArray(raw)) return [];
   const valid: T[] = [];
@@ -224,6 +241,7 @@ export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
     const cleanCategorias = sanitizeArray(dict.categorias, sanitizeCategoria);
     const cleanSenas = sanitizeArray(dict.senas, sanitizeSena);
     const cleanMedia = sanitizeArray(dict.multimedia_senas, sanitizeMultimedia);
+    const cleanArticles = sanitizeArray(dict.articulos_culturales, sanitizeArticulo);
 
     if (needsSeedVersionUpgrade) {
       const existingIds = new Set(cleanMedia.map((m) => m.id));
@@ -250,7 +268,7 @@ export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
         multimedia_senas: [...cleanMedia, ...missingSeedMedia],
         tipos_actividad: [...existingTipos, ...missingTipos],
         articulos_culturales: mergeSeedRowsById(
-          Array.isArray(dict.articulos_culturales) ? dict.articulos_culturales : [],
+          cleanArticles,
           seedBundle.articulos_culturales,
         ),
       };
@@ -261,11 +279,13 @@ export async function ensureSeedHydrated(): Promise<FullSeedBundle> {
         categorias: cleanCategorias,
         senas: cleanSenas,
         multimedia_senas: cleanMedia,
+        articulos_culturales: cleanArticles,
       };
       if (
         cleanCategorias.length !== dict.categorias.length ||
         cleanSenas.length !== dict.senas.length ||
-        cleanMedia.length !== dict.multimedia_senas.length
+        cleanMedia.length !== dict.multimedia_senas.length ||
+        cleanArticles.length !== dict.articulos_culturales.length
       ) {
         tasks.push(writeJsonStorage(STORAGE_KEYS.DICTIONARY_CACHE, dictionaryPayload));
       }

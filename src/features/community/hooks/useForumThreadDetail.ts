@@ -416,9 +416,17 @@ export function useForumThreadDetail(
             etiqueta: input.etiqueta,
           },
         );
-        publishForumThreadPatch({ kind: 'upsert', thread: updated });
+        const mergedUpdated: ForumThreadView = {
+          ...updated,
+          respuestas_count: Math.max(
+            thread.respuestas_count ?? 0,
+            updated.respuestas_count ?? 0,
+          ),
+          autor_alias: thread.autor_alias || updated.autor_alias,
+        };
+        publishForumThreadPatch({ kind: 'upsert', thread: mergedUpdated });
         if (!mountedRef.current) return { ok: true };
-        setThread(updated);
+        setThread(mergedUpdated);
         setBannerNotice({ tone: 'success', message: 'Publicación actualizada.' });
         return { ok: true };
       } catch (err) {

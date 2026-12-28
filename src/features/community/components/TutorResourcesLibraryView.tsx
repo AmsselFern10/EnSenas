@@ -32,7 +32,9 @@ import {
   CheckCircle,
   DownloadSimple,
   Export,
+  Eye,
   FileText,
+  Globe,
   Image as ImageIcon,
   LinkSimple,
   Trash,
@@ -644,6 +646,7 @@ export const TutorResourcesLibraryView = memo(
 
     const [searchText, setSearchText] = useState('');
     const [activeFilter, setActiveFilter] = useState<ResourceFilterKey>('ALL');
+    const [sheetResource, setSheetResource] = useState<Recurso | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<Recurso | null>(null);
     const flatListRef = useRef<FlatList<Recurso> | null>(null);
 
@@ -655,6 +658,9 @@ export const TutorResourcesLibraryView = memo(
       deleteDownload,
       exportDownload,
       openResource,
+      openInApp,
+      openInBrowser,
+      isOnline,
       previewItem,
       closePreview,
       refreshDownloads,
@@ -740,6 +746,10 @@ export const TutorResourcesLibraryView = memo(
 
     const handleOpen = useCallback(
       (resource: Recurso) => {
+        if (resource.tipo_recurso !== 'ENLACE' && canDownloadResource(resource)) {
+          setSheetResource(resource);
+          return;
+        }
         void openResource(resource);
       },
       [openResource],
@@ -815,7 +825,8 @@ export const TutorResourcesLibraryView = memo(
     );
 
     const contentMaxWidth = windowWidth >= 600 ? 720 : undefined;
-    const bottomPadding = safeBottom + SPACING.xl;
+    const bottomPadding =
+      TOUCH_TARGET.bottomTabHeight + safeBottom + SPACING.xxl;
     const subtitleFontSize = scaleFont(BASE_FONT_SIZES.label + 1, 'label');
     const subtitleLineHeight = getLineHeightForFontSize(subtitleFontSize, 1.35);
 
@@ -1039,6 +1050,197 @@ export const TutorResourcesLibraryView = memo(
 
         <ResourcePreviewModal item={previewItem} onClose={closePreview} />
 
+        {sheetResource ? (() => {
+          const sheetState = getItemState(sheetResource.id);
+          const sheetDownloaded = Boolean(sheetState.entry);
+          const sheetDownloading = sheetState.status === 'downloading';
+          const sheetSizeLabel = formatResourceSizeLabel(
+            sheetState.entry?.sizeBytes ?? sheetResource.tamano_bytes,
+          );
+          const sheetMeta = sheetSizeLabel
+            ? `${getTutorResourceSubtitle(sheetResource)} · ${sheetSizeLabel}`
+            : getTutorResourceSubtitle(sheetResource);
+          const sheetBodySize = scaleFont(BASE_FONT_SIZES.body, 'body');
+          const sheetLabelSize = scaleFont(BASE_FONT_SIZES.label + 1, 'label');
+          const isPdfOrDoc = sheetResource.tipo_recurso === 'DOCUMENTO';
+          const primaryLabel = sheetDownloaded
+            ? isPdfOrDoc
+              ? 'Abrir PDF'
+              : 'Ver recurso'
+            : isOnline
+              ? 'Ver ahora en la app'
+              : 'Sin conexión';
+
+          return (
+            <BottomSheetModal
+              visible
+              onClose={() => setSheetResource(null)}
+              title="Detalle del recurso"
+            >
+              <View style={styles.confirmContent}>
+                <View style={styles.sheetHeaderMeta}>
+                  <View
+                    style={[
+                      styles.sheetTypeBadge,
+                      {
+                        backgroundColor: sheetDownloaded
+                          ? colors.successSoft
+                          : colors.primarySoft,
+                        borderColor: sheetDownloaded
+                          ? colors.success
+                          : colors.primary,
+                        borderWidth,
+                      },
+                    ]}
+                  >
+                    {renderResourceIcon(
+                      sheetResource.tipo_recurso,
+                      sheetDownloaded ? colors.success : colors.primary,
+                    )}
+                    <Text
+                      style={[
+                        styles.sheetTypeText,
+                        {
+                          color: sheetDownloaded ? colors.success : colors.primary,
+                          fontSize: sheetLabelSize,
+                        },
+                      ]}
+                    >
+                      {sheetDownloaded ? 'Guardado sin conexión' : sheetMeta}
+                    </Text>
+                  </View>
+                </View>
+
+                <Text
+                  style={[
+                    styles.sheetTitle,
+                    {
+                      color: colors.textPrimary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
+                      lineHeight: getLineHeightForFontSize(
+                        scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
+                        1.3,
+                      ),
+                    },
+                  ]}
+                >
+                  {sheetResource.titulo}
+                </Text>
+
+                {sheetResource.descripcion ? (
+                  <Text
+                    style={[
+                      styles.confirmText,
+                      {
+                        color: colors.textSecondary,
+                        fontSize: sheetBodySize,
+                        lineHeight: getLineHeightForFontSize(sheetBodySize, 1.48),
+                      },
+                    ]}
+                  >
+                    {sheetResource.descripcion}
+                  </Text>
+                ) : null}
+
+                {sheetDownloaded ? (
+                  <Text
+                    style={[
+                      styles.sheetHint,
+                      {
+                        color: colors.textSecondary,
+                        fontSize: sheetLabelSize,
+                      },
+                    ]}
+                  >
+                    {sheetMeta}
+                  </Text>
+                ) : null}
+
+                <PrimaryButton
+                  label={primaryLabel}
+                  disabled={!sheetDownloaded && !isOnline}
+                  onPress={() => {
+                    const target = sheetResource;
+                    setSheetResource(null);
+                    void openInApp(target);
+                  }}
+                  style={styles.confirmBtn}
+                  icon={
+                    <Eye size={18} color={colors.onPrimary} weight="bold" />
+                  }
+                />
+
+                {!sheetDownloaded ? (
+                  <SecondaryButton
+                    label={
+                      sheetDownloading
+                        ? 'Descargando...'
+                        : 'Descargar sin conexión'
+                    }
+                    disabled={sheetDownloading || !isOnline}
+                    onPress={() => {
+                      const target = sheetResource;
+                      setSheetResource(null);
+                      void downloadResource(target);
+                    }}
+                    style={styles.confirmBtn}
+                    icon={
+                      <DownloadSimple
+                        size={18}
+                        color={colors.primary}
+                        weight="bold"
+                      />
+                    }
+                  />
+                ) : (
+                  <SecondaryButton
+                    label="Guardar en Archivos / Descargas"
+                    onPress={() => {
+                      const target = sheetResource;
+                      setSheetResource(null);
+                      void exportDownload(target);
+                    }}
+                    style={styles.confirmBtn}
+                    icon={
+                      <Export size={18} color={colors.primary} weight="bold" />
+                    }
+                  />
+                )}
+
+                {isOnline ? (
+                  <SecondaryButton
+                    label="Abrir en el navegador"
+                    onPress={() => {
+                      const target = sheetResource;
+                      setSheetResource(null);
+                      void openInBrowser(target);
+                    }}
+                    style={styles.confirmBtn}
+                    icon={
+                      <Globe size={18} color={colors.primary} weight="bold" />
+                    }
+                  />
+                ) : null}
+
+                {sheetDownloaded ? (
+                  <SecondaryButton
+                    label="Eliminar copia guardada"
+                    onPress={() => {
+                      const target = sheetResource;
+                      setSheetResource(null);
+                      setDeleteTarget(target);
+                    }}
+                    style={styles.confirmBtn}
+                    icon={
+                      <Trash size={18} color={colors.textSecondary} weight="bold" />
+                    }
+                  />
+                ) : null}
+              </View>
+            </BottomSheetModal>
+          );
+        })() : null}
+
         {deleteTarget ? (
           <BottomSheetModal
             visible
@@ -1193,8 +1395,8 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.semiBold,
   },
   actionIconBox: {
-    width: 44,
-    height: 44,
+    width: TOUCH_TARGET.minSize,
+    height: TOUCH_TARGET.minSize,
     borderRadius: RADII.button,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1207,7 +1409,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   ghostActionBtn: {
-    width: 44,
+    width: TOUCH_TARGET.minSize,
     height: TOUCH_TARGET.minSize,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1333,5 +1535,30 @@ const styles = StyleSheet.create({
   },
   confirmBtn: {
     minHeight: TOUCH_TARGET.primaryButtonHeight,
+  },
+  sheetHeaderMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  sheetTypeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs + 2,
+    borderRadius: RADII.pill,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+  },
+  sheetTypeText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontVariant: ['tabular-nums'],
+  },
+  sheetTitle: {
+    fontFamily: FONT_FAMILY.bold,
+  },
+  sheetHint: {
+    fontFamily: FONT_FAMILY.medium,
+    fontVariant: ['tabular-nums'],
   },
 });

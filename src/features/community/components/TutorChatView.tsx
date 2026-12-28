@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -13,6 +13,7 @@ import {
   View,
   type ListRenderItemInfo,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { type Href, router } from 'expo-router';
 import {
   ArrowClockwise,
@@ -523,6 +524,8 @@ export const TutorChatView = memo(function TutorChatView({
 }: TutorChatViewProps) {
   const { colors, borderWidth, reducedMotion, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
+  const insets = useContext(SafeAreaInsetsContext);
+  const safeTop = insets?.top ?? 0;
   const { height: windowHeight } = useWindowDimensions();
   const isCompactHeight = windowHeight < 680;
   const listRef = useRef<FlatList<TutorChatMessage> | null>(null);
@@ -702,7 +705,7 @@ export const TutorChatView = memo(function TutorChatView({
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={0}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? safeTop + 104 : 0}
     >
       {/* Barra superior compacta fija de 1 línea: sin botones flotantes sobre mensajes */}
       <View

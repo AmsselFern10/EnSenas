@@ -47,6 +47,8 @@ export function useCommunityResources(resources: readonly Recurso[]) {
   const [itemStates, setItemStates] = useState<
     Record<string, ResourceItemRuntimeState>
   >({});
+  const itemStatesRef = useRef<Record<string, ResourceItemRuntimeState>>({});
+  itemStatesRef.current = itemStates;
   const [previewItem, setPreviewItem] = useState<ResourcePreviewItem | null>(null);
   const abortMapRef = useRef<Map<string, AbortController>>(new Map());
   const mountedRef = useRef(true);
@@ -253,7 +255,7 @@ export function useCommunityResources(resources: readonly Recurso[]) {
 
   const openResource = useCallback(
     async (resource: Recurso) => {
-      const state = itemStates[resource.id];
+      const state = itemStatesRef.current[resource.id];
 
       if (state?.entry) {
         const isInlineMedia =
@@ -314,43 +316,92 @@ export function useCommunityResources(resources: readonly Recurso[]) {
 
       await downloadResource(resource);
     },
-    [downloadResource, itemStates],
+    [downloadResource],
   );
 
-  const exportDownload = useCallback(
+  const openInApp = useCallback(
     async (resource: Recurso) => {
-      const state = itemStates[resource.id];
-      if (!state?.entry) return;
-      try {
-        const result = await resourceDownloads.exportDownloadedResource(
-          resource,
-          state.entry,
-        );
-        if (!mountedRef.current) return;
-        if (result === 'saved') {
-          setItemStates((prev) => ({
-            ...prev,
-            [resource.id]: {
-              ...(prev[resource.id] ?? state),
-              status: 'downloaded',
-              error: null,
-              infoMessage: 'Copia guardada en tu dispositivo.',
-              needsCellularConfirm: false,
-            },
-          }));
-        } else if (result === 'unsupported') {
-          setItemStates((prev) => ({
-            ...prev,
-            [resource.id]: {
-              ...(prev[resource.id] ?? state),
-              status: 'error',
-              error: 'No se pudo guardar una copia en tu dispositivo.',
-              infoMessage: null,
-            },
-          }));
-        }
-      } catch {
-        if (!mountedRef.current) return;
+      const state = itemStatesRef.current[resource.id];
+      if (state?.entry) {
+        await openResource(resource);
+        return;
+      }
+      if (!isOnline) {
+        setItemStates((prev) => ({
+          ...prev,
+          [resource.id]: {
+            ...(prev[resource.id] ?? EMPTY_STATE),
+            status: 'error',
+            error:
+              'Necesitas conexión a internet para ver este recurso en línea o haberlo descargado antes.',
+          },
+        }));
+        return;
+      }
+      const opened = await resourceDownloads.openResourceInApp(resource);
+      if (!opened && mountedRef.current) {
+        setItemStates((prev) => ({
+          ...prev,
+          [resource.id]: {
+            ...(prev[resource.id] ?? EMPTY_STATE),
+            status: 'error',
+            error: 'No se pudo abrir este recurso en el visor de la app.',
+          },
+        }));
+      }
+    },
+    [isOnline, openResource],
+  );
+
+  const openInBrowser = useCallback(
+    async (resource: Recurso) => {
+      if (!isOnline) {
+        setItemStates((prev) => ({
+          ...prev,
+          [resource.id]: {
+            ...(prev[resource.id] ?? EMPTY_STATE),
+            status: 'error',
+            error: 'Necesitas conexión a internet para abrir este archivo en el navegador.',
+          },
+        }));
+        return;
+      }
+      const opened = await resourceDownloads.openResourceInBrowser(resource);
+      if (!opened && mountedRef.current) {
+        setItemStates((prev) => ({
+          ...prev,
+          [resource.id]: {
+            ...(prev[resource.id] ?? EMPTY_STATE),
+            status: 'error',
+            error: 'No se pudo abrir el navegador en este dispositivo.',
+          },
+        }));
+      }
+    },
+    [isOnline],
+  );
+
+  const exportDownload = useCallback(async (resource: Recurso) => {
+    const state = itemStatesRef.current[resource.id];
+    if (!state?.entry) return;
+    try {
+      const result = await resourceDownloads.exportDownloadedResource(
+        resource,
+        state.entry,
+      );
+      if (!mountedRef.current) return;
+      if (result === 'saved') {
+        setItemStates((prev) => ({
+          ...prev,
+          [resource.id]: {
+            ...(prev[resource.id] ?? state),
+            status: 'downloaded',
+            error: null,
+            infoMessage: 'Copia guardada en tu dispositivo.',
+            needsCellularConfirm: false,
+          },
+        }));
+      } else if (result === 'unsupported') {
         setItemStates((prev) => ({
           ...prev,
           [resource.id]: {
@@ -361,9 +412,19 @@ export function useCommunityResources(resources: readonly Recurso[]) {
           },
         }));
       }
-    },
-    [itemStates],
-  );
+    } catch {
+      if (!mountedRef.current) return;
+      setItemStates((prev) => ({
+        ...prev,
+        [resource.id]: {
+          ...(prev[resource.id] ?? state),
+          status: 'error',
+          error: 'No se pudo guardar una copia en tu dispositivo.',
+          infoMessage: null,
+        },
+      }));
+    }
+  }, []);
 
   const closePreview = useCallback(() => {
     setPreviewItem(null);
@@ -377,6 +438,9 @@ export function useCommunityResources(resources: readonly Recurso[]) {
     deleteDownload,
     exportDownload,
     openResource,
+    openInApp,
+    openInBrowser,
+    isOnline,
     previewItem,
     closePreview,
     refreshDownloads: hydrateDownloaded,

@@ -60,7 +60,10 @@ export const CultureGlossarySearch = memo(function CultureGlossarySearch() {
           accessibilityLabel="Buscar concepto"
           style={[
             styles.searchInput,
-            { color: colors.textPrimary },
+            {
+              color: colors.textPrimary,
+              fontSize: scaleFont(BASE_FONT_SIZES.inputMin, 'body'),
+            },
           ]}
         />
         {query.length > 0 ? (
@@ -104,7 +107,7 @@ export const CultureGlossarySearch = memo(function CultureGlossarySearch() {
               style={[
                 styles.itemRow,
                 idx > 0
-                  ? { borderTopColor: colors.border, borderTopWidth: 1 }
+                  ? { borderTopColor: colors.border, borderTopWidth: borderWidth }
                   : null,
               ]}
             >
