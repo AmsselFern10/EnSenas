@@ -125,6 +125,70 @@ describe('Fase 3 — Motor de inferencia LSN (motor_inferencia_lsn.py → TS)', 
     expect(isLabelsCompatible([])).toBe(false);
   });
 
+  test('LsnRecognizer respeta camera_hold_time_ms (1.0 s / 1.5 s / 2.0 s) en señas estáticas y dinámicas', () => {
+    const vecA = toVec63(buildNeutralHand(0.5, 0.52, 0.1));
+    const handsA: DetectedHand[] = [{ landmarks: buildNeutralHand(0.5, 0.52, 0.1), handedness: 'Right' }];
+    expect(vecA.length).toBe(63);
+
+    for (const holdMs of [1000, 1500, 2000] as const) {
+      const recognizer = new LsnRecognizer({
+        predictStaticProbs: () => [['A', 'B'], new Float32Array([0.96, 0.04])],
+        predictStatic: () => ['A', 0.96],
+        predictDynamic: () => ['_ESTATICA', 0],
+      });
+      recognizer.setHoldTimeMs(holdMs);
+      expect(recognizer.getHoldTimeMs()).toBe(holdMs);
+
+      const targetS = holdMs / 1000;
+      let emittedAt: number | null = null;
+      let sawPartialProgress = false;
+      const dt = 0.05;
+      for (let t = 0; t <= targetS + 0.5; t += dt) {
+        const res = recognizer.processHands(handsA, 'ALFABETO', 'ESTATICO', t);
+        if (res.progress > 0 && res.progress < 1) {
+          sawPartialProgress = true;
+        }
+        if (res.emittedEvent) {
+          emittedAt = t;
+          break;
+        }
+      }
+      expect(sawPartialProgress).toBe(true);
+      expect(emittedAt).not.toBeNull();
+      expect(emittedAt!).toBeGreaterThanOrEqual(targetS - 1e-6);
+    }
+
+    // Rama dinámica: no emite antes de `holdTimeMs` y avanza progreso continuo
+    const dynRecognizer = new LsnRecognizer({
+      predictStaticProbs: () => [['I', 'J'], new Float32Array([0.2, 0.1])],
+      predictStatic: () => ['I', 0.2],
+      predictDynamic: () => ['J', 0.94],
+    });
+    dynRecognizer.setHoldTimeMs(1500);
+    let dynEmittedAt: number | null = null;
+    let dynMovingSeen = false;
+    for (let i = 0; i < 65; i += 1) {
+      const ts = i * 0.04;
+      const wobbleX = 0.5 + (i < 16 ? Math.sin(i * 0.7) * 0.06 : 0);
+      const wobbleY = 0.5 + (i < 16 ? i * 0.008 : 0.12);
+      const h: DetectedHand[] = [
+        { landmarks: buildNeutralHand(wobbleX, wobbleY, 0.1), handedness: 'Right' },
+      ];
+      const res = dynRecognizer.processHands(h, 'ALFABETO', 'DINAMICO', ts);
+      if (res.state === 'MOVING' && res.progress > 0 && res.progress < 1) {
+        dynMovingSeen = true;
+      }
+      if (res.emittedEvent) {
+        dynEmittedAt = ts;
+        break;
+      }
+    }
+    expect(dynMovingSeen).toBe(true);
+    if (dynEmittedAt !== null) {
+      expect(dynEmittedAt).toBeGreaterThanOrEqual(1.5 - 0.05);
+    }
+  });
+
   test('extractHandsWithAntiGhost deduplica mano fantasma superpuesta', () => {
     const h1: DetectedHand = {
       landmarks: buildNeutralHand(0.5, 0.6, 0.1),

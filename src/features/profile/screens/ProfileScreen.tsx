@@ -29,6 +29,7 @@ import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
 import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import { TextField } from '@/ui/components/TextField';
+import { useAndroidKeyboardInset } from '@/ui/hooks/useAndroidKeyboardInset';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
@@ -197,6 +198,9 @@ const ProfileBannerPill = memo(function ProfileBannerPill({
  */
 export function ProfileScreen() {
   const { colors, borderWidth, textScale, scaleFont } = useAppTheme();
+  const { keyboardBottomInset, onContainerLayout } = useAndroidKeyboardInset({
+    bottomInset: 0,
+  });
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const maxContentWidth =
     windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
@@ -353,6 +357,7 @@ export function ProfileScreen() {
 
   return (
     <SafeAreaView
+      onLayout={onContainerLayout}
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['left', 'right']}
     >
@@ -454,7 +459,10 @@ export function ProfileScreen() {
       />
 
       <KeyboardAvoidingView
-        style={styles.flexOne}
+        style={[
+          styles.flexOne,
+          keyboardBottomInset > 0 ? { paddingBottom: keyboardBottomInset } : null,
+        ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
@@ -495,6 +503,10 @@ export function ProfileScreen() {
                   maxLength={40}
                   autoCapitalize="words"
                   autoComplete="name"
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    void handleSaveAlias();
+                  }}
                   placeholder={PROFILE_COPY.alias.placeholder}
                 />
                 <View style={styles.aliasButtonsRow}>

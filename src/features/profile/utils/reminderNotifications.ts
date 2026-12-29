@@ -72,7 +72,14 @@ export async function getReminderActualStatus(): Promise<ReminderActualStatus> {
         await Notifications.getAllScheduledNotificationsAsync().catch(
           () => [],
         );
-      scheduledCount = Array.isArray(scheduled) ? scheduled.length : 0;
+      if (Array.isArray(scheduled)) {
+        scheduledCount = scheduled.filter((item) => {
+          const kind = (
+            item as { content?: { data?: { kind?: unknown } } } | null | undefined
+          )?.content?.data?.kind;
+          return kind === REMINDER_NOTIFICATION_KIND || kind === undefined;
+        }).length;
+      }
     }
     return {
       granted: Boolean(permission.granted),
@@ -178,6 +185,70 @@ export async function scheduleDailyStreakReminder(): Promise<ReminderScheduleRes
       message: REMINDER_UNAVAILABLE_MESSAGE,
     };
   }
+}
+
+export async function reconcileReminderState(): Promise<{
+  actualActive: boolean;
+  granted: boolean;
+  canAskAgain: boolean;
+}> {
+  const status = await getReminderActualStatus();
+  return {
+    actualActive: status.granted && status.scheduled,
+    granted: status.granted,
+    canAskAgain: status.canAskAgain,
+  };
+}
+
+/**
+ * Escucha el toque del usuario sobre el recordatorio diario (sin solicitar
+ * permisos ni mostrar diálogos). Devuelve una función para desuscribirse.
+ */
+export function subscribeReminderNotificationTap(
+  onOpenPractice: () => void,
+): () => void {
+  const Notifications = getExpoNotificationsModule();
+  if (!Notifications) return () => {};
+  const matchesReminder = (response: unknown): boolean => {
+    const kind = (
+      response as {
+        notification?: { request?: { content?: { data?: { kind?: unknown } } } };
+      } | null | undefined
+    )?.notification?.request?.content?.data?.kind;
+    return kind === REMINDER_NOTIFICATION_KIND;
+  };
+
+  let subscription: { remove: () => void } | null = null;
+  try {
+    if (typeof Notifications.addNotificationResponseReceivedListener === 'function') {
+      subscription = Notifications.addNotificationResponseReceivedListener(
+        (response) => {
+          if (matchesReminder(response)) {
+            onOpenPractice();
+          }
+        },
+      );
+    }
+    if (typeof Notifications.getLastNotificationResponseAsync === 'function') {
+      void Notifications.getLastNotificationResponseAsync()
+        .then((lastResponse) => {
+          if (lastResponse && matchesReminder(lastResponse)) {
+            onOpenPractice();
+          }
+        })
+        .catch(() => {});
+    }
+  } catch {
+    // Entornos sin módulo nativo de notificaciones
+  }
+
+  return () => {
+    try {
+      subscription?.remove();
+    } catch {
+      // Ignorar al desmontar
+    }
+  };
 }
 
 export async function cancelDailyStreakReminder(): Promise<void> {

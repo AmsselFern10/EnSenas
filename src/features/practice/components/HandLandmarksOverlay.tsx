@@ -83,16 +83,7 @@ export function HandLandmarksOverlay({
   const guideW = Math.min(width * 0.62, 260);
   const guideH = Math.min(height * 0.42, 300);
 
-  return (
-    <View
-      pointerEvents="none"
-      style={StyleSheet.absoluteFill}
-      importantForAccessibility="no-hide-descendants"
-    >
-      <Svg width={width} height={height}>
-        {shouldShowGhost ? (
-          <Path
-            d={`M ${cx - guideW * 0.36} ${cy - guideH * 0.48}
+  const guidePath = `M ${cx - guideW * 0.36} ${cy - guideH * 0.48}
                 C ${cx - guideW * 0.52} ${cy - guideH * 0.48},
                   ${cx - guideW * 0.52} ${cy - guideH * 0.2},
                   ${cx - guideW * 0.52} ${cy - guideH * 0.1}
@@ -107,13 +98,39 @@ export function HandLandmarksOverlay({
                 L ${cx + guideW * 0.52} ${cy - guideH * 0.1}
                 C ${cx + guideW * 0.52} ${cy - guideH * 0.2},
                   ${cx + guideW * 0.52} ${cy - guideH * 0.48},
-                  ${cx + guideW * 0.36} ${cy - guideH * 0.48}`}
-            fill="none"
-            stroke={colors.headerGlassBorder}
-            strokeWidth={2.5}
-            strokeDasharray="10,8"
-            opacity={0.78}
-          />
+                  ${cx + guideW * 0.36} ${cy - guideH * 0.48}`;
+
+  const guideTransform = mirror
+    ? `translate(${cx * 2}, 0) scale(-1, 1)`
+    : undefined;
+
+  return (
+    <View
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Svg width={width} height={height}>
+        {shouldShowGhost ? (
+          <>
+            <Path
+              d={guidePath}
+              transform={guideTransform}
+              fill="none"
+              stroke="rgba(0, 0, 0, 0.45)"
+              strokeWidth={5}
+              strokeDasharray="10,8"
+            />
+            <Path
+              d={guidePath}
+              transform={guideTransform}
+              fill="none"
+              stroke={colors.onHeader}
+              strokeWidth={2.5}
+              strokeDasharray="10,8"
+              opacity={0.85}
+            />
+          </>
         ) : null}
 
         {renderedHands.map((pts, handIdx) => (

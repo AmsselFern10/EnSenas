@@ -22,7 +22,7 @@ function loadAudioModule(): Promise<typeof import('expo-audio') | null> {
  */
 export async function playAppSound(
   cue: AppSoundCue,
-  enabled = true,
+  enabled = false,
 ): Promise<void> {
   if (!enabled) return;
   try {

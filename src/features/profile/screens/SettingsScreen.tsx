@@ -187,10 +187,6 @@ export function SettingsScreen({ initialSection }: SettingsScreenProps) {
             icon={<Camera size={20} color={colors.primary} weight="duotone" />}
             iconBackgroundColor={colors.primarySoft}
           >
-            <MultichannelFeedback
-              tone="info"
-              message="La práctica con cámara aún no está integrada en esta versión. Tus preferencias se guardan para cuando esté disponible."
-            />
             <SettingSwitchRow
               title={SETTINGS_COPY.cameraMirror.title}
               help={SETTINGS_COPY.cameraMirror.help}

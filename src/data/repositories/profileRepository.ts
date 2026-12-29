@@ -40,8 +40,8 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   camera_hold_time_ms: 1500,
   text_scale: 'NORMAL',
   high_contrast: false,
-  haptics_enabled: true,
-  sound_effects_enabled: true,
+  haptics_enabled: false,
+  sound_effects_enabled: false,
   recordatorio_racha: false,
   wifi_only_downloads: true,
 };
@@ -137,7 +137,7 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
 }
 
 const PREFERENCES_SELECT =
-  'tema, camera_mirror_mode, camera_ghost_overlay, camera_show_landmarks, camera_hold_time_ms, text_scale, high_contrast, haptics_enabled, sound_effects_enabled, recordatorio_racha';
+  'tema, camera_mirror_mode, camera_ghost_overlay, camera_show_landmarks, camera_hold_time_ms, text_scale, high_contrast, haptics_enabled, sound_effects_enabled, recordatorio_racha, updated_at';
 const PROFILE_QUERY_TIMEOUT_MS = 8_000;
 
 const GUEST_PREFERENCES_OWNER = 'guest';
@@ -366,6 +366,34 @@ export const profileRepository = {
       if (!data) {
         // Sin fila en nube no se suben preferencias locales heredadas de otra
         // cuenta/dispositivo; solo la rama de invitado (arriba) migra prefs.
+        return local;
+      }
+
+      const remoteUpdatedAtMs =
+        typeof (data as { updated_at?: unknown }).updated_at === 'string'
+          ? Date.parse((data as { updated_at: string }).updated_at)
+          : NaN;
+      const localUpdatedAtRaw = await readJsonStorage<unknown>(
+        STORAGE_KEYS.APP_PREFERENCES_UPDATED_AT,
+        null,
+      );
+      const localUpdatedAtMs =
+        typeof localUpdatedAtRaw === 'string'
+          ? Date.parse(localUpdatedAtRaw)
+          : NaN;
+
+      if (
+        !hadForeignDirty &&
+        Number.isFinite(localUpdatedAtMs) &&
+        Number.isFinite(remoteUpdatedAtMs) &&
+        localUpdatedAtMs > remoteUpdatedAtMs
+      ) {
+        // Las preferencias locales son más recientes que las de la nube:
+        // evitar sobrescribirlas con datos antiguos y sincronizar hacia arriba.
+        const uploaded = await upsertCloudPreferences(cleanUserId, local);
+        if (uploaded) {
+          await clearLocalPreferencesDirty(cleanUserId);
+        }
         return local;
       }
 

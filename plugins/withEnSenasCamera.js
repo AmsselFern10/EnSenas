@@ -19,12 +19,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
 import android.util.Size
-import android.view.View
 import android.widget.FrameLayout
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -38,11 +38,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
-import com.facebook.react.uimanager.events.RCTEventEmitter
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.uimanager.UIManagerHelper
+import com.facebook.react.uimanager.events.Event
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
-import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
@@ -54,9 +55,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Vista nativa CameraX + MediaPipe Hand Landmarker (numHands = 2) optimizada:
  * - Resolución de análisis 480x360 con estrategia keep-only-latest.
  * - Delegado GPU con fallback automático a CPU.
- * - Cero rotación/espejado de Bitmap en CPU (rotación nativa vía ImageProcessingOptions).
- * - Ring buffer de 3 Bitmaps reutilizables + compuerta anti-cola (isInferenceInFlight).
- * - Overlay nativo de esqueleto (60 FPS) con compensación exacta FILL_CENTER.
+ * - Rotación + espejo de Bitmap en ring buffer reutilizable antes de detectAsync,
+ *   de modo que result.landmarks() llegue SIEMPRE en espacio vertical y espejado
+ *   (paridad exacta con \`cv2.flip(frame, 1)\` en \`probar_camara_lsn.py\`).
+ * - Compuerta anti-cola (isInferenceInFlight).
+ * - Esqueleto dibujado directamente en \`dispatchDraw\` con compensación FILL_CENTER.
  *
  * Todo el procesamiento ocurre exclusivamente en memoria RAM:
  * nunca graba video ni escribe frames en almacenamiento.
@@ -66,14 +69,6 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
     scaleType = PreviewView.ScaleType.FILL_CENTER
-  }
-
-  private val skeletonOverlay = HandSkeletonOverlayView(context).apply {
-    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-    setWillNotDraw(false)
-    isClickable = false
-    isFocusable = false
-    elevation = 4f * context.resources.displayMetrics.density
   }
 
   private val backgroundExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -87,12 +82,47 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
   private val rawRing = arrayOfNulls<Bitmap>(RING_SIZE)
   private val cropRing = arrayOfNulls<Bitmap>(RING_SIZE)
   private val cropCanvas = arrayOfNulls<Canvas>(RING_SIZE)
+  private val uprightRing = arrayOfNulls<Bitmap>(RING_SIZE)
+  private val uprightCanvas = arrayOfNulls<Canvas>(RING_SIZE)
+  private val transformMatrix = Matrix()
   private val srcRect = Rect()
   private val dstRect = Rect()
   private var ringIdx = 0
 
   @Volatile private var analyzedUprightWidth = 360
   @Volatile private var analyzedUprightHeight = 480
+  @Volatile private var lastRotationDegrees = 0
+
+  // Estado del overlay de esqueleto dibujado en dispatchDraw.
+  @Volatile private var handsSnapshot: List<FloatArray> = emptyList()
+  @Volatile private var overlaySrcWidth = 360
+  @Volatile private var overlaySrcHeight = 480
+  @Volatile private var showLandmarks = true
+  @Volatile private var confirmed = false
+  private var loggedFirstHand = false
+  private var loggedFirstDraw = false
+
+  private val density = context.resources.displayMetrics.density
+  private val tipRadius = 5.5f * density
+  private val jointRadius = 3.5f * density
+
+  private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeWidth = 3f * density
+    strokeCap = Paint.Cap.ROUND
+    color = COLOR_PRIMARY
+  }
+
+  private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.FILL
+    color = Color.WHITE
+  }
+
+  private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeWidth = 1.5f * density
+    color = COLOR_PRIMARY
+  }
 
   // Modo ahorro: sin manos durante un rato se analiza a menor cadencia (menos calor/batería).
   @Volatile private var hasHandsNow = false
@@ -113,26 +143,102 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
   }
 
   init {
+    setWillNotDraw(false)
     addView(previewView)
-    addView(skeletonOverlay)
-    skeletonOverlay.bringToFront()
+    applyPreviewMirror()
   }
 
-  /**
-   * React Native solo posiciona la vista raíz; los hijos nativos internos deben
-   * ocupar explícitamente todo el contenedor (si no, el overlay queda 0×0).
-   */
+  private fun applyPreviewMirror() {
+    val targetScaleX = if (isFrontCamera && !mirrorOutput) -1f else 1f
+    post {
+      if (previewView.scaleX != targetScaleX) {
+        previewView.scaleX = targetScaleX
+      }
+    }
+  }
+
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
     val w = r - l
     val h = b - t
-    previewView.layout(0, 0, w, h)
-    skeletonOverlay.layout(0, 0, w, h)
-    skeletonOverlay.bringToFront()
+    if (w > 0 && h > 0) {
+      previewView.measure(
+        MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
+      )
+      previewView.layout(0, 0, w, h)
+      applyPreviewMirror()
+    }
   }
 
   override fun requestLayout() {
     super.requestLayout()
     post(measureAndLayout)
+  }
+
+  override fun dispatchDraw(canvas: Canvas) {
+    super.dispatchDraw(canvas)
+    drawSkeleton(canvas)
+  }
+
+  private fun clearSkeleton() {
+    if (handsSnapshot.isEmpty()) return
+    handsSnapshot = emptyList()
+    postInvalidate()
+  }
+
+  private fun drawSkeleton(canvas: Canvas) {
+    if (!showLandmarks) return
+    val snapshot = handsSnapshot
+    if (snapshot.isEmpty() || width <= 0 || height <= 0) return
+    if (!loggedFirstDraw) {
+      loggedFirstDraw = true
+      Log.i(TAG, "Skeleton dibujando: \${width}x\${height}, fuente \${overlaySrcWidth}x\${overlaySrcHeight}")
+    }
+
+    val imgW = overlaySrcWidth.toFloat().coerceAtLeast(1f)
+    val imgH = overlaySrcHeight.toFloat().coerceAtLeast(1f)
+    val scale = maxOf(width.toFloat() / imgW, height.toFloat() / imgH)
+    val scaledW = imgW * scale
+    val scaledH = imgH * scale
+    val offsetX = (width - scaledW) * 0.5f
+    val offsetY = (height - scaledH) * 0.5f
+
+    if (confirmed) {
+      linePaint.color = COLOR_SUCCESS
+      fillPaint.color = COLOR_SUCCESS
+      strokePaint.color = Color.WHITE
+    } else {
+      linePaint.color = COLOR_PRIMARY
+      fillPaint.color = Color.WHITE
+      strokePaint.color = COLOR_PRIMARY
+    }
+
+    for (pts in snapshot) {
+      val count = pts.size / 2
+      if (count < 21) continue
+
+      for (conn in HAND_CONNECTIONS) {
+        val a = conn[0]
+        val b = conn[1]
+        val ax = pts[a * 2] * scaledW + offsetX
+        val ay = pts[a * 2 + 1] * scaledH + offsetY
+        val bx = pts[b * 2] * scaledW + offsetX
+        val by = pts[b * 2 + 1] * scaledH + offsetY
+        canvas.drawLine(ax, ay, bx, by, linePaint)
+      }
+
+      for (idx in 0 until count) {
+        val cx = pts[idx * 2] * scaledW + offsetX
+        val cy = pts[idx * 2 + 1] * scaledH + offsetY
+        val radius = if (idx == 0 || idx == 4 || idx == 8 || idx == 12 || idx == 16 || idx == 20) {
+          tipRadius
+        } else {
+          jointRadius
+        }
+        canvas.drawCircle(cx, cy, radius, fillPaint)
+        canvas.drawCircle(cx, cy, radius, strokePaint)
+      }
+    }
   }
 
   fun setActive(active: Boolean) {
@@ -141,7 +247,7 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     if (active) {
       startPipeline()
     } else {
-      skeletonOverlay.clear()
+      clearSkeleton()
       stopCamera()
     }
   }
@@ -150,22 +256,31 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     val nextFront = facing != "back"
     if (isFrontCamera == nextFront) return
     isFrontCamera = nextFront
-    skeletonOverlay.clear()
+    applyPreviewMirror()
+    clearSkeleton()
     if (isCameraActive) {
       bindCameraUseCases()
     }
   }
 
   fun setMirror(mirror: Boolean) {
+    if (mirrorOutput == mirror) return
     mirrorOutput = mirror
+    applyPreviewMirror()
+    postInvalidate()
   }
 
   fun setShowLandmarks(show: Boolean) {
-    skeletonOverlay.setShowLandmarks(show)
+    Log.i(TAG, "setShowLandmarks=$show")
+    if (showLandmarks == show) return
+    showLandmarks = show
+    postInvalidate()
   }
 
-  fun setConfirmed(confirmed: Boolean) {
-    skeletonOverlay.setConfirmed(confirmed)
+  fun setConfirmed(isConfirmed: Boolean) {
+    if (confirmed == isConfirmed) return
+    confirmed = isConfirmed
+    postInvalidate()
   }
 
   private fun buildLandmarker(delegate: Delegate): HandLandmarker {
@@ -307,6 +422,26 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     return created to canvas
   }
 
+  private fun acquireUprightBitmap(slot: Int, width: Int, height: Int): Pair<Bitmap, Canvas> {
+    val existing = uprightRing[slot]
+    val existingCanvas = uprightCanvas[slot]
+    if (
+      existing != null &&
+      existingCanvas != null &&
+      !existing.isRecycled &&
+      existing.width == width &&
+      existing.height == height
+    ) {
+      return existing to existingCanvas
+    }
+    if (existing != null && !existing.isRecycled) existing.recycle()
+    val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(created)
+    uprightRing[slot] = created
+    uprightCanvas[slot] = canvas
+    return created to canvas
+  }
+
   @SuppressLint("UnsafeOptInUsageError")
   private fun analyzeFrame(imageProxy: ImageProxy) {
     try {
@@ -356,23 +491,33 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
       }
 
       val rotationDegrees = imageProxy.imageInfo.rotationDegrees
-      if (rotationDegrees % 180 != 0) {
-        analyzedUprightWidth = height
-        analyzedUprightHeight = width
-      } else {
-        analyzedUprightWidth = width
-        analyzedUprightHeight = height
-      }
+      val uprightW = if (rotationDegrees % 180 != 0) height else width
+      val uprightH = if (rotationDegrees % 180 != 0) width else height
+      // Paridad matemática invariante con entrenamiento (cv2.flip(frame, 1)):
+      // la cámara frontal SIEMPRE entrega el bitmap espejado a MediaPipe/TFLite.
+      // mirrorOutput controla únicamente la capa visual (previewView + esqueleto).
+      val shouldMirrorForModel = isFrontCamera
 
-      val mpImage = BitmapImageBuilder(inputBitmap).build()
-      val processingOptions = ImageProcessingOptions.builder()
-        .setRotationDegrees(rotationDegrees)
-        .build()
+      val (uprightBitmap, uCanvas) = acquireUprightBitmap(slot, uprightW, uprightH)
+      transformMatrix.reset()
+      transformMatrix.postTranslate(-width / 2f, -height / 2f)
+      transformMatrix.postRotate(rotationDegrees.toFloat())
+      if (shouldMirrorForModel) {
+        transformMatrix.postScale(-1f, 1f)
+      }
+      transformMatrix.postTranslate(uprightW / 2f, uprightH / 2f)
+      uCanvas.drawBitmap(inputBitmap, transformMatrix, null)
+
+      analyzedUprightWidth = uprightW
+      analyzedUprightHeight = uprightH
+      lastRotationDegrees = rotationDegrees
+
+      val mpImage = BitmapImageBuilder(uprightBitmap).build()
 
       inFlightStartedMs = nowMs
       isInferenceInFlight.set(true)
       try {
-        landmarker.detectAsync(mpImage, processingOptions, nowMs)
+        landmarker.detectAsync(mpImage, nowMs)
       } catch (detectErr: Throwable) {
         isInferenceInFlight.set(false)
         throw detectErr
@@ -392,7 +537,6 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     val captureMs = result.timestampMs()
     val nativeLatencyMs = (nowMs - captureMs).coerceAtLeast(0L)
 
-    val shouldMirror = isFrontCamera && mirrorOutput
     val landmarksList = result.landmarks()
     val handednessList = result.handedness()
 
@@ -410,19 +554,20 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     for (i in landmarksList.indices) {
       val handMap = Arguments.createMap()
       val rawHandedness = handednessList.getOrNull(i)?.firstOrNull()?.categoryName() ?: "Right"
-      val isRawLeft = rawHandedness.equals("Left", ignoreCase = true)
-      val resolvedIsLeft = if (shouldMirror) !isRawLeft else isRawLeft
-      handMap.putString("handedness", if (resolvedIsLeft) "Left" else "Right")
+      val resolvedHandedness = if (rawHandedness.equals("Left", ignoreCase = true)) "Left" else "Right"
+      handMap.putString("handedness", resolvedHandedness)
 
       val lms = landmarksList[i]
       val flat = FloatArray(lms.size * 2)
       val ptsArray = Arguments.createArray()
       for (j in lms.indices) {
         val lm = lms[j]
-        val x = if (shouldMirror) 1.0 - lm.x().toDouble() else lm.x().toDouble()
+        val x = lm.x().toDouble()
         val y = lm.y().toDouble()
-        flat[j * 2] = x.toFloat()
-        flat[j * 2 + 1] = y.toFloat()
+        val drawX = if (isFrontCamera && !mirrorOutput) 1f - lm.x() else lm.x()
+        val drawY = lm.y()
+        flat[j * 2] = drawX
+        flat[j * 2 + 1] = drawY
 
         val pt = Arguments.createMap()
         pt.putDouble("x", x)
@@ -430,12 +575,27 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
         pt.putDouble("z", lm.z().toDouble())
         ptsArray.pushMap(pt)
       }
+      if (!loggedFirstHand && lms.size > 9) {
+        loggedFirstHand = true
+        val wrist = lms[0]
+        val midMcp = lms[9]
+        Log.i(
+          TAG,
+          "Primera mano: rot=$lastRotationDegrees upright=\${analyzedUprightWidth}x\${analyzedUprightHeight} " +
+            "handedness=$resolvedHandedness wrist=(\${wrist.x()},\${wrist.y()}) midMcp=(\${midMcp.x()},\${midMcp.y()})",
+        )
+      }
       flatHands.add(flat)
       handMap.putArray("landmarks", ptsArray)
       handsArray.pushMap(handMap)
     }
 
-    skeletonOverlay.updateHands(flatHands, analyzedUprightWidth, analyzedUprightHeight)
+    handsSnapshot = flatHands
+    if (analyzedUprightWidth > 0 && analyzedUprightHeight > 0) {
+      overlaySrcWidth = analyzedUprightWidth
+      overlaySrcHeight = analyzedUprightHeight
+    }
+    postInvalidate()
 
     if (nowMs - lastResultTsMs < 16L) return
     lastResultTsMs = nowMs
@@ -448,10 +608,11 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     payload.putDouble("nativeLatencyMs", nativeLatencyMs.toDouble())
 
     val reactContext = context as? ReactContext ?: return
+    val surfaceId = UIManagerHelper.getSurfaceId(this)
     reactContext.runOnUiQueueThread {
       if (!isDisposed.get()) {
-        reactContext.getJSModule(RCTEventEmitter::class.java)
-          .receiveEvent(id, "onHandsDetected", payload)
+        UIManagerHelper.getEventDispatcher(reactContext)
+          ?.dispatchEvent(SimpleDirectEvent(surfaceId, id, "onHandsDetected", payload))
       }
     }
   }
@@ -460,12 +621,23 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     val reactContext = context as? ReactContext ?: return
     val payload = Arguments.createMap()
     payload.putString("message", message)
+    val surfaceId = UIManagerHelper.getSurfaceId(this)
     reactContext.runOnUiQueueThread {
       if (!isDisposed.get()) {
-        reactContext.getJSModule(RCTEventEmitter::class.java)
-          .receiveEvent(id, "onCameraError", payload)
+        UIManagerHelper.getEventDispatcher(reactContext)
+          ?.dispatchEvent(SimpleDirectEvent(surfaceId, id, "onCameraError", payload))
       }
     }
+  }
+
+  private class SimpleDirectEvent(
+    surfaceId: Int,
+    viewTag: Int,
+    private val name: String,
+    private val payload: WritableMap,
+  ) : Event<SimpleDirectEvent>(surfaceId, viewTag) {
+    override fun getEventName(): String = name
+    override fun getEventData(): WritableMap = payload
   }
 
   private fun stopCamera() {
@@ -486,13 +658,16 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
       cropRing[i]?.let { if (!it.isRecycled) it.recycle() }
       cropRing[i] = null
       cropCanvas[i] = null
+      uprightRing[i]?.let { if (!it.isRecycled) it.recycle() }
+      uprightRing[i] = null
+      uprightCanvas[i] = null
     }
   }
 
   fun dispose() {
     if (!isDisposed.compareAndSet(false, true)) return
     isCameraActive = false
-    skeletonOverlay.clear()
+    clearSkeleton()
     stopCamera()
     backgroundExecutor.execute {
       try {
@@ -512,151 +687,28 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     super.onDetachedFromWindow()
   }
 
-  /**
-   * Overlay nativo a 60 FPS que dibuja los 21 landmarks con la misma
-   * proyección \`FILL_CENTER\` que \`PreviewView\`.
-   */
-  private class HandSkeletonOverlayView(context: Context) : View(context) {
-    @Volatile private var handsSnapshot: List<FloatArray> = emptyList()
-    @Volatile private var srcWidth = 360
-    @Volatile private var srcHeight = 480
-    @Volatile private var showLandmarks = true
-    @Volatile private var confirmed = false
-    private var loggedFirstDraw = false
-
-    private val density = context.resources.displayMetrics.density
-    private val tipRadius = 5f * density
-    private val jointRadius = 3.5f * density
-
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.STROKE
-      strokeWidth = 2.5f * density
-      strokeCap = Paint.Cap.ROUND
-      color = COLOR_PRIMARY
-    }
-
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.FILL
-      color = Color.WHITE
-    }
-
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.STROKE
-      strokeWidth = 1.5f * density
-      color = COLOR_PRIMARY
-    }
-
-    fun setShowLandmarks(show: Boolean) {
-      if (showLandmarks == show) return
-      showLandmarks = show
-      postInvalidate()
-    }
-
-    fun setConfirmed(isConfirmed: Boolean) {
-      if (confirmed == isConfirmed) return
-      confirmed = isConfirmed
-      postInvalidate()
-    }
-
-    fun updateHands(hands: List<FloatArray>, imgW: Int, imgH: Int) {
-      handsSnapshot = hands
-      if (imgW > 0 && imgH > 0) {
-        srcWidth = imgW
-        srcHeight = imgH
-      }
-      postInvalidate()
-    }
-
-    fun clear() {
-      if (handsSnapshot.isEmpty()) return
-      handsSnapshot = emptyList()
-      postInvalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-      super.onDraw(canvas)
-      if (!showLandmarks) return
-      val snapshot = handsSnapshot
-      if (snapshot.isEmpty() || width <= 0 || height <= 0) return
-      if (!loggedFirstDraw) {
-        loggedFirstDraw = true
-        Log.d(TAG_OVERLAY, "Overlay dibujando: \${width}x\${height}, fuente \${srcWidth}x\${srcHeight}")
-      }
-
-      val imgW = srcWidth.toFloat().coerceAtLeast(1f)
-      val imgH = srcHeight.toFloat().coerceAtLeast(1f)
-      val scale = maxOf(width.toFloat() / imgW, height.toFloat() / imgH)
-      val scaledW = imgW * scale
-      val scaledH = imgH * scale
-      val offsetX = (width - scaledW) * 0.5f
-      val offsetY = (height - scaledH) * 0.5f
-
-      if (confirmed) {
-        linePaint.color = COLOR_SUCCESS
-        fillPaint.color = COLOR_SUCCESS
-        strokePaint.color = Color.WHITE
-      } else {
-        linePaint.color = COLOR_PRIMARY
-        fillPaint.color = Color.WHITE
-        strokePaint.color = COLOR_PRIMARY
-      }
-
-      for (pts in snapshot) {
-        val count = pts.size / 2
-        if (count < 21) continue
-
-        for (conn in HAND_CONNECTIONS) {
-          val a = conn[0]
-          val b = conn[1]
-          val ax = pts[a * 2] * scaledW + offsetX
-          val ay = pts[a * 2 + 1] * scaledH + offsetY
-          val bx = pts[b * 2] * scaledW + offsetX
-          val by = pts[b * 2 + 1] * scaledH + offsetY
-          canvas.drawLine(ax, ay, bx, by, linePaint)
-        }
-
-        for (idx in 0 until count) {
-          val cx = pts[idx * 2] * scaledW + offsetX
-          val cy = pts[idx * 2 + 1] * scaledH + offsetY
-          val radius = if (idx == 0 || idx == 4 || idx == 8 || idx == 12 || idx == 16 || idx == 20) {
-            tipRadius
-          } else {
-            jointRadius
-          }
-          canvas.drawCircle(cx, cy, radius, fillPaint)
-          canvas.drawCircle(cx, cy, radius, strokePaint)
-        }
-      }
-    }
-
-    companion object {
-      private const val TAG_OVERLAY = "EnSenasHandCamera"
-      private val COLOR_PRIMARY = Color.argb(230, 45, 212, 191) // #2DD4BF
-      private val COLOR_SUCCESS = Color.argb(240, 34, 197, 94)  // #22C55E
-      private val HAND_CONNECTIONS = arrayOf(
-        intArrayOf(0, 1), intArrayOf(1, 2), intArrayOf(2, 3), intArrayOf(3, 4),
-        intArrayOf(0, 5), intArrayOf(5, 6), intArrayOf(6, 7), intArrayOf(7, 8),
-        intArrayOf(0, 9), intArrayOf(9, 10), intArrayOf(10, 11), intArrayOf(11, 12),
-        intArrayOf(0, 13), intArrayOf(13, 14), intArrayOf(14, 15), intArrayOf(15, 16),
-        intArrayOf(0, 17), intArrayOf(17, 18), intArrayOf(18, 19), intArrayOf(19, 20),
-        intArrayOf(5, 9), intArrayOf(9, 13), intArrayOf(13, 17),
-      )
-    }
-  }
-
   companion object {
     private const val TAG = "EnSenasHandCamera"
     private const val RING_SIZE = 3
     private const val INFLIGHT_TIMEOUT_MS = 350L
     private const val IDLE_AFTER_MS = 1200L
     private const val IDLE_INTERVAL_MS = 80L
+    private val COLOR_PRIMARY = Color.argb(230, 45, 212, 191) // #2DD4BF
+    private val COLOR_SUCCESS = Color.argb(240, 34, 197, 94)  // #22C55E
+    private val HAND_CONNECTIONS = arrayOf(
+      intArrayOf(0, 1), intArrayOf(1, 2), intArrayOf(2, 3), intArrayOf(3, 4),
+      intArrayOf(0, 5), intArrayOf(5, 6), intArrayOf(6, 7), intArrayOf(7, 8),
+      intArrayOf(0, 9), intArrayOf(9, 10), intArrayOf(10, 11), intArrayOf(11, 12),
+      intArrayOf(0, 13), intArrayOf(13, 14), intArrayOf(14, 15), intArrayOf(15, 16),
+      intArrayOf(0, 17), intArrayOf(17, 18), intArrayOf(18, 19), intArrayOf(19, 20),
+      intArrayOf(5, 9), intArrayOf(9, 13), intArrayOf(13, 17),
+    )
   }
 }
 `;
 
 const HAND_CAMERA_VIEW_MANAGER_KT = `package com.ensenas.lsn.camera
 
-import com.facebook.react.common.MapBuilder
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.annotations.ReactProp
@@ -699,11 +751,10 @@ class EnSenasHandCameraViewManager : SimpleViewManager<EnSenasHandCameraView>() 
   }
 
   override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> {
-    return MapBuilder.builder<String, Any>()
-      .put("onHandsDetected", MapBuilder.of("registrationName", "onHandsDetected"))
-      .put("onCameraError", MapBuilder.of("registrationName", "onCameraError"))
-      .build()
-      .toMutableMap()
+    return mutableMapOf(
+      "onHandsDetected" to mapOf("registrationName" to "onHandsDetected"),
+      "onCameraError" to mapOf("registrationName" to "onCameraError"),
+    )
   }
 }
 `;
@@ -813,12 +864,47 @@ function withEnSenasCamera(expoConfig) {
         'utf8',
       );
 
-      // 2. Copiar hand_landmarker.task a assets/models/ dentro de Android
-      const srcTask = path.join(projectRoot, 'assets/models/hand_landmarker.task');
-      if (fs.existsSync(srcTask)) {
-        const dstAssets = path.join(platformRoot, 'app/src/main/assets/models');
-        fs.mkdirSync(dstAssets, { recursive: true });
-        fs.copyFileSync(srcTask, path.join(dstAssets, 'hand_landmarker.task'));
+      // 2. Copiar hand_landmarker.task y modelos .tflite embebidos a assets/models/ dentro de Android
+      const dstAssets = path.join(platformRoot, 'app/src/main/assets/models');
+      fs.mkdirSync(dstAssets, { recursive: true });
+      const bundledModelFiles = [
+        'hand_landmarker.task',
+        'modelo_estatico_alfabeto_fp16.tflite',
+        'modelo_estatico_numeros_fp16.tflite',
+        'modelo_dinamico_fp16.tflite',
+      ];
+      for (const fileName of bundledModelFiles) {
+        const srcFile = path.join(projectRoot, 'assets/models', fileName);
+        if (fs.existsSync(srcFile)) {
+          fs.copyFileSync(srcFile, path.join(dstAssets, fileName));
+        }
+      }
+
+      // 3. Asegurar reglas ProGuard/R8 para MediaPipe, Protobuf, Nitro/FastTFLite y cámara nativa
+      const proguardPath = path.join(platformRoot, 'app/proguard-rules.pro');
+      const proguardMarker = '# EnSenas: MediaPipe Tasks Vision + Protobuf + Nitro/FastTFLite + Camera';
+      if (fs.existsSync(proguardPath)) {
+        const currentProguard = fs.readFileSync(proguardPath, 'utf8');
+        if (!currentProguard.includes(proguardMarker)) {
+          const extraRules = [
+            '',
+            proguardMarker,
+            '-keep class com.google.mediapipe.** { *; }',
+            '-keep interface com.google.mediapipe.** { *; }',
+            '-keep class com.google.protobuf.** { *; }',
+            '-keep class com.margelo.nitro.** { *; }',
+            '-keep interface com.margelo.nitro.** { *; }',
+            '-keep class org.tensorflow.lite.** { *; }',
+            '-keep class com.google.ai.edge.litert.** { *; }',
+            '-keep class com.mrousavy.camera.** { *; }',
+            '-keep class com.ensenas.lsn.camera.** { *; }',
+            '-dontwarn com.google.mediapipe.**',
+            '-dontwarn org.tensorflow.lite.**',
+            '-dontwarn com.google.ai.edge.litert.**',
+            '',
+          ].join('\n');
+          fs.writeFileSync(proguardPath, `${currentProguard.trimEnd()}\n${extraRules}`, 'utf8');
+        }
       }
 
       return cfg;

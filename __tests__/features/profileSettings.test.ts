@@ -681,16 +681,52 @@ describe('Recordatorio diario (6:30 p. m.)', () => {
       shouldSetBadge: false,
     });
 
+    expect(DEFAULT_APP_PREFERENCES.haptics_enabled).toBe(false);
+    expect(DEFAULT_APP_PREFERENCES.sound_effects_enabled).toBe(false);
+
     const getPermMock = Notifications.getPermissionsAsync as unknown as jest.Mock;
     const getAllMock =
       Notifications.getAllScheduledNotificationsAsync as unknown as jest.Mock;
     getPermMock.mockResolvedValueOnce({ granted: true, canAskAgain: true });
-    getAllMock.mockResolvedValueOnce([{ identifier: 'recordatorio-1' }]);
+    getAllMock.mockResolvedValueOnce([
+      {
+        identifier: 'recordatorio-1',
+        content: { data: { kind: 'daily-streak-reminder' } },
+      },
+    ]);
     await expect(getReminderActualStatus()).resolves.toEqual({
       granted: true,
       canAskAgain: true,
       scheduled: true,
     });
+
+    // Ignora notificaciones ajenas con otro `kind`
+    getPermMock.mockResolvedValueOnce({ granted: true, canAskAgain: true });
+    getAllMock.mockResolvedValueOnce([
+      {
+        identifier: 'other-1',
+        content: { data: { kind: 'other-notification' } },
+      },
+    ]);
+    await expect(getReminderActualStatus()).resolves.toEqual({
+      granted: true,
+      canAskAgain: true,
+      scheduled: false,
+    });
+  });
+
+  test('no sobrescribe preferencias explícitas guardadas por usuarios existentes', async () => {
+    await AsyncStorage.setItem(
+      STORAGE_KEYS.APP_PREFERENCES,
+      JSON.stringify({
+        ...DEFAULT_APP_PREFERENCES,
+        haptics_enabled: true,
+        sound_effects_enabled: true,
+      }),
+    );
+    const loaded = await profileRepository.loadLocalPreferences();
+    expect(loaded.haptics_enabled).toBe(true);
+    expect(loaded.sound_effects_enabled).toBe(true);
   });
 });
 

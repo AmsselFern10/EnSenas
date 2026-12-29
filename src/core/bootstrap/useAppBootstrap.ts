@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { type Href, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { aiModelsRepository } from '@/data/repositories/aiModelsRepository';
 import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
+import { profileRepository } from '@/data/repositories/profileRepository';
 import { resourceDownloads } from '@/data/local/resourceDownloads';
-import { configureReminderNotificationHandler } from '@/features/profile/utils/reminderNotifications';
+import {
+  configureReminderNotificationHandler,
+  reconcileReminderState,
+  subscribeReminderNotificationTap,
+} from '@/features/profile/utils/reminderNotifications';
 import { useDictionaryStore } from '@/store/useDictionaryStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
@@ -53,7 +60,35 @@ export function useAppBootstrap({
   }, []);
 
   useEffect(() => {
+    const reconcileReminderSilently = async () => {
+      try {
+        const currentPref =
+          usePreferencesStore.getState().preferences.recordatorio_racha;
+        const { actualActive } = await reconcileReminderState();
+        if (currentPref !== actualActive) {
+          const currentSession = useSessionStore.getState().session;
+          await usePreferencesStore
+            .getState()
+            .updatePreference(
+              { recordatorio_racha: actualActive },
+              currentSession?.userId ?? null,
+              currentSession?.mode === 'auth',
+            );
+        }
+      } catch {
+        // Silencioso: jamás interrumpe el arranque ni solicita permisos.
+      }
+    };
+
     configureReminderNotificationHandler();
+    const stopNotificationTap = subscribeReminderNotificationTap(() => {
+      try {
+        router.push('/(tabs)/practice' as Href);
+      } catch {
+        // Ignorar si el router aún no está listo.
+      }
+    });
+
     void (async () => {
       await Promise.allSettled([
         hydratePreferences(),
@@ -66,6 +101,10 @@ export function useAppBootstrap({
         currentSession?.mode === 'auth',
         currentSession?.userId,
       ).catch(() => {});
+      void reconcileReminderSilently();
+      if (currentSession?.mode === 'auth' && !currentSession.needsReauth) {
+        void profileRepository.syncPendingPreferences().catch(() => {});
+      }
       void dictionaryRepository.reconcileVideoCache().catch(() => {});
       void resourceDownloads.reconcileDownloadedResources().catch(() => {});
       void aiModelsRepository
@@ -77,11 +116,21 @@ export function useAppBootstrap({
         .catch(() => {});
     })();
 
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && usePreferencesStore.getState().hydrated) {
+        void reconcileReminderSilently();
+      }
+    });
+
     const stopNetListener = startNetworkListener(() => {
       const current = useSessionStore.getState().session;
       return current?.mode === 'auth' && !current.needsReauth;
     });
-    return stopNetListener;
+    return () => {
+      stopNetListener();
+      stopNotificationTap();
+      appStateSub.remove();
+    };
   }, [
     hydrateCatalog,
     hydratePractice,

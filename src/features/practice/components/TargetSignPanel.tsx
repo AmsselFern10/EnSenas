@@ -8,6 +8,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import {
   BookOpen,
   CaretDown,
@@ -35,6 +36,8 @@ export interface TargetSignPanelProps {
   onToggleReference: () => void;
   /** Progreso de sostenimiento (0..1) solo para la seña objetivo. */
   progress?: number;
+  /** Duración configurada de confirmación (`1000 | 1500 | 2000 ms`). */
+  holdTimeMs?: number;
   /** Texto del CTA primario al completar la meta. */
   nextActionLabel?: string;
   onNextSign?: () => void;
@@ -63,6 +66,7 @@ export function TargetSignPanel({
   referenceOpen,
   onToggleReference,
   progress = 0,
+  holdTimeMs,
   nextActionLabel = 'Volver al Diccionario',
   onNextSign,
   onPracticeAgain,
@@ -70,6 +74,18 @@ export function TargetSignPanel({
   const { colors, borderWidth, scaleFont } = useAppTheme();
   const { reps, goal, feedback, completed } = snapshot;
   const safeProgress = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  const progressPct = Math.round(safeProgress * 100);
+  const ringSize = 40;
+  const strokeWidth = 4;
+  const radius = (ringSize - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference * (1 - safeProgress);
+  const showHoldMeta =
+    typeof holdTimeMs === 'number' &&
+    Number.isFinite(holdTimeMs) &&
+    holdTimeMs > 0 &&
+    !completed &&
+    feedback.kind === 'holding';
 
   const accent =
     feedback.tone === 'good'
@@ -155,10 +171,42 @@ export function TargetSignPanel({
       </View>
 
       <View accessibilityLiveRegion="polite" style={styles.feedbackRow}>
-        <ToneIcon tone={feedback.tone} color={accent} />
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel={`Progreso de confirmación de ${glosa}`}
+          accessibilityValue={{ min: 0, max: 100, now: progressPct }}
+          style={styles.ringWrap}
+        >
+          <Svg width={ringSize} height={ringSize}>
+            <Circle
+              cx={ringSize / 2}
+              cy={ringSize / 2}
+              r={radius}
+              stroke={colors.headerGlassBg}
+              strokeWidth={strokeWidth}
+              fill="none"
+            />
+            <Circle
+              cx={ringSize / 2}
+              cy={ringSize / 2}
+              r={radius}
+              stroke={feedback.tone === 'neutral' ? colors.primary : accent}
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={`${circumference} ${circumference}`}
+              strokeDashoffset={strokeDashoffset}
+              fill="none"
+              transform={`rotate(-90 ${ringSize / 2} ${ringSize / 2})`}
+            />
+          </Svg>
+          <View style={styles.ringIconCenter}>
+            <ToneIcon tone={feedback.tone} color={accent} />
+          </View>
+        </View>
         <View style={styles.feedbackText}>
           <Text
             numberOfLines={2}
+            maxFontSizeMultiplier={1.3}
             style={{
               color: colors.onHeader,
               fontFamily: FONT_FAMILY.semiBold,
@@ -167,9 +215,22 @@ export function TargetSignPanel({
           >
             {feedback.message}
           </Text>
-          {feedback.tip ? (
+          {showHoldMeta ? (
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={{
+                color: colors.headerSubtleText,
+                fontFamily: FONT_FAMILY.medium,
+                fontVariant: ['tabular-nums'],
+                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              }}
+            >
+              {`Sostén ${(holdTimeMs / 1000).toFixed(1)} s · ${progressPct}%`}
+            </Text>
+          ) : feedback.tip ? (
             <Text
               numberOfLines={2}
+              maxFontSizeMultiplier={1.3}
               style={{
                 color: colors.headerSubtleText,
                 fontFamily: FONT_FAMILY.medium,
@@ -180,23 +241,6 @@ export function TargetSignPanel({
             </Text>
           ) : null}
         </View>
-      </View>
-
-      <View
-        accessibilityRole="progressbar"
-        accessibilityLabel={`Progreso de confirmación de ${glosa}`}
-        accessibilityValue={{ min: 0, max: 100, now: Math.round(safeProgress * 100) }}
-        style={[styles.track, { backgroundColor: colors.headerGlassBg }]}
-      >
-        <View
-          style={[
-            styles.fill,
-            {
-              width: `${Math.round(safeProgress * 100)}%`,
-              backgroundColor: feedback.tone === 'neutral' ? colors.primary : accent,
-            },
-          ]}
-        />
       </View>
 
       {completed && (onNextSign || onPracticeAgain) ? (
@@ -230,8 +274,8 @@ function SignReferenceContent({
   const { height: windowHeight } = useWindowDimensions();
   const imageUri = useSignReferenceImage(sign.id, multimedia, wifiOnly);
   const referenceMaxHeight = Math.max(
-    96,
-    Math.min(200, Math.round(windowHeight * 0.28)),
+    112,
+    Math.min(220, Math.round(windowHeight * 0.30)),
   );
 
   const rows: Array<[string, string]> = [
@@ -244,7 +288,8 @@ function SignReferenceContent({
   return (
     <ScrollView
       nestedScrollEnabled
-      showsVerticalScrollIndicator={false}
+      showsVerticalScrollIndicator
+      persistentScrollbar
       style={[styles.reference, { maxHeight: referenceMaxHeight }]}
       contentContainerStyle={styles.referenceContent}
     >
@@ -304,20 +349,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.xs + 2,
   },
-  feedbackRow: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
+  feedbackRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm + 2 },
+  ringWrap: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringIconCenter: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   feedbackText: { flex: 1, gap: 2 },
-  track: {
-    height: 6,
-    borderRadius: RADII.pill,
-    overflow: 'hidden',
-  },
-  fill: {
-    height: '100%',
-    borderRadius: RADII.pill,
-  },
   completionActions: { gap: SPACING.sm, marginTop: SPACING.xs },
   reference: { flexGrow: 0 },
-  referenceContent: { gap: SPACING.sm, paddingBottom: 2 },
-  refImage: { width: '100%', height: 120, borderRadius: RADII.chip },
+  referenceContent: { gap: SPACING.xs + 2, paddingRight: SPACING.xs, paddingBottom: 4 },
+  refImage: { width: '100%', height: 96, borderRadius: RADII.chip },
   refRows: { gap: 2 },
 });

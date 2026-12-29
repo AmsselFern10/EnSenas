@@ -388,6 +388,23 @@ export class LsnRecognizer {
   private lastActiveHand: Handedness | '' = '';
   private gestureRecentlyEntered = false;
 
+  /**
+   * Duración de confirmación configurada por el usuario (1000 / 1500 / 2000 ms).
+   * Cuando es `null`, se mantiene el comportamiento clásico por frames (`HOLD_ESTATICO_FRAMES`).
+   */
+  private holdTimeMs: number | null = null;
+  private staticHoldCand = '';
+  private staticHoldStartTs: number | null = null;
+  private gestureStartTs: number | null = null;
+  private pendingDynamicConfirm: {
+    glosa: string;
+    confidence: number;
+    branch: string;
+    domain: LsnDomain;
+    startedAtS: number;
+    targetDurationS: number;
+  } | null = null;
+
   /** Seña objetivo única (modo «Probar cámara» desde el Diccionario). */
   private target: string | null = null;
   /** Último evento rechazado por no coincidir con la seña objetivo. */
@@ -419,6 +436,29 @@ export class LsnRecognizer {
     this.target = glosa ? canonGlosa(glosa) : null;
     this.lastRejected = null;
     this.targetProb = 0;
+    this.pendingDynamicConfirm = null;
+    this.staticHoldCand = '';
+    this.staticHoldStartTs = null;
+  }
+
+  /**
+   * Configura el tiempo de confirmación temporal en milisegundos (`1000 | 1500 | 2000`).
+   * Pasar `null` restaura el modo clásico de frames para compatibilidad de pruebas.
+   */
+  setHoldTimeMs(ms: number | null): void {
+    const normalized =
+      ms === 1000 || ms === 1500 || ms === 2000 ? ms : null;
+    if (this.holdTimeMs === normalized) return;
+    this.holdTimeMs = normalized;
+    this.staticHoldCand = '';
+    this.staticHoldStartTs = null;
+    this.pendingDynamicConfirm = null;
+    this.staticHist = [];
+    this.holdExtraGrace = 0;
+  }
+
+  getHoldTimeMs(): number | null {
+    return this.holdTimeMs;
   }
 
   reset(clearAccumulators = false): void {
@@ -449,6 +489,10 @@ export class LsnRecognizer {
     this.evalCounter = 0;
     this.lastActiveWx = null;
     this.lastActiveHand = '';
+    this.staticHoldCand = '';
+    this.staticHoldStartTs = null;
+    this.gestureStartTs = null;
+    this.pendingDynamicConfirm = null;
     this.lastGlosa = '';
     this.lastConf = 0;
     this.dinTop = '-';
@@ -483,6 +527,9 @@ export class LsnRecognizer {
     const isNumDom = domain === 'NUMEROS' || domain === 'NUMEROS_COMPUESTOS';
 
     if (!dom) {
+      this.pendingDynamicConfirm = null;
+      this.staticHoldCand = '';
+      this.staticHoldStartTs = null;
       if (isNumDom && this.palmTaps === 1) {
         if (nowSeconds - this.lastTapTs >= LSN_CONSTANTS.VENTANA_SEGUNDO_TAP_S) {
           const ev = this.registerEmission(
@@ -606,6 +653,9 @@ export class LsnRecognizer {
     if (dom.wristRaw[1] >= LSN_CONSTANTS.ZONA_REPOSO_Y) {
       this.restFrames += 1;
       this.staticHist = [];
+      this.staticHoldCand = '';
+      this.staticHoldStartTs = null;
+      this.pendingDynamicConfirm = null;
       this.holdExtraGrace = 0;
       this.movStreak = 0;
       if (this.state === 'MOVING') {
@@ -706,6 +756,54 @@ export class LsnRecognizer {
     // Evaluar cabeza estática con EMA + margen + verificador geométrico
     const [gEst, cEst, marginEst] = this.evalStaticFrame(domain, vec63, true);
 
+    // Si hay una confirmación dinámica en curso respetando `holdTimeMs`,
+    // mantener el progreso continuo hasta completar la duración configurada.
+    if (this.pendingDynamicConfirm !== null) {
+      const pending = this.pendingDynamicConfirm;
+      if (pending.domain !== domain || this.holdTimeMs === null) {
+        this.pendingDynamicConfirm = null;
+      } else {
+        const elapsedS = Math.max(0, nowSeconds - pending.startedAtS);
+        const progress = Math.max(0, Math.min(1, elapsedS / pending.targetDurationS));
+        if (progress >= 1) {
+          this.pendingDynamicConfirm = null;
+          const emittedPending = this.registerEmission(
+            pending.glosa,
+            pending.confidence,
+            pending.branch,
+            pending.domain,
+            nowSeconds,
+          );
+          if (emittedPending) {
+            this.cooldownUntil = nowSeconds + LSN_CONSTANTS.COOLDOWN_DIN_S;
+            this.state = 'COOLDOWN';
+            return this.result(
+              'COOLDOWN',
+              emittedPending.glosa,
+              emittedPending.confidence,
+              emittedPending.branch,
+              emittedPending,
+              activity,
+              0,
+              1,
+            );
+          }
+          this.state = 'IDLE';
+        } else {
+          return this.result(
+            'MOVING',
+            pending.glosa,
+            pending.confidence,
+            pending.branch,
+            null,
+            activity,
+            0,
+            progress,
+          );
+        }
+      }
+    }
+
     if (nowSeconds < this.cooldownUntil) {
       this.state = 'COOLDOWN';
       const rest = this.cooldownUntil - nowSeconds;
@@ -796,12 +894,15 @@ export class LsnRecognizer {
     if (mode !== 'ESTATICO' && startDynamic) {
       this.state = 'MOVING';
       this.clearGestureState();
+      this.gestureStartTs = nowSeconds;
       this.gestureRecentlyEntered = this.continuousHandFrames <= 12;
       const nHist = this.gestureRecentlyEntered ? 4 : 5;
       this.gestureBuf = this.buffer.slice(-nHist);
       this.quietStreak = 0;
       this.evalCounter = 0;
       this.staticHist = [];
+      this.staticHoldCand = '';
+      this.staticHoldStartTs = null;
     }
 
     let abortToStatic = false;
@@ -889,22 +990,84 @@ export class LsnRecognizer {
         const endByCap = this.gestureBuf.length >= 68;
         const endByPeak = this.peakStreak >= 3;
 
+        const gestureElapsedS =
+          this.gestureStartTs !== null ? Math.max(0, nowSeconds - this.gestureStartTs) : 0;
+        const holdTargetS = this.holdTimeMs !== null ? this.holdTimeMs / 1000 : null;
+
         if (endByPeak) {
-          emitted = this.registerEmission(
-            this.peakGlosa,
-            this.dinConf,
-            'DIN',
-            domain,
-            nowSeconds,
-          );
-          this.lockedStatic = gEst;
+          if (
+            holdTargetS !== null &&
+            gestureElapsedS < holdTargetS &&
+            !CLASES_NEGATIVAS_DIN.has(this.peakGlosa) &&
+            !this.suppressPostDin.has(this.peakGlosa) &&
+            isLabelAllowedInDomain(this.peakGlosa, domain)
+          ) {
+            if (this.target !== null && canonGlosa(this.peakGlosa) !== this.target) {
+              this.lastRejected = {
+                glosa: canonGlosa(this.peakGlosa),
+                confidence: this.dinConf,
+                ts: nowSeconds,
+              };
+            } else {
+              this.pendingDynamicConfirm = {
+                glosa: this.peakGlosa,
+                confidence: this.dinConf,
+                branch: 'DIN',
+                domain,
+                startedAtS: this.gestureStartTs ?? nowSeconds,
+                targetDurationS: holdTargetS,
+              };
+              this.lockedStatic = gEst;
+            }
+          } else {
+            emitted = this.registerEmission(
+              this.peakGlosa,
+              this.dinConf,
+              'DIN',
+              domain,
+              nowSeconds,
+            );
+            this.lockedStatic = gEst;
+          }
         } else if (endByPause || endByCap) {
-          emitted = this.finalizeGesture(domain, nowSeconds, base !== null);
+          const prevGlosa = this.lastGlosa;
+          const finalized = this.finalizeGesture(domain, nowSeconds, base !== null);
+          if (finalized && holdTargetS !== null && gestureElapsedS < holdTargetS) {
+            this.lastGlosa = prevGlosa;
+            this.pendingDynamicConfirm = {
+              glosa: finalized.glosa,
+              confidence: finalized.confidence,
+              branch: finalized.branch,
+              domain,
+              startedAtS: this.gestureStartTs ?? nowSeconds,
+              targetDurationS: holdTargetS,
+            };
+          } else {
+            emitted = finalized;
+          }
         }
 
         if (endByPeak || endByPause || endByCap) {
-          if (emitted) this.staticHist = [];
+          const pendingNow = this.pendingDynamicConfirm;
+          if (emitted || pendingNow) this.staticHist = [];
           this.clearGestureState();
+          if (pendingNow) {
+            const pProg = Math.max(
+              0,
+              Math.min(1, (nowSeconds - pendingNow.startedAtS) / pendingNow.targetDurationS),
+            );
+            this.state = 'MOVING';
+            return this.result(
+              'MOVING',
+              pendingNow.glosa,
+              pendingNow.confidence,
+              pendingNow.branch,
+              null,
+              activity,
+              0,
+              pProg,
+            );
+          }
           if (emitted) {
             this.cooldownUntil = nowSeconds + LSN_CONSTANTS.COOLDOWN_DIN_S;
             this.state = 'COOLDOWN';
@@ -928,7 +1091,9 @@ export class LsnRecognizer {
             null,
             activity,
             0,
-            this.staticHist.length / LSN_CONSTANTS.HOLD_ESTATICO_FRAMES,
+            this.holdTimeMs !== null && this.staticHoldStartTs !== null
+              ? Math.max(0, Math.min(1, (nowSeconds - this.staticHoldStartTs) / (this.holdTimeMs / 1000)))
+              : this.staticHist.length / LSN_CONSTANTS.HOLD_ESTATICO_FRAMES,
           );
         }
 
@@ -942,7 +1107,9 @@ export class LsnRecognizer {
           null,
           activity,
           0,
-          Math.min(1, this.gestureBuf.length / 30),
+          holdTargetS !== null
+            ? Math.max(0, Math.min(1, gestureElapsedS / holdTargetS))
+            : Math.min(1, this.gestureBuf.length / 30),
         );
       }
     }
@@ -980,6 +1147,9 @@ export class LsnRecognizer {
       }
     }
 
+    let staticProgress =
+      this.staticHist.length / LSN_CONSTANTS.HOLD_ESTATICO_FRAMES;
+
     if (
       cEst >= LSN_CONSTANTS.UMBRAL_CONFIANZA_EST &&
       marginEst >= LSN_CONSTANTS.MARGEN_TOP12_EST &&
@@ -987,33 +1157,85 @@ export class LsnRecognizer {
     ) {
       this.state = 'STATIC_HOLD';
       this.staticInstabilityStreak = 0;
-      if (!this.suppressPostDin.has(gEst)) {
-        this.staticHist.push(gEst);
-        if (this.staticHist.length > LSN_CONSTANTS.HOLD_ESTATICO_FRAMES) {
-          this.staticHist.shift();
+
+      if (this.holdTimeMs !== null) {
+        if (gEst !== this.lockedStatic && !this.suppressPostDin.has(gEst)) {
+          if (gEst !== this.staticHoldCand || this.staticHoldStartTs === null) {
+            this.staticHoldCand = gEst;
+            this.staticHoldStartTs = nowSeconds;
+            this.holdExtraGrace = 0;
+          }
+          const targetS = this.holdTimeMs / 1000;
+          const elapsedS = Math.max(0, nowSeconds - this.staticHoldStartTs);
+          staticProgress = Math.max(0, Math.min(1, elapsedS / targetS));
+
+          if (elapsedS >= targetS) {
+            const needsGrace =
+              mode === 'AUTO' &&
+              (((domain === 'ALFABETO' || domain === 'DELETREO') &&
+                CLASES_GRACIA_ALFABETO.has(gEst)) ||
+                (isNumDom && CLASES_GRACIA_NUMEROS.has(gEst)));
+            if (!needsGrace || activity < 0.048 || elapsedS >= targetS + 0.15) {
+              this.lockedStatic = gEst;
+              this.staticHoldCand = '';
+              this.staticHoldStartTs = null;
+              this.holdExtraGrace = 0;
+              emitted = this.registerEmission(
+                gEst,
+                cEst,
+                'EST',
+                domain,
+                nowSeconds,
+              );
+              staticProgress = emitted ? 1 : 0;
+            }
+          }
+        } else {
+          this.staticHoldCand = '';
+          this.staticHoldStartTs = null;
+          staticProgress = 0;
         }
-      }
-      if (this.staticHist.length === LSN_CONSTANTS.HOLD_ESTATICO_FRAMES) {
-        const [cand, votes] = mostCommon(this.staticHist);
-        if (
-          votes >= LSN_CONSTANTS.HOLD_ESTATICO_FRAMES - 1 &&
-          cand !== this.lockedStatic &&
-          !this.suppressPostDin.has(cand)
-        ) {
-          const needsGrace =
-            mode === 'AUTO' &&
-            (((domain === 'ALFABETO' || domain === 'DELETREO') &&
-              CLASES_GRACIA_ALFABETO.has(cand)) ||
-              (isNumDom && CLASES_GRACIA_NUMEROS.has(cand)));
-          if (needsGrace) {
-            if (activity < 0.048) {
-              this.holdExtraGrace += 1;
+      } else {
+        if (!this.suppressPostDin.has(gEst)) {
+          this.staticHist.push(gEst);
+          if (this.staticHist.length > LSN_CONSTANTS.HOLD_ESTATICO_FRAMES) {
+            this.staticHist.shift();
+          }
+        }
+        staticProgress =
+          this.staticHist.length / LSN_CONSTANTS.HOLD_ESTATICO_FRAMES;
+        if (this.staticHist.length === LSN_CONSTANTS.HOLD_ESTATICO_FRAMES) {
+          const [cand, votes] = mostCommon(this.staticHist);
+          if (
+            votes >= LSN_CONSTANTS.HOLD_ESTATICO_FRAMES - 1 &&
+            cand !== this.lockedStatic &&
+            !this.suppressPostDin.has(cand)
+          ) {
+            const needsGrace =
+              mode === 'AUTO' &&
+              (((domain === 'ALFABETO' || domain === 'DELETREO') &&
+                CLASES_GRACIA_ALFABETO.has(cand)) ||
+                (isNumDom && CLASES_GRACIA_NUMEROS.has(cand)));
+            if (needsGrace) {
+              if (activity < 0.048) {
+                this.holdExtraGrace += 1;
+              } else {
+                this.holdExtraGrace = 0;
+              }
+              if (this.holdExtraGrace >= LSN_CONSTANTS.HOLD_GRACIA_EXTRA) {
+                this.lockedStatic = cand;
+                this.holdExtraGrace = 0;
+                emitted = this.registerEmission(
+                  cand,
+                  cEst,
+                  'EST',
+                  domain,
+                  nowSeconds,
+                );
+              }
             } else {
               this.holdExtraGrace = 0;
-            }
-            if (this.holdExtraGrace >= LSN_CONSTANTS.HOLD_GRACIA_EXTRA) {
               this.lockedStatic = cand;
-              this.holdExtraGrace = 0;
               emitted = this.registerEmission(
                 cand,
                 cEst,
@@ -1022,33 +1244,45 @@ export class LsnRecognizer {
                 nowSeconds,
               );
             }
-          } else {
-            this.holdExtraGrace = 0;
-            this.lockedStatic = cand;
-            emitted = this.registerEmission(
-              cand,
-              cEst,
-              'EST',
-              domain,
-              nowSeconds,
-            );
           }
         }
       }
-    } else if (cEst >= 0.62 && staticStableBranch && this.staticHist.length > 0) {
+    } else if (
+      cEst >= 0.62 &&
+      staticStableBranch &&
+      (this.staticHist.length > 0 || this.staticHoldStartTs !== null)
+    ) {
       // Ignora caídas fugaces de 1–3 frames para evitar parpadeo y duplicación.
       this.staticInstabilityStreak += 1;
+      if (this.holdTimeMs !== null && this.staticHoldStartTs !== null) {
+        staticProgress = Math.max(
+          0,
+          Math.min(1, (nowSeconds - this.staticHoldStartTs) / (this.holdTimeMs / 1000)),
+        );
+      }
       if (this.staticInstabilityStreak >= 4) {
         this.state = 'IDLE';
         this.staticHist = [];
+        this.staticHoldCand = '';
+        this.staticHoldStartTs = null;
         this.holdExtraGrace = 0;
+        staticProgress = 0;
       }
     } else {
       this.staticInstabilityStreak += 1;
+      if (this.holdTimeMs !== null && this.staticHoldStartTs !== null && this.staticInstabilityStreak < 4) {
+        staticProgress = Math.max(
+          0,
+          Math.min(1, (nowSeconds - this.staticHoldStartTs) / (this.holdTimeMs / 1000)),
+        );
+      }
       if (this.staticInstabilityStreak >= 4) {
         this.state = 'IDLE';
         this.staticHist = [];
+        this.staticHoldCand = '';
+        this.staticHoldStartTs = null;
         this.holdExtraGrace = 0;
+        staticProgress = 0;
       }
     }
 
@@ -1060,7 +1294,7 @@ export class LsnRecognizer {
       emitted,
       activity,
       this.palmTaps,
-      this.staticHist.length / LSN_CONSTANTS.HOLD_ESTATICO_FRAMES,
+      staticProgress,
     );
   }
 
@@ -1143,6 +1377,7 @@ export class LsnRecognizer {
 
   private clearGestureState(): void {
     this.gestureBuf = [];
+    this.gestureStartTs = null;
     this.gestureRecentlyEntered = false;
     this.peakStreak = 0;
     this.peakGlosa = '';

@@ -48,7 +48,7 @@ export function ThemeProvider({
   tema = 'SISTEMA',
   textScale = 'NORMAL',
   highContrast = false,
-  hapticsEnabled = true,
+  hapticsEnabled = false,
   soundEffectsEnabled = false,
 }: ThemeProviderProps) {
   const systemScheme = useColorScheme();

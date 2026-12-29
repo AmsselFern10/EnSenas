@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { type Href, router } from 'expo-router';
 import {
   EnvelopeSimple,
@@ -69,6 +69,8 @@ export function GuestLinkAccountSheet({
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const actionLockRef = useRef(false);
+  const emailInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const isBusy = loading || migrating || submitting;
 
@@ -214,12 +216,15 @@ export function GuestLinkAccountSheet({
             leftIcon={<User size={18} color={colors.textSecondary} weight="regular" />}
             autoCapitalize="words"
             autoComplete="name"
+            returnKeyType="next"
+            onSubmitEditing={() => emailInputRef.current?.focus()}
             editable={!isBusy}
             placeholder={PROFILE_COPY.linkSheet.aliasPlaceholder}
           />
         ) : null}
 
         <TextField
+          inputRef={emailInputRef}
           label={PROFILE_COPY.linkSheet.emailLabel}
           value={email}
           onChangeText={(text) => {
@@ -239,11 +244,14 @@ export function GuestLinkAccountSheet({
           keyboardType="email-address"
           autoCapitalize="none"
           autoComplete="email"
+          returnKeyType="next"
+          onSubmitEditing={() => passwordInputRef.current?.focus()}
           editable={!isBusy}
           placeholder={PROFILE_COPY.linkSheet.emailPlaceholder}
         />
 
         <TextField
+          inputRef={passwordInputRef}
           label={PROFILE_COPY.linkSheet.passwordLabel}
           value={password}
           onChangeText={(text) => {
@@ -274,6 +282,10 @@ export function GuestLinkAccountSheet({
           secureTextEntry={!showPassword}
           autoCapitalize="none"
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            void handleSubmit();
+          }}
           editable={!isBusy}
           placeholder={PROFILE_COPY.linkSheet.passwordPlaceholder}
         />

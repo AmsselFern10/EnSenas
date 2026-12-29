@@ -16,8 +16,8 @@ export interface CameraHudOverlayProps {
   subtitle: string;
   onBack: () => void;
   onToggleCamera?: () => void;
-  onToggleGhost?: () => void;
-  ghostEnabled?: boolean;
+  onToggleLandmarks?: () => void;
+  landmarksEnabled?: boolean;
   showControls?: boolean;
   modelSourceLabel?: string | null;
   children?: React.ReactNode;
@@ -32,8 +32,8 @@ export function CameraHudOverlay({
   subtitle,
   onBack,
   onToggleCamera,
-  onToggleGhost,
-  ghostEnabled = false,
+  onToggleLandmarks,
+  landmarksEnabled = true,
   showControls = true,
   modelSourceLabel,
   children,
@@ -68,49 +68,60 @@ export function CameraHudOverlay({
             },
           ]}
         >
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.title,
-              {
-                color: colors.onHeader,
-                fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
-              },
-            ]}
-          >
-            {title}
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.subtitle,
-              {
-                color: colors.headerSubtleText,
-                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-              },
-            ]}
-          >
-            {modelSourceLabel ? `${subtitle} · ${modelSourceLabel}` : subtitle}
-          </Text>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
+              style={[
+                styles.title,
+                {
+                  color: colors.onHeader,
+                  fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
+                },
+              ]}
+            >
+              {title}
+            </Text>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.25}
+              style={[
+                styles.subtitle,
+                {
+                  color: colors.headerSubtleText,
+                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                },
+              ]}
+            >
+              {modelSourceLabel ? `${subtitle} · ${modelSourceLabel}` : subtitle}
+            </Text>
         </View>
 
-        {showControls && onToggleGhost ? (
+        {showControls && onToggleLandmarks ? (
           <IconButton
-            accessibilityLabel={ghostEnabled ? 'Ocultar guía de mano' : 'Mostrar guía de mano'}
-            onPress={onToggleGhost}
+            accessibilityLabel={
+              landmarksEnabled
+                ? 'Ocultar puntos sobre la mano'
+                : 'Mostrar puntos sobre la mano'
+            }
+            accessibilityState={{ selected: landmarksEnabled }}
+            onPress={onToggleLandmarks}
             style={[
               styles.circleBtn,
               {
-                backgroundColor: ghostEnabled ? colors.primary : colors.cameraOverlay,
-                borderColor: ghostEnabled ? colors.primary : colors.headerGlassBorder,
+                backgroundColor: landmarksEnabled
+                  ? colors.primary
+                  : colors.cameraOverlay,
+                borderColor: landmarksEnabled
+                  ? colors.primary
+                  : colors.headerGlassBorder,
                 borderWidth,
               },
             ]}
           >
             <HandEye
               size={20}
-              color={ghostEnabled ? colors.onPrimary : colors.onHeader}
-              weight={ghostEnabled ? 'fill' : 'regular'}
+              color={landmarksEnabled ? colors.onPrimary : colors.onHeader}
+              weight={landmarksEnabled ? 'fill' : 'regular'}
             />
           </IconButton>
         ) : null}
@@ -139,6 +150,7 @@ export function CameraHudOverlay({
           <ShieldCheck size={14} color={colors.headerStatusDot} weight="fill" />
           <Text
             numberOfLines={1}
+            maxFontSizeMultiplier={1.25}
             style={[
               styles.privacyText,
               {

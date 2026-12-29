@@ -136,7 +136,6 @@ export function CameraPracticeScreen({
   const hydrated = useDictionaryStore((s) => s.hydrated);
   const hydrateCatalog = useDictionaryStore((s) => s.hydrateCatalog);
   const preferences = usePreferencesStore((s) => s.preferences);
-  const updatePreference = usePreferencesStore((s) => s.updatePreference);
   const recordSession = usePracticeStore((s) => s.recordSession);
   const session = useSessionStore((s) => s.session);
 
@@ -149,6 +148,14 @@ export function CameraPracticeScreen({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [targetUi, setTargetUi] = useState<TargetSessionSnapshot | null>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
+  // Estado efímero local de la sesión de cámara: nunca sobrescribe el ajuste global de Perfil.
+  const [sessionShowLandmarks, setSessionShowLandmarks] = useState(
+    preferences.camera_show_landmarks,
+  );
+
+  useEffect(() => {
+    setSessionShowLandmarks(preferences.camera_show_landmarks);
+  }, [preferences.camera_show_landmarks]);
 
   const resamplerRef = useRef(new HandStreamResampler(30));
   const metricsRef = useRef(new PipelineMetrics());
@@ -273,6 +280,9 @@ export function CameraPracticeScreen({
       targetUiKeyRef.current = '';
       setReferenceOpen(false);
 
+      recognizer.setHoldTimeMs(
+        usePreferencesStore.getState().preferences.camera_hold_time_ms,
+      );
       if (access.allowed && access.mode === 'sign') {
         // Filtro estricto de seña objetivo única + meta de repeticiones.
         const targetGlosa = canonGlosa(access.sign?.glosa ?? access.displayGlosa);
@@ -330,22 +340,36 @@ export function CameraPracticeScreen({
   }, [flushPracticeSession]);
 
   // Carga selectiva de modelos TFLite y liberación al salir/cambiar de plan.
-  const { modelsStatus, modelBadge, recognizerRef, modelVersionIdRef } =
-    useCameraAiModels({
-      enabled:
-        access.allowed && hasPermission && nativeCameraAvailable,
-      modelPlan,
-      onInference: (_kind, ms) => metricsRef.current.recordInference(ms),
-      callbacks: {
-        onLoadStart: handleModelsLoadStart,
-        onReady: handleModelsReady,
-        onCleanup: handleModelsCleanup,
-      },
-    });
+  const {
+    modelsStatus,
+    modelsError,
+    retryLoadModels,
+    modelBadge,
+    recognizerRef,
+    modelVersionIdRef,
+  } = useCameraAiModels({
+    enabled: access.allowed && hasPermission && nativeCameraAvailable,
+    modelPlan,
+    onInference: (_kind, ms) => metricsRef.current.recordInference(ms),
+    callbacks: {
+      onLoadStart: handleModelsLoadStart,
+      onReady: handleModelsReady,
+      onCleanup: handleModelsCleanup,
+    },
+  });
 
-  // Panel de seña objetivo visible de inmediato (aún cargando modelos).
+  // Propaga en vivo el tiempo de confirmación elegido en Ajustes a los 3 modos.
+  useEffect(() => {
+    recognizerRef.current?.setHoldTimeMs(preferences.camera_hold_time_ms);
+  }, [preferences.camera_hold_time_ms, recognizerRef]);
+
+  // Panel de seña objetivo visible de inmediato (aún cargando o ante fallo de carga).
   const preparedTargetUi = useMemo<TargetSessionSnapshot | null>(() => {
     if (access.mode !== 'sign' || !access.allowed || !access.sign) return null;
+    const preparingMessage =
+      modelsStatus === 'error' || modelsStatus === 'unavailable'
+        ? 'No se pudieron cargar los modelos'
+        : 'Preparando modelos de reconocimiento…';
     return {
       reps: 0,
       goal: TARGET_REPS_GOAL,
@@ -353,12 +377,12 @@ export function CameraPracticeScreen({
       confusedWith: null,
       feedback: {
         kind: 'waiting_hand',
-        tone: 'neutral',
-        message: 'Preparando cámara…',
+        tone: modelsStatus === 'error' || modelsStatus === 'unavailable' ? 'adjust' : 'neutral',
+        message: preparingMessage,
         tip: null,
       },
     };
-  }, [access]);
+  }, [access, modelsStatus]);
   const displayedTargetUi = targetUi ?? preparedTargetUi;
 
   const signSiblings = useMemo(() => {
@@ -456,10 +480,14 @@ export function CameraPracticeScreen({
 
   const handleHandsDetected = useCallback(
     (payload: HandsDetectedPayload) => {
-      const recognizer = recognizerRef.current;
-      if (!recognizer || !modelPlan || !access.allowed) return;
-
       const rawHands = Array.isArray(payload.hands) ? payload.hands : [];
+      const recognizer = recognizerRef.current;
+      if (!recognizer || !modelPlan || !access.allowed) {
+        const nextHasHands = rawHands.length > 0;
+        setHasHands((prev) => (prev === nextHasHands ? prev : nextHasHands));
+        return;
+      }
+
       const tsMs = Number.isFinite(payload.timestampMs)
         ? payload.timestampMs
         : Date.now();
@@ -691,14 +719,9 @@ export function CameraPracticeScreen({
     }
   }, [access.mode, flushPracticeSession]);
 
-  const handleToggleGhost = useCallback(() => {
-    const userId = session?.mode === 'auth' ? session.userId : null;
-    void updatePreference(
-      { camera_ghost_overlay: !preferences.camera_ghost_overlay },
-      userId,
-      session?.mode === 'auth',
-    ).catch(() => {});
-  }, [preferences.camera_ghost_overlay, session, updatePreference]);
+  const handleToggleLandmarks = useCallback(() => {
+    setSessionShowLandmarks((prev) => !prev);
+  }, []);
 
   const handleViewportLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -738,7 +761,9 @@ export function CameraPracticeScreen({
       ? 'DELETREO LSN'
       : 'PRÁCTICA CON CÁMARA';
   const subtitle = access.allowed
-    ? `${access.category.nombre} · ${formatCameraModeSubtitle(access.mode)}`
+    ? access.mode === 'category'
+      ? formatCameraModeSubtitle('category')
+      : access.category.nombre
     : formatCameraModeSubtitle(access.mode);
 
   const showLiveCamera =
@@ -901,7 +926,7 @@ export function CameraPracticeScreen({
           isActive={cameraActive}
           facing={facing}
           mirror={facing === 'front' ? preferences.camera_mirror_mode : false}
-          showLandmarks={preferences.camera_show_landmarks}
+          showLandmarks={sessionShowLandmarks}
           confirmed={Boolean(hud.confirmedLabel)}
           onHandsDetected={handleHandsDetected}
           onCameraError={(msg) => setCameraError(msg)}
@@ -910,7 +935,7 @@ export function CameraPracticeScreen({
         {preferences.camera_ghost_overlay && !hasHands ? (
           <HandLandmarksOverlay
             hands={[]}
-            mirror={false}
+            mirror={facing === 'front' ? preferences.camera_mirror_mode : false}
             showLandmarks={false}
             showGhost
             width={viewport.width}
@@ -923,20 +948,31 @@ export function CameraPracticeScreen({
           title={displayGlosa}
           subtitle={subtitle}
           modelSourceLabel={modelBadge}
-          ghostEnabled={preferences.camera_ghost_overlay}
+          landmarksEnabled={sessionShowLandmarks}
           onBack={handleBack}
-          onToggleGhost={handleToggleGhost}
+          onToggleLandmarks={handleToggleLandmarks}
           onToggleCamera={() =>
             setFacing((prev) => (prev === 'front' ? 'back' : 'front'))
           }
         >
           {cameraError ? (
             <MultichannelFeedback tone="error" message={cameraError} />
-          ) : modelsStatus === 'unavailable' ? (
-            <MultichannelFeedback
-              tone="warning"
-              message="No se pudieron cargar los modelos de reconocimiento en este dispositivo."
-            />
+          ) : modelsStatus === 'error' || modelsStatus === 'unavailable' ? (
+            <View style={styles.modelErrorBox}>
+              <MultichannelFeedback
+                tone={modelsStatus === 'error' ? 'error' : 'warning'}
+                message={
+                  modelsError ??
+                  'No se pudieron cargar los modelos de reconocimiento en este dispositivo.'
+                }
+              />
+              {modelsStatus === 'error' ? (
+                <SecondaryButton
+                  label="Reintentar carga"
+                  onPress={retryLoadModels}
+                />
+              ) : null}
+            </View>
           ) : null}
 
           {access.mode === 'sign' && access.sign && displayedTargetUi ? (
@@ -956,6 +992,7 @@ export function CameraPracticeScreen({
                     ? hud.progress
                     : 0
               }
+              holdTimeMs={preferences.camera_hold_time_ms}
               nextActionLabel={
                 nextSign ? 'Siguiente seña' : 'Volver al Diccionario'
               }
@@ -979,9 +1016,11 @@ export function CameraPracticeScreen({
               activeGlosa={hud.activeGlosa}
               confidence={hud.confidence}
               progress={hud.progress}
+              holdTimeMs={preferences.camera_hold_time_ms}
               targetGlosa={null}
               confirmedLabel={hud.confirmedLabel}
               confirmedConfidence={hud.confirmedConfidence}
+              modelsStatus={modelsStatus}
             />
           ) : null}
         </CameraHudOverlay>
@@ -1048,5 +1087,8 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: SPACING.sm,
     marginTop: SPACING.sm,
+  },
+  modelErrorBox: {
+    gap: SPACING.sm,
   },
 });
