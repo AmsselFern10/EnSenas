@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   ChatCircle,
@@ -27,6 +27,7 @@ import { CurvedHeader } from '@/ui/components/CurvedHeader';
 import { IconButton } from '@/ui/components/IconButton';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { SecondaryButton } from '@/ui/components/SecondaryButton';
+import { useAndroidKeyboardInset } from '@/ui/hooks/useAndroidKeyboardInset';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
@@ -74,6 +75,10 @@ export function ForumThreadDetailScreen({
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
     useAppTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { keyboardBottomInset, onContainerLayout } = useAndroidKeyboardInset({
+    bottomInset: insets.bottom,
+  });
   const maxContentWidth =
     windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
 
@@ -608,6 +613,7 @@ export function ForumThreadDetailScreen({
 
   return (
     <SafeAreaView
+      onLayout={onContainerLayout}
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['bottom', 'left', 'right']}
     >
@@ -642,8 +648,11 @@ export function ForumThreadDetailScreen({
       </CurvedHeader>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.flexContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[
+          styles.flexContainer,
+          keyboardBottomInset > 0 ? { paddingBottom: keyboardBottomInset } : null,
+        ]}
       >
         <View style={styles.flexContainer}>
           {detail.loading ? (
@@ -726,7 +735,7 @@ export function ForumThreadDetailScreen({
               initialNumToRender={6}
               maxToRenderPerBatch={6}
               windowSize={5}
-              removeClippedSubviews={Platform.OS === 'android'}
+              removeClippedSubviews={false}
               contentContainerStyle={styles.listContent}
             />
           )}

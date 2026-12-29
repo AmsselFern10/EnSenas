@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -42,8 +42,25 @@ export const ForumReplyDock = memo(function ForumReplyDock({
   onRequireGuestAuth,
   onSubmitText,
 }: ForumReplyDockProps) {
-  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
+    useAppTheme();
   const [draft, setDraft] = useState('');
+  const [inputFocused, setInputFocused] = useState(false);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const prevReplyTargetIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const nextId = replyTarget?.id ?? null;
+    if (nextId && nextId !== prevReplyTargetIdRef.current && isAuthenticated) {
+      const timer = setTimeout(() => {
+        inputRef.current?.focus();
+      }, 60);
+      prevReplyTargetIdRef.current = nextId;
+      return () => clearTimeout(timer);
+    }
+    prevReplyTargetIdRef.current = nextId;
+    return undefined;
+  }, [isAuthenticated, replyTarget?.id]);
 
   const pedagogicalNotice = useMemo(
     () => checkPedagogicalLexicon(draft),
@@ -55,17 +72,27 @@ export const ForumReplyDock = memo(function ForumReplyDock({
 
   const handleSend = useCallback(async () => {
     if (!isAuthenticated) {
+      triggerSelectionHaptic();
       onRequireGuestAuth();
       return;
     }
     if (!isOnline || submitting || draft.trim().length === 0) {
       return;
     }
+    triggerSelectionHaptic();
     const ok = await onSubmitText(draft);
     if (ok) {
       setDraft('');
     }
-  }, [draft, isAuthenticated, isOnline, onRequireGuestAuth, onSubmitText, submitting]);
+  }, [
+    draft,
+    isAuthenticated,
+    isOnline,
+    onRequireGuestAuth,
+    onSubmitText,
+    submitting,
+    triggerSelectionHaptic,
+  ]);
 
   return (
     <View
@@ -104,7 +131,10 @@ export const ForumReplyDock = memo(function ForumReplyDock({
           </Text>
           <IconButton
             accessibilityLabel="Cancelar respuesta"
-            onPress={onCancelReply}
+            onPress={() => {
+              triggerSelectionHaptic();
+              onCancelReply();
+            }}
           >
             <X size={16} color={colors.secondary} weight="bold" />
           </IconButton>
@@ -134,6 +164,7 @@ export const ForumReplyDock = memo(function ForumReplyDock({
 
       <View style={styles.replyInputRow}>
         <TextInput
+          ref={inputRef}
           accessibilityLabel={
             replyTarget
               ? `Responder a ${replyTarget.autor_alias ?? 'comentario'}`
@@ -142,10 +173,12 @@ export const ForumReplyDock = memo(function ForumReplyDock({
           value={draft}
           onChangeText={setDraft}
           onFocus={() => {
+            setInputFocused(true);
             if (!isAuthenticated) {
               onRequireGuestAuth();
             }
           }}
+          onBlur={() => setInputFocused(false)}
           placeholder={
             isAuthenticated
               ? replyTarget
@@ -154,14 +187,15 @@ export const ForumReplyDock = memo(function ForumReplyDock({
               : 'Inicia sesión para comentar...'
           }
           placeholderTextColor={colors.textSecondary}
+          maxFontSizeMultiplier={1.35}
           maxLength={FORUM_COMMENT_MAX_LENGTH}
           multiline
           style={[
             styles.replyInput,
             {
               backgroundColor: colors.background,
-              borderColor: colors.border,
-              borderWidth,
+              borderColor: inputFocused ? colors.primary : colors.border,
+              borderWidth: inputFocused ? Math.max(borderWidth, 2) : borderWidth,
               color: colors.textPrimary,
             },
           ]}

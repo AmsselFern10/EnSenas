@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'phosphor-react-native';
+import { useAndroidKeyboardInset } from '@/ui/hooks/useAndroidKeyboardInset';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
@@ -38,6 +39,14 @@ export function BottomSheetModal({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const isCompactHeight = windowHeight < 680;
+  const { keyboardBottomInset, keyboardVisible } = useAndroidKeyboardInset({
+    enabled: visible,
+    isModal: true,
+  });
+  const sheetMaxHeight =
+    Platform.OS === 'android' && keyboardVisible
+      ? Math.max(240, windowHeight - keyboardBottomInset - Math.max(insets.top, 24))
+      : undefined;
 
   return (
     <Modal
@@ -48,7 +57,11 @@ export function BottomSheetModal({
       statusBarTranslucent
     >
       <KeyboardAvoidingView
-        style={[styles.overlay, { backgroundColor: colors.modalBackdrop }]}
+        style={[
+          styles.overlay,
+          { backgroundColor: colors.modalBackdrop },
+          keyboardBottomInset > 0 ? { paddingBottom: keyboardBottomInset } : null,
+        ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Pressable
@@ -61,13 +74,16 @@ export function BottomSheetModal({
           style={[
             styles.sheet,
             isCompactHeight ? styles.sheetCompact : null,
+            sheetMaxHeight !== undefined ? { maxHeight: sheetMaxHeight } : null,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
               borderWidth,
               paddingBottom:
-                Math.max(insets.bottom, isCompactHeight ? SPACING.sm : SPACING.lg) +
-                (isCompactHeight ? 2 : SPACING.sm),
+                Platform.OS === 'android' && keyboardVisible
+                  ? SPACING.sm
+                  : Math.max(insets.bottom, isCompactHeight ? SPACING.sm : SPACING.lg) +
+                    (isCompactHeight ? 2 : SPACING.sm),
             },
           ]}
         >

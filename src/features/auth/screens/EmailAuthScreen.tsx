@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -34,6 +35,7 @@ import {
   SegmentedControl,
   type SegmentedOption,
 } from '@/ui/components/SegmentedControl';
+import { useAndroidKeyboardInset } from '@/ui/hooks/useAndroidKeyboardInset';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
@@ -69,6 +71,12 @@ export function EmailAuthScreen() {
   const postAuthRoute = resolvePostAuthRoute(cleanReturnTo);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { keyboardBottomInset, onContainerLayout } = useAndroidKeyboardInset({
+    bottomInset: insets.bottom,
+  });
+  const emailInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const confirmPasswordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const { colors, borderWidth, highContrast, scaleFont } = useAppTheme();
   const {
     loading,
@@ -252,6 +260,7 @@ export function EmailAuthScreen() {
 
   return (
     <SafeAreaView
+      onLayout={onContainerLayout}
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['bottom', 'left', 'right']}
     >
@@ -295,8 +304,11 @@ export function EmailAuthScreen() {
       </CurvedHeader>
 
       <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[
+          styles.flex,
+          keyboardBottomInset > 0 ? { paddingBottom: keyboardBottomInset } : null,
+        ]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -335,6 +347,7 @@ export function EmailAuthScreen() {
                   autoComplete="name"
                   textContentType="name"
                   returnKeyType="next"
+                  onSubmitEditing={() => emailInputRef.current?.focus()}
                   editable={!isBusy}
                   error={fieldErrors.alias}
                   leftIcon={
@@ -344,6 +357,7 @@ export function EmailAuthScreen() {
               ) : null}
 
               <AuthTextField
+                inputRef={emailInputRef}
                 label="Correo electrónico"
                 value={email}
                 onChangeText={(text) => {
@@ -357,6 +371,7 @@ export function EmailAuthScreen() {
                 autoComplete="email"
                 textContentType="emailAddress"
                 returnKeyType="next"
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
                 editable={!isBusy}
                 error={fieldErrors.email}
                 leftIcon={
@@ -369,6 +384,7 @@ export function EmailAuthScreen() {
               />
 
               <AuthTextField
+                inputRef={passwordInputRef}
                 label="Contraseña"
                 value={password}
                 onChangeText={(text) => {
@@ -384,7 +400,11 @@ export function EmailAuthScreen() {
                 textContentType={mode === 'login' ? 'password' : 'newPassword'}
                 returnKeyType={mode === 'register' ? 'next' : 'done'}
                 onSubmitEditing={() => {
-                  if (mode !== 'register') void handleSubmit();
+                  if (mode === 'register') {
+                    confirmPasswordInputRef.current?.focus();
+                  } else {
+                    void handleSubmit();
+                  }
                 }}
                 editable={!isBusy}
                 error={fieldErrors.password}
@@ -417,6 +437,7 @@ export function EmailAuthScreen() {
 
               {mode === 'register' ? (
                 <AuthTextField
+                  inputRef={confirmPasswordInputRef}
                   label="Confirmar contraseña"
                   value={confirmPassword}
                   onChangeText={(text) => {

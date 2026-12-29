@@ -63,7 +63,9 @@ export const ForumThreadFormSheet = memo(function ForumThreadFormSheet({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [focusedTag, setFocusedTag] = useState<EtiquetaForo | null>(null);
+  const [focusedField, setFocusedField] = useState<'titulo' | 'cuerpo' | null>(null);
   const submitLockRef = useRef(false);
+  const bodyInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (visible) {
@@ -292,6 +294,12 @@ export const ForumThreadFormSheet = memo(function ForumThreadFormSheet({
           }}
           placeholder="Título breve y claro"
           placeholderTextColor={colors.textSecondary}
+          maxFontSizeMultiplier={1.35}
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onFocus={() => setFocusedField('titulo')}
+          onBlur={() => setFocusedField((curr) => (curr === 'titulo' ? null : curr))}
+          onSubmitEditing={() => bodyInputRef.current?.focus()}
           maxLength={FORUM_TITLE_MAX_LENGTH}
           style={[
             styles.input,
@@ -300,8 +308,13 @@ export const ForumThreadFormSheet = memo(function ForumThreadFormSheet({
               borderColor:
                 showErrors && validation.errors.titulo
                   ? colors.error
-                  : colors.border,
-              borderWidth,
+                  : focusedField === 'titulo'
+                    ? colors.primary
+                    : colors.border,
+              borderWidth:
+                focusedField === 'titulo' || (showErrors && Boolean(validation.errors.titulo))
+                  ? Math.max(borderWidth, 2)
+                  : borderWidth,
               color: colors.textPrimary,
             },
           ]}
@@ -350,6 +363,7 @@ export const ForumThreadFormSheet = memo(function ForumThreadFormSheet({
           </Text>
         </View>
         <TextInput
+          ref={bodyInputRef}
           accessibilityLabel="Mensaje de la publicación"
           accessibilityLabelledBy="forum-thread-body-label"
           value={cuerpo}
@@ -360,6 +374,9 @@ export const ForumThreadFormSheet = memo(function ForumThreadFormSheet({
           }}
           placeholder="Escribe tu mensaje con respeto..."
           placeholderTextColor={colors.textSecondary}
+          maxFontSizeMultiplier={1.35}
+          onFocus={() => setFocusedField('cuerpo')}
+          onBlur={() => setFocusedField((curr) => (curr === 'cuerpo' ? null : curr))}
           multiline
           textAlignVertical="top"
           maxLength={FORUM_BODY_MAX_LENGTH}
@@ -370,8 +387,13 @@ export const ForumThreadFormSheet = memo(function ForumThreadFormSheet({
               borderColor:
                 showErrors && validation.errors.cuerpo
                   ? colors.error
-                  : colors.border,
-              borderWidth,
+                  : focusedField === 'cuerpo'
+                    ? colors.primary
+                    : colors.border,
+              borderWidth:
+                focusedField === 'cuerpo' || (showErrors && Boolean(validation.errors.cuerpo))
+                  ? Math.max(borderWidth, 2)
+                  : borderWidth,
               color: colors.textPrimary,
             },
           ]}

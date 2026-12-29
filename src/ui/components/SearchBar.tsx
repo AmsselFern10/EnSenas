@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { MagnifyingGlass, X } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
@@ -18,8 +18,10 @@ export function SearchBar({
   onChangeText,
   placeholder = 'Buscar seña o glosa...',
 }: SearchBarProps) {
-  const { colors, borderWidth, scaleFont } = useAppTheme();
+  const { colors, borderWidth, scaleFont, triggerSelectionHaptic } =
+    useAppTheme();
   const [focused, setFocused] = useState(false);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   return (
     <View
@@ -32,8 +34,13 @@ export function SearchBar({
         },
       ]}
     >
-      <MagnifyingGlass size={20} color={colors.textSecondary} weight="regular" />
+      <MagnifyingGlass
+        size={20}
+        color={focused ? colors.primary : colors.textSecondary}
+        weight={focused ? 'bold' : 'regular'}
+      />
       <TextInput
+        ref={inputRef}
         value={value}
         onChangeText={onChangeText}
         onFocus={() => setFocused(true)}
@@ -56,7 +63,11 @@ export function SearchBar({
       {value.length > 0 ? (
         <IconButton
           accessibilityLabel="Limpiar búsqueda"
-          onPress={() => onChangeText('')}
+          onPress={() => {
+            triggerSelectionHaptic();
+            onChangeText('');
+            inputRef.current?.focus();
+          }}
         >
           <X size={18} color={colors.textSecondary} weight="bold" />
         </IconButton>

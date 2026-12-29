@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useState } from 'react';
+import React, { memo, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MagnifyingGlass, X } from 'phosphor-react-native';
 import { IconButton } from '@/ui/components/IconButton';
@@ -19,6 +19,8 @@ export const CultureGlossarySearch = memo(function CultureGlossarySearch() {
     useAppTheme();
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const normalized = normalizeSearchText(query);
   const filtered = useMemo(() => {
@@ -45,19 +47,29 @@ export const CultureGlossarySearch = memo(function CultureGlossarySearch() {
           styles.searchBar,
           {
             backgroundColor: colors.surface,
-            borderColor: colors.border,
-            borderWidth,
+            borderColor: focused ? colors.primary : colors.border,
+            borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
             paddingRight: query.length > 0 ? SPACING.xs : SPACING.md,
           },
         ]}
       >
-        <MagnifyingGlass size={18} color={colors.textSecondary} weight="regular" />
+        <MagnifyingGlass
+          size={18}
+          color={focused ? colors.primary : colors.textSecondary}
+          weight={focused ? 'bold' : 'regular'}
+        />
         <TextInput
+          ref={inputRef}
           value={query}
           onChangeText={setQuery}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           placeholder="Buscar (ej. Sorda, LSN, intérprete)..."
           placeholderTextColor={colors.textSecondary}
           accessibilityLabel="Buscar concepto"
+          returnKeyType="search"
+          autoCorrect={false}
+          maxFontSizeMultiplier={1.35}
           style={[
             styles.searchInput,
             {
@@ -69,7 +81,11 @@ export const CultureGlossarySearch = memo(function CultureGlossarySearch() {
         {query.length > 0 ? (
           <IconButton
             accessibilityLabel="Limpiar búsqueda de conceptos"
-            onPress={() => setQuery('')}
+            onPress={() => {
+              triggerSelectionHaptic();
+              setQuery('');
+              inputRef.current?.focus();
+            }}
           >
             <X size={16} color={colors.textSecondary} weight="bold" />
           </IconButton>

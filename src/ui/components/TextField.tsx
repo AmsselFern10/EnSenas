@@ -16,6 +16,7 @@ export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   error?: string;
   leftIcon?: React.ReactNode;
   rightAccessory?: React.ReactNode;
+  inputRef?: React.Ref<React.ComponentRef<typeof TextInput>>;
 }
 
 /**
@@ -27,6 +28,7 @@ export function TextField({
   error,
   leftIcon,
   rightAccessory,
+  inputRef,
   editable = true,
   ...inputProps
 }: TextFieldProps) {
@@ -41,7 +43,7 @@ export function TextField({
       : colors.border;
 
   const activeBorderWidth =
-    focused || Boolean(error) ? Math.max(borderWidth, 1.5) : borderWidth;
+    focused || Boolean(error) ? Math.max(borderWidth, 2) : borderWidth;
 
   return (
     <View style={styles.fieldGroup}>
@@ -73,6 +75,7 @@ export function TextField({
         {leftIcon ? <View style={styles.leftIconWrap}>{leftIcon}</View> : null}
 
         <TextInput
+          ref={inputRef}
           {...inputProps}
           editable={editable}
           maxFontSizeMultiplier={1.35}

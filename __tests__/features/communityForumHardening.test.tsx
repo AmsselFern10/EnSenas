@@ -1,4 +1,5 @@
 import React, { act } from 'react';
+import { Keyboard, Platform } from 'react-native';
 import { createRoot } from 'test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { STORAGE_KEYS } from '@/data/local/asyncStorageKeys';
@@ -20,6 +21,8 @@ import {
   validateReportDetail,
   validateThreadDraft,
 } from '@/features/community';
+import { ForumToast } from '@/features/community/components/ForumToast';
+import { BottomSheetModal } from '@/ui/components/BottomSheetModal';
 import { ThemeProvider } from '@/ui/theme/ThemeProvider';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
@@ -426,5 +429,95 @@ describe('Foro — modales accesibles y errores en línea (F-06, F-08, F-15)', (
     await act(async () => {
       renderer.unmount();
     });
+  });
+
+  test('ForumToast usa únicamente accessibilityRole válidos en Android (nunca "status")', async () => {
+    const renderer = createRoot();
+    const tones = ['success', 'info', 'warning', 'error'] as const;
+
+    for (const tone of tones) {
+      await act(async () => {
+        renderer.render(
+          <ThemeProvider>
+            <ForumToast
+              notice={{ tone, message: `Mensaje ${tone}` }}
+              onDismiss={jest.fn()}
+            />
+          </ThemeProvider>,
+        );
+      });
+
+      const liveNodes = renderer.container.queryAll(
+        (node) => typeof node.props?.accessibilityLiveRegion === 'string',
+      );
+      expect(liveNodes.length).toBeGreaterThanOrEqual(1);
+      const role = liveNodes[0]?.props.accessibilityRole;
+      expect(role).not.toBe('status');
+      expect(['alert', 'text']).toContain(role);
+    }
+
+    await act(async () => {
+      renderer.unmount();
+    });
+  });
+
+  test('BottomSheetModal aplica relleno inferior en Android cuando el teclado está visible y lo reinicia al ocultar', async () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    const listeners: Record<string, (e?: { endCoordinates?: { height?: number } }) => void> = {};
+    const addListenerSpy = jest
+      .spyOn(Keyboard, 'addListener')
+      .mockImplementation((eventName, callback) => {
+        listeners[eventName] = callback as (e?: { endCoordinates?: { height?: number } }) => void;
+        return { remove: jest.fn() } as unknown as ReturnType<typeof Keyboard.addListener>;
+      });
+
+    const renderer = createRoot();
+    try {
+      await act(async () => {
+        renderer.render(
+          <ThemeProvider>
+            <BottomSheetModal visible onClose={jest.fn()} title="Nueva publicación">
+              <></>
+            </BottomSheetModal>
+          </ThemeProvider>,
+        );
+      });
+
+      expect(typeof listeners.keyboardDidShow).toBe('function');
+      expect(typeof listeners.keyboardDidHide).toBe('function');
+
+      await act(async () => {
+        listeners.keyboardDidShow?.({ endCoordinates: { height: 280 } });
+      });
+
+      const paddedOverlay = renderer.container.queryAll((node) => {
+        const style = node.props?.style;
+        const flat = Array.isArray(style)
+          ? Object.assign({}, ...style.filter(Boolean))
+          : style;
+        return flat && flat.paddingBottom === 280;
+      });
+      expect(paddedOverlay.length).toBeGreaterThanOrEqual(1);
+
+      await act(async () => {
+        listeners.keyboardDidHide?.();
+      });
+
+      const paddedAfterHide = renderer.container.queryAll((node) => {
+        const style = node.props?.style;
+        const flat = Array.isArray(style)
+          ? Object.assign({}, ...style.filter(Boolean))
+          : style;
+        return flat && flat.paddingBottom === 280;
+      });
+      expect(paddedAfterHide.length).toBe(0);
+    } finally {
+      await act(async () => {
+        renderer.unmount();
+      });
+      addListenerSpy.mockRestore();
+      Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
+    }
   });
 });

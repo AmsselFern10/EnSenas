@@ -26,6 +26,7 @@ import {
   WifiSlash,
 } from 'phosphor-react-native';
 import { buildAuthAccessHref } from '@/features/auth';
+import { useAndroidKeyboardInset } from '@/ui/hooks/useAndroidKeyboardInset';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import {
@@ -445,6 +446,7 @@ const TutorComposer = memo(function TutorComposer({
           }
           placeholderTextColor={colors.textSecondary}
           accessibilityLabel="Escribe tu duda sobre LSN"
+          maxFontSizeMultiplier={1.35}
           maxLength={TUTOR_INPUT_MAX_LENGTH}
           multiline
           textAlignVertical="center"
@@ -526,6 +528,10 @@ export const TutorChatView = memo(function TutorChatView({
     useAppTheme();
   const insets = useContext(SafeAreaInsetsContext);
   const safeTop = insets?.top ?? 0;
+  const { keyboardBottomInset, keyboardVisible, onContainerLayout } =
+    useAndroidKeyboardInset({
+      bottomInset: 0,
+    });
   const { height: windowHeight } = useWindowDimensions();
   const isCompactHeight = windowHeight < 680;
   const listRef = useRef<FlatList<TutorChatMessage> | null>(null);
@@ -537,6 +543,14 @@ export const TutorChatView = memo(function TutorChatView({
     if (chat.messages.length === 0) return;
     listRef.current?.scrollToEnd({ animated: !reducedMotion });
   }, [chat.messages.length, reducedMotion]);
+
+  useEffect(() => {
+    if (!keyboardVisible || chat.messages.length === 0) return undefined;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: !reducedMotion });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [chat.messages.length, keyboardVisible, reducedMotion]);
 
   const handleSuggestionPress = useCallback(
     (suggestion: TutorSuggestion) => {
@@ -703,8 +717,12 @@ export const TutorChatView = memo(function TutorChatView({
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      onLayout={onContainerLayout}
+      style={[
+        styles.container,
+        keyboardBottomInset > 0 ? { paddingBottom: keyboardBottomInset } : null,
+      ]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? safeTop + 104 : 0}
     >
       {/* Barra superior compacta fija de 1 línea: sin botones flotantes sobre mensajes */}
@@ -793,7 +811,7 @@ export const TutorChatView = memo(function TutorChatView({
           initialNumToRender={10}
           maxToRenderPerBatch={8}
           windowSize={7}
-          removeClippedSubviews={Platform.OS === 'android'}
+          removeClippedSubviews={false}
         />
       ) : (
         <ScrollView

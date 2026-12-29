@@ -39,6 +39,7 @@ export const ForumCommentEditSheet = memo(function ForumCommentEditSheet({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
   const lockRef = useRef(false);
 
   useEffect(() => {
@@ -186,6 +187,9 @@ export const ForumCommentEditSheet = memo(function ForumCommentEditSheet({
         }}
         placeholder="Actualiza tu comentario..."
         placeholderTextColor={colors.textSecondary}
+        maxFontSizeMultiplier={1.35}
+        onFocus={() => setInputFocused(true)}
+        onBlur={() => setInputFocused(false)}
         multiline
         textAlignVertical="top"
         maxLength={FORUM_COMMENT_MAX_LENGTH}
@@ -194,8 +198,15 @@ export const ForumCommentEditSheet = memo(function ForumCommentEditSheet({
           {
             backgroundColor: colors.background,
             borderColor:
-              showError && validation.error ? colors.error : colors.border,
-            borderWidth,
+              showError && validation.error
+                ? colors.error
+                : inputFocused
+                  ? colors.primary
+                  : colors.border,
+            borderWidth:
+              inputFocused || (showError && Boolean(validation.error))
+                ? Math.max(borderWidth, 2)
+                : borderWidth,
             color: colors.textPrimary,
           },
         ]}

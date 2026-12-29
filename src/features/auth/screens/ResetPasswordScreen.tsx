@@ -5,18 +5,20 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import * as Linking from 'expo-linking';
 import { type Href, router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, CheckCircle, Eye, EyeSlash, LockSimple } from 'phosphor-react-native';
 import { CurvedHeader } from '@/ui/components/CurvedHeader';
 import { IconButton } from '@/ui/components/IconButton';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
 import { SecondaryButton } from '@/ui/components/SecondaryButton';
+import { useAndroidKeyboardInset } from '@/ui/hooks/useAndroidKeyboardInset';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
@@ -128,6 +130,11 @@ export function ResetPasswordScreen() {
     }
   }, [confirmation, password, updatePassword]);
 
+  const insets = useSafeAreaInsets();
+  const { keyboardBottomInset, onContainerLayout } = useAndroidKeyboardInset({
+    bottomInset: insets.bottom,
+  });
+  const confirmInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const loading = status === 'checking' || establishing;
   const heading =
     status === 'success'
@@ -138,6 +145,7 @@ export function ResetPasswordScreen() {
 
   return (
     <SafeAreaView
+      onLayout={onContainerLayout}
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['bottom', 'left', 'right']}
     >
@@ -162,8 +170,11 @@ export function ResetPasswordScreen() {
       </CurvedHeader>
 
       <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[
+          styles.flex,
+          keyboardBottomInset > 0 ? { paddingBottom: keyboardBottomInset } : null,
+        ]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -260,6 +271,8 @@ export function ResetPasswordScreen() {
                   autoCorrect={false}
                   autoComplete="new-password"
                   textContentType="newPassword"
+                  returnKeyType="next"
+                  onSubmitEditing={() => confirmInputRef.current?.focus()}
                   editable={!updating}
                   leftIcon={
                     <LockSimple size={20} color={colors.textSecondary} weight="regular" />
@@ -280,6 +293,7 @@ export function ResetPasswordScreen() {
                   }
                 />
                 <AuthTextField
+                  inputRef={confirmInputRef}
                   label="Confirmar contraseña"
                   value={confirmation}
                   onChangeText={(text) => setConfirmation(text)}

@@ -75,7 +75,7 @@ export const ForumToast = memo(function ForumToast({
       style={styles.overlayWrap}
     >
       <View
-        accessibilityRole={notice.tone === 'error' ? 'alert' : 'status'}
+        accessibilityRole={notice.tone === 'error' ? 'alert' : 'text'}
         accessibilityLiveRegion={notice.tone === 'error' ? 'assertive' : 'polite'}
         style={[
           styles.toast,

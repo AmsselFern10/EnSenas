@@ -46,6 +46,7 @@ export const ForumReportModal = memo(function ForumReportModal({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [focusedReason, setFocusedReason] = useState<MotivoReporte | null>(null);
+  const [detailFocused, setDetailFocused] = useState(false);
   const submitLockRef = useRef(false);
 
   useEffect(() => {
@@ -231,6 +232,9 @@ export const ForumReportModal = memo(function ForumReportModal({
             }}
             placeholder="Describe el problema (mín. 5 caracteres)..."
             placeholderTextColor={colors.textSecondary}
+            maxFontSizeMultiplier={1.35}
+            onFocus={() => setDetailFocused(true)}
+            onBlur={() => setDetailFocused(false)}
             multiline
             textAlignVertical="top"
             maxLength={FORUM_REPORT_DETAIL_MAX_LENGTH}
@@ -241,8 +245,13 @@ export const ForumReportModal = memo(function ForumReportModal({
                 borderColor:
                   showError && detailValidation.error
                     ? colors.error
-                    : colors.border,
-                borderWidth,
+                    : detailFocused
+                      ? colors.primary
+                      : colors.border,
+                borderWidth:
+                  detailFocused || (showError && Boolean(detailValidation.error))
+                    ? Math.max(borderWidth, 2)
+                    : borderWidth,
                 color: colors.textPrimary,
               },
             ]}
