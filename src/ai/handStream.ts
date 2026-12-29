@@ -114,7 +114,8 @@ export class HandStreamResampler {
 
   constructor(
     targetHz = 30,
-    private readonly maxGapS = 0.2,
+    private readonly maxGapS = 0.45,
+    private readonly maxFramesPerPush = 3,
   ) {
     this.dt = 1 / targetHz;
   }
@@ -143,10 +144,10 @@ export class HandStreamResampler {
 
     const pairs = pairHands(prev.hands, hands);
     const span = tsS - prev.tsS;
-    const out: TimedHands[] = [];
+    const rawOut: TimedHands[] = [];
     while (this.nextTick <= tsS + 1e-9) {
       const alpha = Math.min(1, Math.max(0, (this.nextTick - prev.tsS) / span));
-      out.push({
+      rawOut.push({
         hands: pairs.map(([p, c]) => ({
           handedness: c.handedness,
           landmarks: lerpLandmarks(p.landmarks, c.landmarks, alpha),
@@ -155,6 +156,20 @@ export class HandStreamResampler {
       });
       this.nextTick += this.dt;
     }
-    return out;
+
+    if (rawOut.length <= this.maxFramesPerPush) {
+      return rawOut;
+    }
+
+    // Evita ráfagas de >3 inferencias TFLite síncronas por turno en gama baja
+    // conservando muestras equiespaciadas hasta el frame más reciente.
+    const cap = Math.max(1, this.maxFramesPerPush);
+    if (cap === 1) return [rawOut[rawOut.length - 1]];
+    const sampled: TimedHands[] = [];
+    for (let i = 0; i < cap; i += 1) {
+      const idx = Math.round((i * (rawOut.length - 1)) / (cap - 1));
+      sampled.push(rawOut[idx]);
+    }
+    return sampled;
   }
 }

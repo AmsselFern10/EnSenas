@@ -13,6 +13,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { CheckCircle, Info, Lightbulb, Sparkle } from 'phosphor-react-native';
+import type { Sena } from '@/data/supabase/types';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import {
   MOTION_DURATION,
@@ -31,6 +32,7 @@ import {
   getCardSizeTier,
   useBoardViewport,
 } from '../../hooks/useBoardViewport';
+import { SignQuickPreviewModal } from '../SignQuickPreviewModal';
 import { MatchCardTile } from './MatchCardTile';
 import {
   buildMatchFoundMessage,
@@ -93,6 +95,10 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
   );
   const [hintPairKeyActive, setHintPairKeyActive] = useState<string | null>(null);
   const [hintFocused, setHintFocused] = useState(false);
+  const [previewTarget, setPreviewTarget] = useState<{
+    sena: Sena;
+    revealed: boolean;
+  } | null>(null);
   const [statusNotice, setStatusNotice] = useState<{
     tone: 'neutral' | 'success' | 'warning' | 'info';
     message: string;
@@ -147,6 +153,7 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
     setMismatchedPairKeys([]);
     setJustMatchedPairKey(null);
     setHintPairKeyActive(null);
+    setPreviewTarget(null);
     setStatusNotice({
       tone: 'neutral',
       message: getRoundInstruction(round.roundType),
@@ -220,7 +227,7 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
     );
     const maxProportionalHeight = Math.max(
       MIN_CARD_HEIGHT,
-      Math.round(cardWidth * (viewport.isWideLayout ? 1.08 : 1.16)),
+      Math.round(cardWidth * (viewport.isWideLayout ? 1.12 : 1.24)),
     );
     const cardHeight = Math.max(
       MIN_CARD_HEIGHT,
@@ -417,6 +424,10 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
       triggerNoticeFade,
     ],
   );
+
+  const handlePreviewSign = useCallback((sena: Sena, revealed: boolean) => {
+    setPreviewTarget({ sena, revealed });
+  }, []);
 
   const noticeAnimatedStyle = useAnimatedStyle(() => ({
     opacity: noticeOpacity.value,
@@ -663,6 +674,7 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
                     justMatchedPairKey={justMatchedPairKey}
                     disabled={isTileDisabled}
                     onPressCard={handlePressCard}
+                    onPreviewSign={handlePreviewSign}
                   />
                 );
               })}
@@ -670,6 +682,14 @@ export const MatchPairsBoard = memo(function MatchPairsBoard({
           ))}
         </View>
       </View>
+
+      <SignQuickPreviewModal
+        visible={previewTarget !== null}
+        sena={previewTarget?.sena ?? null}
+        title={previewTarget?.revealed ? 'Detalle de la seña' : 'Vista ampliada'}
+        hideTextLabels={!previewTarget?.revealed}
+        onClose={() => setPreviewTarget(null)}
+      />
     </View>
   );
 });

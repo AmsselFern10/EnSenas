@@ -1,4 +1,11 @@
 import type { Sena } from '@/data/supabase/types';
+import {
+  hasLsnAlphabetVector,
+  isLsnDynamicLetter,
+  LSN_ALPHABET_KEYS,
+  type LsnAlphabetKey,
+  resolveLsnAlphabetTokenFromSign,
+} from '@/ui/components/LsnAlphabetVector';
 import type { EngineBuildConfig, EngineBuildResult, RoundAttemptRecord } from './types';
 import {
   buildSequenceWithoutConsecutiveRepeats,
@@ -11,43 +18,17 @@ import {
   shuffleItems,
 } from './utils';
 
-const SPANISH_ALPHABET = [
-  'A',
-  'B',
-  'C',
-  'D',
-  'E',
-  'F',
-  'G',
-  'H',
-  'I',
-  'J',
-  'K',
-  'L',
-  'M',
-  'N',
-  'Ñ',
-  'O',
-  'P',
-  'Q',
-  'R',
-  'S',
-  'T',
-  'U',
-  'V',
-  'W',
-  'X',
-  'Y',
-  'Z',
-] as const;
-
 const ENYE_SENTINEL = 'QENYEQ';
 const INVALID_WORD_TOKENS = new Set(['null', 'undefined', 'nan']);
+
+export type FingerspellingDirection = 'WORD_TO_SIGNS' | 'SIGNS_TO_WORD';
 
 export interface SpellingTile {
   tileId: string;
   letter: string;
   isDistractor: boolean;
+  isDynamic: boolean;
+  hasVector: boolean;
   signId?: string;
 }
 
@@ -59,9 +40,10 @@ export interface FingerspellingHintData {
 
 export interface FingerspellingQuestion {
   questionId: string;
+  direction: FingerspellingDirection;
   targetSign: Sena;
   targetWord: string;
-  expectedSequence: string[];
+  expectedSequence: LsnAlphabetKey[];
   tilePool: SpellingTile[];
   usedDifficultyFallback: boolean;
   usedPoolFallback: boolean;
@@ -98,22 +80,41 @@ export function normalizeFingerspellingWord(raw: unknown): string {
   return clean;
 }
 
-function buildAlphabetSignMap(signs: readonly Sena[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const sena of signs) {
-    if (!sena.activo) continue;
-    const raw = typeof sena.glosa === 'string' ? sena.glosa.trim() : '';
-    const norm = normalizeFingerspellingWord(raw);
-    if (norm.length === 1 && !/\d/.test(norm)) {
-      map.set(norm, sena.id);
+/**
+ * Tokeniza una palabra en grafías oficiales del alfabeto LSN (`A..Z`, `Ñ`, `CH`, `LL`, `RR`).
+ * Ejemplo: `"OCHO"` → `['O', 'CH', 'O']`, `"NIÑO"` → `['N', 'I', 'Ñ', 'O']`.
+ */
+export function tokenizeLsnWord(raw: unknown): LsnAlphabetKey[] {
+  const word = normalizeFingerspellingWord(raw);
+  if (!word || /\d/.test(word)) return [];
+
+  const tokens: LsnAlphabetKey[] = [];
+  let i = 0;
+  while (i < word.length) {
+    const pair = word.slice(i, i + 2);
+    if (pair === 'CH' || pair === 'LL' || pair === 'RR') {
+      tokens.push(pair);
+      i += 2;
       continue;
     }
-    const lowerRaw = raw.toLowerCase();
-    if (lowerRaw.startsWith('letra ')) {
-      const letterNorm = normalizeFingerspellingWord(raw.slice(6));
-      if (letterNorm.length === 1 && !/\d/.test(letterNorm)) {
-        map.set(letterNorm, sena.id);
-      }
+    const single = word[i];
+    if (single && hasLsnAlphabetVector(single)) {
+      tokens.push(single);
+    } else {
+      return [];
+    }
+    i += 1;
+  }
+  return tokens;
+}
+
+function buildAlphabetSignMap(signs: readonly Sena[]): Map<LsnAlphabetKey, string> {
+  const map = new Map<LsnAlphabetKey, string>();
+  for (const sena of signs) {
+    if (!sena.activo) continue;
+    const token = resolveLsnAlphabetTokenFromSign(sena);
+    if (token && !map.has(token)) {
+      map.set(token, sena.id);
     }
   }
   return map;
@@ -122,11 +123,21 @@ function buildAlphabetSignMap(signs: readonly Sena[]): Map<string, string> {
 interface CandidateWordEntry {
   sign: Sena;
   word: string;
+  tokens: LsnAlphabetKey[];
 }
 
-function isAlphabetLetterEntry(sena: Sena): boolean {
+/**
+ * Excluye las 30 entradas del alfabeto LSN (incluyendo `LETRA CH`, `LETRA LL`,
+ * `LETRA RR` y `LETRA ENE` / `Letra Ñ (Eñe)`) para que nunca salgan como palabras a deletrear.
+ */
+export function isAlphabetLetterEntry(sena: Sena): boolean {
   const raw = typeof sena.glosa === 'string' ? sena.glosa.trim().toLowerCase() : '';
-  return /^letra\s+[a-zñ]$/i.test(raw);
+  if (/^letra\s+/i.test(raw)) return true;
+  const resolved = resolveLsnAlphabetTokenFromSign(sena);
+  if (resolved !== null && raw.length <= 9) {
+    return true;
+  }
+  return false;
 }
 
 function extractEligibleWordEntries(pool: readonly Sena[]): CandidateWordEntry[] {
@@ -140,10 +151,14 @@ function extractEligibleWordEntries(pool: readonly Sena[]): CandidateWordEntry[]
       fromGlosa.length > 0
         ? fromGlosa
         : normalizeFingerspellingWord(resolveReadableSignLabel(sena));
-    // Excluir letras sueltas (< 2) y palabras con dígitos en dactilología
     if (word.length < 2 || /\d/.test(word) || seenWords.has(word)) continue;
+
+    const tokens = tokenizeLsnWord(word);
+    // Excluir grafías individuales (p. ej. "CH", "LL", "RR") y palabras sin vectores válidos
+    if (tokens.length < 2) continue;
+
     seenWords.add(word);
-    entries.push({ sign: sena, word });
+    entries.push({ sign: sena, word, tokens });
   }
 
   return entries;
@@ -178,17 +193,17 @@ function getDistractorTargetCount(
 }
 
 function pickDistractorLetters(
-  expectedSequence: readonly string[],
+  expectedSequence: readonly LsnAlphabetKey[],
   count: number,
   rng: SeededRng,
-): { letters: string[]; usedFallback: boolean } {
+): { letters: LsnAlphabetKey[]; usedFallback: boolean } {
   if (count <= 0) {
     return { letters: [], usedFallback: false };
   }
 
-  const wordLetters = new Set(expectedSequence);
+  const wordLetters = new Set<string>(expectedSequence);
   const unused = shuffleItems(
-    SPANISH_ALPHABET.filter((ch) => !wordLetters.has(ch)),
+    LSN_ALPHABET_KEYS.filter((ch) => !wordLetters.has(ch)),
     rng,
   );
 
@@ -197,7 +212,7 @@ function pickDistractorLetters(
   }
 
   const chosen = unused.slice();
-  const remaining = shuffleItems(SPANISH_ALPHABET, rng);
+  const remaining = shuffleItems(LSN_ALPHABET_KEYS, rng);
   for (const ch of remaining) {
     if (chosen.length >= count) break;
     chosen.push(ch);
@@ -248,11 +263,13 @@ function shuffleAvoidSolvedOrder(
 }
 
 /**
- * Construye el mazo para `DACTILOLOGIA_ORDEN` (Dactilología):
- * - Armado ordenado con fichas táctiles retirables (sin teclado completo de 27 teclas).
- * - FACIL: palabras cortas (3–4 letras) con 0 distractoras.
- * - MEDIO: longitud media (4–7 letras) con 2 distractoras.
- * - DIFICIL: palabras largas (>= 6 letras) con 3–4 distractoras y fallback limpio.
+ * Construye el mazo bidireccional alternado para `DACTILOLOGIA_ORDEN` (Dactilología):
+ * - Alterna equilibradamente entre `WORD_TO_SIGNS` (Palabra → Vectores validados LSN)
+ *   y `SIGNS_TO_WORD` (Vectores validados LSN → Letras, sin revelar la glosa).
+ * - Tokeniza respetando dígrafos LSN (`CH`, `LL`, `RR`) y `Ñ`.
+ * - FACIL: palabras cortas (3–4 grafías) con 0 distractoras.
+ * - MEDIO: longitud media (4–7 grafías) con 2 distractoras.
+ * - DIFICIL: palabras largas (>= 6 grafías) con 3–4 distractoras y fallback limpio.
  */
 export function buildFingerspellingDeck(
   config: EngineBuildConfig,
@@ -296,10 +313,10 @@ export function buildFingerspellingDeck(
   const entryBySignId = new Map(allEntries.map((e) => [e.sign.id, e]));
 
   const preferredSigns = allEntries
-    .filter((e) => isPreferredForDifficulty(e.word.length, config.difficulty))
+    .filter((e) => isPreferredForDifficulty(e.tokens.length, config.difficulty))
     .map((e) => e.sign);
   const fallbackSigns = allEntries
-    .filter((e) => !isPreferredForDifficulty(e.word.length, config.difficulty))
+    .filter((e) => !isPreferredForDifficulty(e.tokens.length, config.difficulty))
     .map((e) => e.sign);
 
   let anyDifficultyFallback = preferredSigns.length === 0;
@@ -341,10 +358,13 @@ export function buildFingerspellingDeck(
 
   const questions: FingerspellingQuestion[] = selectedSigns.map((sign, index) => {
     const questionId = `spell-q${index + 1}`;
+    const direction: FingerspellingDirection =
+      index % 2 === 0 ? 'WORD_TO_SIGNS' : 'SIGNS_TO_WORD';
     const matchedEntry = entryBySignId.get(sign.id);
     const targetWord =
       matchedEntry?.word || normalizeFingerspellingWord(sign.glosa);
-    const expectedSequence = Array.from(targetWord);
+    const expectedSequence =
+      matchedEntry?.tokens ?? tokenizeLsnWord(targetWord);
 
     const distractorCount = getDistractorTargetCount(
       config.difficulty,
@@ -363,6 +383,8 @@ export function buildFingerspellingDeck(
       tileId: `${questionId}-req-${idx}`,
       letter,
       isDistractor: false,
+      isDynamic: isLsnDynamicLetter(letter),
+      hasVector: hasLsnAlphabetVector(letter),
       signId: alphabetSignMap.get(letter),
     }));
 
@@ -371,6 +393,8 @@ export function buildFingerspellingDeck(
         tileId: `${questionId}-dist-${idx}`,
         letter,
         isDistractor: true,
+        isDynamic: isLsnDynamicLetter(letter),
+        hasVector: hasLsnAlphabetVector(letter),
         signId: alphabetSignMap.get(letter),
       }),
     );
@@ -381,8 +405,11 @@ export function buildFingerspellingDeck(
       rng,
     );
 
+    const hasDigraph = expectedSequence.some((t) => t.length === 2);
+
     return {
       questionId,
+      direction,
       targetSign: sign,
       targetWord,
       expectedSequence,
@@ -395,7 +422,13 @@ export function buildFingerspellingDeck(
         letterCount: expectedSequence.length,
         firstLetter: expectedSequence[0] ?? '',
         rhythmTip:
-          'Coloca una letra por casilla y toca cualquier ficha colocada si quieres cambiarla.',
+          direction === 'WORD_TO_SIGNS'
+            ? hasDigraph
+              ? 'Recuerda que CH, LL y RR tienen un solo vector propio en LSN.'
+              : 'Observa las flechas en las señas dinámicas antes de elegir.'
+            : hasDigraph
+              ? 'Esta palabra incluye un dígrafo (CH, LL o RR) como una sola ficha.'
+              : 'Toca cualquier vector para verlo ampliado y retira una casilla tocándola.',
       },
     };
   });

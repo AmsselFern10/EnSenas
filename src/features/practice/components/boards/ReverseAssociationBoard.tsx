@@ -6,7 +6,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Lightbulb } from 'phosphor-react-native';
-import type { Categoria } from '@/data/supabase/types';
+import type { Categoria, Sena } from '@/data/supabase/types';
 import { MetaChip } from '@/ui/components/MetaChip';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import {
@@ -26,6 +26,7 @@ import {
   useBoardViewport,
 } from '../../hooks/useBoardViewport';
 import { useGamePlayback } from '../../hooks/GamePlaybackContext';
+import { SignQuickPreviewModal } from '../SignQuickPreviewModal';
 import {
   MIN_CARD_HEIGHT,
   VisualOptionCard,
@@ -65,6 +66,10 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
   const [hintVisible, setHintVisible] = useState(false);
   const [hintFocused, setHintFocused] = useState(false);
   const [inspectedSignId, setInspectedSignId] = useState<string | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{
+    sena: Sena;
+    optionNumber: number;
+  } | null>(null);
 
   // Candado síncrono anti-carrera entre toque doble y TIMEOUT
   const answerLockRef = useRef(false);
@@ -78,6 +83,7 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
     answerLockRef.current = false;
     setHintVisible(false);
     setInspectedSignId(null);
+    setPreviewTarget(null);
 
     if (reducedMotion) {
       stimulusScale.value = 1;
@@ -134,6 +140,10 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
     [inspectionOpacity, isFeedbackPhase, onSelectOption],
   );
 
+  const handlePreviewSign = useCallback((sena: Sena, optionNumber: number) => {
+    setPreviewTarget({ sena, optionNumber });
+  }, []);
+
   const stimulusAnimatedStyle = useAnimatedStyle(() => ({
     opacity: stimulusOpacity.value,
     transform: [{ scale: stimulusScale.value }],
@@ -148,11 +158,13 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
   }));
 
   const cols =
-    viewport.windowWidth >= 600
+    viewport.windowWidth >= 900
       ? question.options.length === 3
         ? 3
         : 4
-      : 2;
+      : viewport.windowWidth >= 600 && question.options.length === 3
+        ? 3
+        : 2;
   const rows = Math.max(1, Math.ceil(question.options.length / cols));
   const cardWidth = Math.max(
     112,
@@ -163,7 +175,7 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
   );
   const maxProportionalHeight = Math.max(
     MIN_CARD_HEIGHT,
-    Math.round(cardWidth * 1.16),
+    Math.round(cardWidth * 1.24),
   );
   const cardHeight = Math.max(
     MIN_CARD_HEIGHT,
@@ -395,6 +407,7 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
                   isInspected={opt.id === inspectedSignId}
                   outcome={outcome}
                   onPressCard={handleCardPress}
+                  onPreviewSign={handlePreviewSign}
                 />
               );
             })}
@@ -449,6 +462,14 @@ export const ReverseAssociationBoard = memo(function ReverseAssociationBoard({
           </Text>
         </Animated.View>
       ) : null}
+
+      <SignQuickPreviewModal
+        visible={previewTarget !== null}
+        sena={previewTarget?.sena ?? null}
+        title={previewTarget ? `Opción ${previewTarget.optionNumber}` : 'Vista ampliada'}
+        hideTextLabels={!isFeedbackPhase}
+        onClose={() => setPreviewTarget(null)}
+      />
     </View>
   );
 });

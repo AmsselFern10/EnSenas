@@ -379,7 +379,9 @@ export function useSettingsController() {
 
   const handleSelectHoldTime = useCallback(
     (value: string) => {
-      if (value === '1000') {
+      if (value === '350') {
+        void applyPreference({ camera_hold_time_ms: 350 });
+      } else if (value === '1000') {
         void applyPreference({ camera_hold_time_ms: 1000 });
       } else if (value === '1500') {
         void applyPreference({ camera_hold_time_ms: 1500 });

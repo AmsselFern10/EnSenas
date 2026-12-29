@@ -7,7 +7,8 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { Check, Lightbulb, XCircle } from 'phosphor-react-native';
+import { Check, Lightbulb, MagnifyingGlassPlus, XCircle } from 'phosphor-react-native';
+import type { Sena } from '@/data/supabase/types';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import {
   MOTION_DURATION,
@@ -29,9 +30,9 @@ import {
   useBoardViewport,
 } from '../../hooks/useBoardViewport';
 import { SignMediaPresenter } from '../SignMediaPresenter';
+import { SignQuickPreviewModal } from '../SignQuickPreviewModal';
 
-const MIN_CARD_HEIGHT = 56;
-const VIRTUAL_COMPACT_MEDIA_SIZE = 116;
+const MIN_CARD_HEIGHT = 112;
 
 interface OddOneOutBoardProps {
   question: OddOneOutQuestion;
@@ -55,6 +56,7 @@ interface SignOptionCardProps {
   isIntruder: boolean;
   interactionResetNonce: number;
   onPressCard: (signId: string) => void;
+  onPreviewSign: (sign: Sena, optionNumber: number) => void;
 }
 
 const SignOptionCard = memo(function SignOptionCard({
@@ -71,6 +73,7 @@ const SignOptionCard = memo(function SignOptionCard({
   isIntruder,
   interactionResetNonce,
   onPressCard,
+  onPreviewSign,
 }: SignOptionCardProps) {
   const {
     colors,
@@ -343,19 +346,7 @@ const SignOptionCard = memo(function SignOptionCard({
       : borderWidth;
 
   const showBadge = isFeedbackPhase && (isIntruder || isSelected);
-  const tilePadding =
-    cardTier === 'compact' ? SPACING.xs : cardTier === 'normal' ? SPACING.sm : SPACING.md;
-  const footerReserved = isFeedbackPhase ? (cardTier === 'compact' ? 32 : 40) : 26;
-  const availableMediaWidth = Math.max(48, cardWidth - tilePadding * 2);
-  const availableMediaHeight = Math.max(
-    28,
-    cardHeight - tilePadding * 2 - footerReserved - SPACING.xs,
-  );
-  const mediaFitScale = Math.min(
-    1,
-    availableMediaWidth / VIRTUAL_COMPACT_MEDIA_SIZE,
-    availableMediaHeight / VIRTUAL_COMPACT_MEDIA_SIZE,
-  );
+  const tilePadding = cardTier === 'compact' ? SPACING.xs : SPACING.xs + 2;
 
   const accessibilityLabel = isFeedbackPhase
     ? `${option.revealLabel}, ${
@@ -371,133 +362,145 @@ const SignOptionCard = memo(function SignOptionCard({
 
   return (
     <Animated.View style={[{ width: cardWidth, height: cardHeight }, cardAnimatedStyle]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        accessibilityHint={
-          disabled ? undefined : 'Toca para elegir esta seña'
-        }
-        accessibilityState={{
-          disabled,
-          selected: isSelected,
-        }}
-        disabled={disabled}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={() => {
-          if (disabled) return;
-          triggerSelectionHaptic();
-          onPressCard(option.id);
-        }}
-        style={({ pressed }) => [
-          styles.visualCard,
-          {
-            width: cardWidth,
-            height: cardHeight,
-            minHeight: MIN_CARD_HEIGHT,
-            padding: tilePadding,
-            backgroundColor: bg,
-            borderColor: border,
-            borderWidth: resolvedBorderWidth,
-            opacity: pressed && reducedMotion && !disabled ? 0.78 : 1,
-          },
-        ]}
-      >
-        <View
-          pointerEvents="none"
-          style={[
-            styles.mediaViewport,
+      <View style={styles.cardShell}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint={
+            disabled ? undefined : 'Toca para elegir esta seña'
+          }
+          accessibilityState={{
+            disabled,
+            selected: isSelected,
+          }}
+          disabled={disabled}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          onPress={() => {
+            if (disabled) return;
+            triggerSelectionHaptic();
+            onPressCard(option.id);
+          }}
+          style={({ pressed }) => [
+            styles.visualCard,
             {
-              width: availableMediaWidth,
-              height: availableMediaHeight,
+              width: cardWidth,
+              height: cardHeight,
+              minHeight: MIN_CARD_HEIGHT,
+              padding: tilePadding,
+              backgroundColor: bg,
+              borderColor: border,
+              borderWidth: resolvedBorderWidth,
+              opacity: pressed && reducedMotion && !disabled ? 0.78 : 1,
             },
           ]}
         >
-          <View
-            style={[
-              styles.mediaVirtualBox,
-              {
-                width: VIRTUAL_COMPACT_MEDIA_SIZE,
-                height: VIRTUAL_COMPACT_MEDIA_SIZE,
-                transform: [{ scale: mediaFitScale }],
-              },
-            ]}
-          >
+          <View pointerEvents="none" style={styles.mediaViewport}>
             <SignMediaPresenter
               sena={option.sign}
               mediaMode="image"
+              surface="tile"
               hideTextLabels
               compact
             />
           </View>
-        </View>
 
-        {isFeedbackPhase ? (
-          <Animated.View style={[styles.revealFooter, revealAnimatedStyle]}>
-            <View style={styles.revealTextCol}>
-              <Text
-                numberOfLines={2}
-                adjustsFontSizeToFit
-                minimumFontScale={0.78}
-                style={[
-                  styles.revealTitle,
-                  {
-                    color: colors.textPrimary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                {option.revealLabel}
-              </Text>
-              {statusText ? (
+          {isFeedbackPhase ? (
+            <Animated.View style={[styles.revealFooter, revealAnimatedStyle]}>
+              <View style={styles.revealTextCol}>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   adjustsFontSizeToFit
                   minimumFontScale={0.78}
                   style={[
-                    styles.statusText,
+                    styles.revealTitle,
                     {
-                      color: statusColor,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      color: colors.textPrimary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
                     },
                   ]}
                 >
-                  {statusText}
+                  {option.revealLabel}
                 </Text>
-              ) : null}
-            </View>
+                {statusText ? (
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[
+                      styles.statusText,
+                      {
+                        color: statusColor,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      },
+                    ]}
+                  >
+                    {statusText}
+                  </Text>
+                ) : null}
+              </View>
 
-            {showBadge ? (
-              <Animated.View style={badgeAnimatedStyle}>
-                {isIntruder ? (
-                  <Check size={18} color={colors.success} weight="bold" />
-                ) : (
-                  <XCircle size={18} color={colors.warningText} weight="fill" />
-                )}
-              </Animated.View>
-            ) : null}
-          </Animated.View>
-        ) : (
-          <View style={styles.neutralFooter}>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={[
-                styles.neutralIndexText,
-                {
-                  color: colors.textSecondary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                },
-              ]}
-            >
-              {`Seña ${optionIndex + 1}`}
-            </Text>
-          </View>
-        )}
-      </Pressable>
+              {showBadge ? (
+                <Animated.View style={badgeAnimatedStyle}>
+                  {isIntruder ? (
+                    <Check size={18} color={colors.success} weight="bold" />
+                  ) : (
+                    <XCircle size={18} color={colors.warningText} weight="fill" />
+                  )}
+                </Animated.View>
+              ) : null}
+            </Animated.View>
+          ) : null}
+        </Pressable>
+
+        <View
+          pointerEvents="none"
+          style={[
+            styles.indexCornerBadge,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.indexCornerText,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label - 1, 'label'),
+              },
+            ]}
+          >
+            {optionIndex + 1}
+          </Text>
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Ampliar vista de la seña ${optionIndex + 1}`}
+          accessibilityHint="Abre la seña en grande sin responder"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          onPress={() => {
+            triggerSelectionHaptic();
+            onPreviewSign(option.sign, optionIndex + 1);
+          }}
+          style={({ pressed }) => [
+            styles.zoomCornerBtn,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <MagnifyingGlassPlus size={16} color={colors.textPrimary} weight="bold" />
+        </Pressable>
+      </View>
     </Animated.View>
   );
 });
@@ -528,6 +531,10 @@ export const OddOneOutBoard = memo(function OddOneOutBoard({
   const [hintVisible, setHintVisible] = useState(false);
   const [hintFocused, setHintFocused] = useState(false);
   const [interactionResetNonce, setInteractionResetNonce] = useState(0);
+  const [previewTarget, setPreviewTarget] = useState<{
+    sena: Sena;
+    optionNumber: number;
+  } | null>(null);
 
   // Candado síncrono anti-carrera entre toque doble y agotamiento del reloj
   const answerLockRef = useRef(false);
@@ -536,6 +543,7 @@ export const OddOneOutBoard = memo(function OddOneOutBoard({
   useEffect(() => {
     answerLockRef.current = false;
     setHintVisible(false);
+    setPreviewTarget(null);
     hintButtonScale.value = 1;
   }, [hintButtonScale, question.index, question.questionId]);
 
@@ -570,6 +578,10 @@ export const OddOneOutBoard = memo(function OddOneOutBoard({
     [isFeedbackPhase, onSelectOption],
   );
 
+  const handlePreviewSign = useCallback((sena: Sena, optionNumber: number) => {
+    setPreviewTarget({ sena, optionNumber });
+  }, []);
+
   const handleToggleHint = useCallback(() => {
     if (isFeedbackPhase) return;
     triggerSelectionHaptic();
@@ -596,7 +608,9 @@ export const OddOneOutBoard = memo(function OddOneOutBoard({
     viewport.isWideLayout && viewport.windowWidth >= 560
       ? isSixCardRound
         ? 3
-        : 4
+        : viewport.windowWidth >= 900
+          ? 4
+          : 2
       : 2;
   const rows = Math.max(1, Math.ceil(question.options.length / cols));
   const cardWidth = Math.max(
@@ -658,6 +672,7 @@ export const OddOneOutBoard = memo(function OddOneOutBoard({
             isIntruder={intruderIdSet.has(opt.id)}
             interactionResetNonce={interactionResetNonce}
             onPressCard={handleCardPress}
+            onPreviewSign={handlePreviewSign}
           />
         );
       })}
@@ -840,6 +855,14 @@ export const OddOneOutBoard = memo(function OddOneOutBoard({
       >
         {gridRowsContent}
       </View>
+
+      <SignQuickPreviewModal
+        visible={previewTarget !== null}
+        sena={previewTarget?.sena ?? null}
+        title={previewTarget ? `Seña ${previewTarget.optionNumber}` : 'Vista ampliada'}
+        hideTextLabels={!isFeedbackPhase}
+        onClose={() => setPreviewTarget(null)}
+      />
     </View>
   );
 });
@@ -914,6 +937,10 @@ const styles = StyleSheet.create({
   gridRowCentered: {
     justifyContent: 'center',
   },
+  cardShell: {
+    flex: 1,
+    position: 'relative',
+  },
   visualCard: {
     minHeight: MIN_CARD_HEIGHT,
     borderRadius: RADII.cardLarge,
@@ -922,24 +949,37 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   mediaViewport: {
+    flex: 1,
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    alignSelf: 'center',
+    borderRadius: RADII.button,
   },
-  mediaVirtualBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  neutralFooter: {
-    minHeight: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
+  indexCornerBadge: {
+    position: 'absolute',
+    top: SPACING.xs + 2,
+    left: SPACING.xs + 2,
+    minWidth: 24,
+    height: 24,
     paddingHorizontal: SPACING.xs,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  neutralIndexText: {
-    fontFamily: FONT_FAMILY.medium,
+  indexCornerText: {
+    fontFamily: FONT_FAMILY.bold,
     fontVariant: ['tabular-nums'],
+  },
+  zoomCornerBtn: {
+    position: 'absolute',
+    top: SPACING.xs + 2,
+    right: SPACING.xs + 2,
+    width: 34,
+    height: 34,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   revealFooter: {
     minHeight: 38,

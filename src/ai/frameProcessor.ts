@@ -442,12 +442,12 @@ export class LsnRecognizer {
   }
 
   /**
-   * Configura el tiempo de confirmación temporal en milisegundos (`1000 | 1500 | 2000`).
+   * Configura el tiempo de confirmación temporal en milisegundos (`350 | 1000 | 1500 | 2000`).
    * Pasar `null` restaura el modo clásico de frames para compatibilidad de pruebas.
    */
   setHoldTimeMs(ms: number | null): void {
     const normalized =
-      ms === 1000 || ms === 1500 || ms === 2000 ? ms : null;
+      ms === 350 || ms === 1000 || ms === 1500 || ms === 2000 ? ms : null;
     if (this.holdTimeMs === normalized) return;
     this.holdTimeMs = normalized;
     this.staticHoldCand = '';
@@ -459,6 +459,12 @@ export class LsnRecognizer {
 
   getHoldTimeMs(): number | null {
     return this.holdTimeMs;
+  }
+
+  /** Indica si la seña estática dada ya se emitió y espera relajación/cambio para re-armarse. */
+  isStaticLocked(glosa: string): boolean {
+    if (this.lockedStatic === null) return false;
+    return canonGlosa(this.lockedStatic) === canonGlosa(glosa);
   }
 
   reset(clearAccumulators = false): void {
@@ -527,9 +533,15 @@ export class LsnRecognizer {
     const isNumDom = domain === 'NUMEROS' || domain === 'NUMEROS_COMPUESTOS';
 
     if (!dom) {
-      this.pendingDynamicConfirm = null;
-      this.staticHoldCand = '';
-      this.staticHoldStartTs = null;
+      // Ventana de gracia corta (280 ms) para no reiniciar el hold por un solo
+      // frame borroso en cámaras frontales de gama baja.
+      const missedTooLong =
+        this.lastHandTs === 0 || nowSeconds - this.lastHandTs >= 0.28;
+      if (missedTooLong) {
+        this.pendingDynamicConfirm = null;
+        this.staticHoldCand = '';
+        this.staticHoldStartTs = null;
+      }
       if (isNumDom && this.palmTaps === 1) {
         if (nowSeconds - this.lastTapTs >= LSN_CONSTANTS.VENTANA_SEGUNDO_TAP_S) {
           const ev = this.registerEmission(
@@ -863,8 +875,11 @@ export class LsnRecognizer {
     let emitted: LsnEmittedEvent | null = null;
     let fingerVelActive = false;
     if (this.buffer.length >= 3) {
-      const prev = this.buffer[this.buffer.length - 2].vec63;
-      const curr = this.buffer[this.buffer.length - 1].vec63;
+      const prevBuf = this.buffer[this.buffer.length - 2];
+      const currBuf = this.buffer[this.buffer.length - 1];
+      const dtFrames = Math.max(0.5, Math.min(10, (currBuf.ts - prevBuf.ts) * 30));
+      const prev = prevBuf.vec63;
+      const curr = currBuf.vec63;
       const disp: number[] = [];
       for (let i = 0; i < 21; i += 1) {
         const o = i * 3;
@@ -873,7 +888,7 @@ export class LsnRecognizer {
         );
       }
       disp.sort((a, b) => a - b);
-      fingerVelActive = (disp[19] + disp[20]) / 2 >= 0.11;
+      fingerVelActive = (disp[19] + disp[20]) / (2 * dtFrames) >= 0.11;
     }
 
     if (
@@ -992,82 +1007,26 @@ export class LsnRecognizer {
 
         const gestureElapsedS =
           this.gestureStartTs !== null ? Math.max(0, nowSeconds - this.gestureStartTs) : 0;
-        const holdTargetS = this.holdTimeMs !== null ? this.holdTimeMs / 1000 : null;
 
+        // Las señas dinámicas se emiten en cuanto finaliza y valida su trazo
+        // completo (sin retener al usuario en espera artificial post-trazo).
         if (endByPeak) {
-          if (
-            holdTargetS !== null &&
-            gestureElapsedS < holdTargetS &&
-            !CLASES_NEGATIVAS_DIN.has(this.peakGlosa) &&
-            !this.suppressPostDin.has(this.peakGlosa) &&
-            isLabelAllowedInDomain(this.peakGlosa, domain)
-          ) {
-            if (this.target !== null && canonGlosa(this.peakGlosa) !== this.target) {
-              this.lastRejected = {
-                glosa: canonGlosa(this.peakGlosa),
-                confidence: this.dinConf,
-                ts: nowSeconds,
-              };
-            } else {
-              this.pendingDynamicConfirm = {
-                glosa: this.peakGlosa,
-                confidence: this.dinConf,
-                branch: 'DIN',
-                domain,
-                startedAtS: this.gestureStartTs ?? nowSeconds,
-                targetDurationS: holdTargetS,
-              };
-              this.lockedStatic = gEst;
-            }
-          } else {
-            emitted = this.registerEmission(
-              this.peakGlosa,
-              this.dinConf,
-              'DIN',
-              domain,
-              nowSeconds,
-            );
-            this.lockedStatic = gEst;
-          }
+          emitted = this.registerEmission(
+            this.peakGlosa,
+            this.dinConf,
+            'DIN',
+            domain,
+            nowSeconds,
+          );
+          this.lockedStatic = gEst;
         } else if (endByPause || endByCap) {
-          const prevGlosa = this.lastGlosa;
-          const finalized = this.finalizeGesture(domain, nowSeconds, base !== null);
-          if (finalized && holdTargetS !== null && gestureElapsedS < holdTargetS) {
-            this.lastGlosa = prevGlosa;
-            this.pendingDynamicConfirm = {
-              glosa: finalized.glosa,
-              confidence: finalized.confidence,
-              branch: finalized.branch,
-              domain,
-              startedAtS: this.gestureStartTs ?? nowSeconds,
-              targetDurationS: holdTargetS,
-            };
-          } else {
-            emitted = finalized;
-          }
+          emitted = this.finalizeGesture(domain, nowSeconds, base !== null);
         }
 
         if (endByPeak || endByPause || endByCap) {
-          const pendingNow = this.pendingDynamicConfirm;
-          if (emitted || pendingNow) this.staticHist = [];
+          this.pendingDynamicConfirm = null;
+          if (emitted) this.staticHist = [];
           this.clearGestureState();
-          if (pendingNow) {
-            const pProg = Math.max(
-              0,
-              Math.min(1, (nowSeconds - pendingNow.startedAtS) / pendingNow.targetDurationS),
-            );
-            this.state = 'MOVING';
-            return this.result(
-              'MOVING',
-              pendingNow.glosa,
-              pendingNow.confidence,
-              pendingNow.branch,
-              null,
-              activity,
-              0,
-              pProg,
-            );
-          }
           if (emitted) {
             this.cooldownUntil = nowSeconds + LSN_CONSTANTS.COOLDOWN_DIN_S;
             this.state = 'COOLDOWN';
@@ -1107,9 +1066,10 @@ export class LsnRecognizer {
           null,
           activity,
           0,
-          holdTargetS !== null
-            ? Math.max(0, Math.min(1, gestureElapsedS / holdTargetS))
-            : Math.min(1, this.gestureBuf.length / 30),
+          Math.max(
+            0,
+            Math.min(1, Math.max(this.gestureBuf.length / 30, gestureElapsedS / 0.9)),
+          ),
         );
       }
     }
@@ -1419,19 +1379,23 @@ export class LsnRecognizer {
     const rec = this.buffer.slice(-6);
     const escM = Math.max(median(rec.map((r) => r.scale)), 1e-3);
 
-    const pts = rec.slice(-4).map((r) => r.vec63);
+    const tail4 = rec.slice(-4);
     const rmsVals: number[] = [];
     const top3Vals: number[] = [];
-    for (let t = 1; t < pts.length; t += 1) {
+    for (let t = 1; t < tail4.length; t += 1) {
+      const dtFrames = Math.max(0.5, Math.min(10, (tail4[t].ts - tail4[t - 1].ts) * 30));
       const ds: number[] = [];
       let sum = 0;
+      const cur = tail4[t].vec63;
+      const prev = tail4[t - 1].vec63;
       for (let i = 0; i < 21; i += 1) {
         const o = i * 3;
-        const d = norm3(
-          pts[t][o] - pts[t - 1][o],
-          pts[t][o + 1] - pts[t - 1][o + 1],
-          (pts[t][o + 2] - pts[t - 1][o + 2]) * 0.35,
-        );
+        const d =
+          norm3(
+            cur[o] - prev[o],
+            cur[o + 1] - prev[o + 1],
+            (cur[o + 2] - prev[o + 2]) * 0.35,
+          ) / dtFrames;
         ds.push(d);
         sum += d;
       }
@@ -1449,13 +1413,16 @@ export class LsnRecognizer {
         : 0;
     const velDedos = Math.max(velDedosProm, velDedoUnico);
 
-    const w4 = rec.slice(-4).map((r) => r.wristRaw);
-    let sumDw = 0;
-    for (let i = 1; i < w4.length; i += 1) {
-      const d = norm2(w4[i][0] - w4[i - 1][0], w4[i][1] - w4[i - 1][1]);
-      if (d <= LSN_CONSTANTS.MAX_SESGO_SALTO_WRIST) sumDw += d;
+    let sumDwNorm = 0;
+    for (let i = 1; i < tail4.length; i += 1) {
+      const dtFrames = Math.max(0.5, Math.min(10, (tail4[i].ts - tail4[i - 1].ts) * 30));
+      const d = norm2(
+        tail4[i].wristRaw[0] - tail4[i - 1].wristRaw[0],
+        tail4[i].wristRaw[1] - tail4[i - 1].wristRaw[1],
+      );
+      if (d <= LSN_CONSTANTS.MAX_SESGO_SALTO_WRIST) sumDwNorm += d / dtFrames;
     }
-    const velMuneca = (sumDw / (w4.length - 1)) / escM;
+    const velMuneca = (sumDwNorm / (tail4.length - 1)) / escM;
 
     let sx = 0;
     let sy = 0;

@@ -194,7 +194,7 @@ function isValidDictionaryCache(data: unknown): data is DictionaryCachePayload {
   );
 }
 
-function mergeSeedRowsById<T extends { id: string }>(
+function mergeSeedRowsById<T extends { id: string; activo?: boolean }>(
   existing: readonly T[],
   bundled: readonly T[],
 ): T[] {
@@ -203,6 +203,12 @@ function mergeSeedRowsById<T extends { id: string }>(
     map.set(row.id, row);
   }
   for (const row of bundled) {
+    const prev = map.get(row.id);
+    // Preserva bajas lógicas/tombstones locales al subir seed.version para no
+    // resucitar contenido ya eliminado en la nube.
+    if (prev && prev.activo === false) {
+      continue;
+    }
     map.set(row.id, row);
   }
   return Array.from(map.values());

@@ -13,7 +13,7 @@ export type Json =
 
 export type TemaApp = 'SISTEMA' | 'CLARO' | 'OSCURO';
 export type TextScale = 'NORMAL' | 'GRANDE' | 'EXTRA_GRANDE';
-export type CameraHoldTimeMs = 1000 | 1500 | 2000;
+export type CameraHoldTimeMs = 350 | 1000 | 1500 | 2000;
 export type CategoriaGrupo = 'BASICAS' | 'INTERACCION' | 'ENTORNO';
 export type SenaTipo = 'ESTATICA' | 'DINAMICA';
 export type TipoRecursoMedia = 'VIDEO' | 'AVATAR' | 'IMAGEN';

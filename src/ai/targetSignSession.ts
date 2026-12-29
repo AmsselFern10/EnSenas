@@ -73,6 +73,8 @@ export interface TargetSessionInput {
   targetProb: number;
   /** Último rechazo del motor por no coincidir con el objetivo. */
   rejected: { glosa: string; confidence: number; ts: number } | null;
+  /** `true` si la seña estática ya se emitió y espera relajación/cambio para re-armar. */
+  lockedForTarget?: boolean;
 }
 
 const STICKY_REP_S = 1.8;
@@ -316,6 +318,15 @@ export class TargetSignSession {
         tone: 'adjust',
         message: 'Falta movimiento: «' + this.target + '» es una seña con trazo.',
         tip: this.guidance.generalTip,
+      };
+    }
+
+    if (input.lockedForTarget && this.reps > 0 && this.reps < this.goal) {
+      return {
+        kind: 'hold_steady',
+        tone: 'adjust',
+        message: 'Baja o relaja la mano un instante para la siguiente repetición.',
+        tip: `Después repite la seña «${this.target}» para completar ${this.goal} de ${this.goal}.`,
       };
     }
 

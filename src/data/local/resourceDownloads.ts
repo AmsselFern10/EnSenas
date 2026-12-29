@@ -500,9 +500,9 @@ export function createResourceDownloadsManager(
         const expectedBytes =
           typeof resource.tamano_bytes === 'number' && resource.tamano_bytes > 0
             ? resource.tamano_bytes
-            : 0;
+            : 2 * 1024 * 1024;
 
-        if (fsAdapter.getAvailableDiskBytes && expectedBytes > 0) {
+        if (fsAdapter.getAvailableDiskBytes) {
           const freeBytes = await fsAdapter.getAvailableDiskBytes();
           if (freeBytes !== null && freeBytes < expectedBytes + MIN_FREE_DISK_RESERVE_BYTES) {
             throw new Error(

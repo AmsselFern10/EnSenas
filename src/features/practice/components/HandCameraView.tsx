@@ -31,6 +31,7 @@ interface NativeHandCameraProps extends ViewProps {
   mirror: boolean;
   showLandmarks: boolean;
   confirmed: boolean;
+  numHands: number;
   onHandsDetected?: (event: NativeSyntheticEvent<HandsDetectedPayload>) => void;
   onCameraError?: (event: NativeSyntheticEvent<CameraErrorPayload>) => void;
 }
@@ -56,12 +57,15 @@ export interface HandCameraViewProps extends ViewProps {
   mirror?: boolean;
   showLandmarks?: boolean;
   confirmed?: boolean;
+  numHands?: 1 | 2;
   onHandsDetected?: (payload: HandsDetectedPayload) => void;
   onCameraError?: (message: string) => void;
 }
 
 /**
- * Vista de cámara en vivo con MediaPipe Hand Landmarker (`numHands = 2`) en RAM.
+ * Vista de cámara en vivo con MediaPipe Hand Landmarker en RAM.
+ * Usa `numHands = 1` en modos unimanuales (Alfabeto/Deletreo) para activar ROI
+ * tracking rápido en gama baja y `numHands = 2` solo en Números/bimanuales.
  * Si el binario nativo aún no ha sido recompilado, renderiza un contenedor
  * neutro sin lanzar excepciones.
  */
@@ -71,6 +75,7 @@ export function HandCameraView({
   mirror = true,
   showLandmarks = true,
   confirmed = false,
+  numHands = 2,
   onHandsDetected,
   onCameraError,
   style,
@@ -88,6 +93,7 @@ export function HandCameraView({
       mirror={mirror}
       showLandmarks={showLandmarks}
       confirmed={confirmed}
+      numHands={numHands}
       onHandsDetected={
         onHandsDetected
           ? (event) => onHandsDetected(event.nativeEvent)

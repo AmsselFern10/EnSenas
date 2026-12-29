@@ -30,6 +30,11 @@ import {
 import type { MultimediaSena, Sena } from '@/data/supabase/types';
 import { HandSignIcon } from '@/ui/components/HandSignIcon';
 import { IconButton } from '@/ui/components/IconButton';
+import {
+  isLsnDynamicLetter,
+  LsnAlphabetVector,
+  resolveLsnAlphabetTokenFromSign,
+} from '@/ui/components/LsnAlphabetVector';
 import { MetaChip } from '@/ui/components/MetaChip';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { MOTION_DURATION, MOTION_EASING } from '@/ui/tokens/motion';
@@ -69,9 +74,54 @@ export interface SignMediaPresenterProps {
   showSpeedToggle?: boolean;
   showReplayButton?: boolean;
   defaultPlaybackRate?: VideoPlaybackSpeed;
+  /**
+   * Variante visual de superficie: `'card'` (default) para tarjetas principales
+   * o `'tile'` para casillas de cuadrícula (escala vectores e íconos según el lado real).
+   */
+  surface?: 'card' | 'tile';
   compact?: boolean;
   paused?: boolean;
   onReadyStateChange?: (state: SignMediaLoadState) => void;
+}
+
+export interface PrefetchSignMediaOptions {
+  isOnline: boolean;
+  wifiOnly: boolean;
+  signal?: AbortSignal;
+}
+
+/**
+ * Precarga ligera del primer candidato multimedia de la siguiente ronda.
+ * Silencia errores porque la resolución real se reintenta al montar la pantalla.
+ */
+export function prefetchSignMediaCandidate(
+  sena: Sena | null | undefined,
+  allMedia: readonly MultimediaSena[],
+  mediaMode: SignPresenterMediaMode,
+  options: PrefetchSignMediaOptions,
+): void {
+  if (!sena || !options.isOnline || options.signal?.aborted) return;
+  const [firstCandidate] = buildMediaFallbackChain(sena.id, allMedia, mediaMode);
+  if (!firstCandidate) return;
+
+  if (firstCandidate.kind === 'poster') {
+    void dictionaryRepository
+      .resolveStoragePathResource(firstCandidate.storagePath, {
+        updatedAt: firstCandidate.updatedAt,
+        allowNetwork: options.isOnline,
+        wifiOnly: options.wifiOnly,
+        signal: options.signal,
+      })
+      .catch(() => {});
+  } else {
+    void dictionaryRepository
+      .resolveMediaResource(firstCandidate.media, {
+        allowNetwork: options.isOnline,
+        wifiOnly: options.wifiOnly,
+        signal: options.signal,
+      })
+      .catch(() => {});
+  }
 }
 
 const EMPTY_MULTIMEDIA: readonly MultimediaSena[] = [];
@@ -109,6 +159,7 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
   showSpeedToggle = false,
   showReplayButton = false,
   defaultPlaybackRate = VIDEO_PLAYBACK_SPEEDS.normal,
+  surface = 'card',
   compact = false,
   paused = false,
   onReadyStateChange,
@@ -117,6 +168,9 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
     useAppTheme();
   const { height: windowHeight } = useWindowDimensions();
   const isCompactHeight = windowHeight < 680;
+  const isTileSurface = surface === 'tile';
+  const alphabetToken = useMemo(() => resolveLsnAlphabetTokenFromSign(sena), [sena]);
+  const hasVectorFallback = Boolean(alphabetToken);
   const playbackCtx = useGamePlayback();
   const isOnline = isOnlineProp ?? playbackCtx.isOnline ?? false;
   const wifiOnly = wifiOnlyProp ?? playbackCtx.wifiOnly ?? true;
@@ -338,16 +392,18 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
 
   const isVideoReady = Boolean(
     activeUri &&
-      activeCandidate &&
-      (activeCandidate.kind === 'video' || activeCandidate.kind === 'avatar'),
+    activeCandidate &&
+    (activeCandidate.kind === 'video' || activeCandidate.kind === 'avatar'),
   );
   const isImageReady = Boolean(
     activeUri &&
-      activeCandidate &&
-      (activeCandidate.kind === 'image' || activeCandidate.kind === 'poster'),
+    activeCandidate &&
+    (activeCandidate.kind === 'image' || activeCandidate.kind === 'poster'),
   );
   const showReferentialChip =
-    (!isVideoReady && !isImageReady) || Boolean(activeCandidate?.esReferencial);
+    !isTileSurface &&
+    ((!isVideoReady && !isImageReady && !hasVectorFallback) ||
+      Boolean(activeCandidate?.esReferencial));
 
   const shouldShowControlsBar =
     !compact &&
@@ -356,22 +412,32 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
   return (
     <View
       style={[
-        styles.wrapper,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth,
-        },
+        isTileSurface ? styles.wrapperTile : styles.wrapper,
+        !isTileSurface
+          ? {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+            }
+          : null,
       ]}
     >
       <View
         style={[
           styles.stage,
-          compact ? styles.stageCompact : isCompactHeight ? styles.stageShortScreen : null,
+          isTileSurface
+            ? styles.stageTile
+            : compact
+              ? styles.stageCompact
+              : isCompactHeight
+                ? styles.stageShortScreen
+                : null,
           {
-            backgroundColor: isVideoReady
-              ? colors.cameraBackground
-              : colors.background,
+            backgroundColor: isTileSurface
+              ? 'transparent'
+              : isVideoReady
+                ? colors.cameraBackground
+                : colors.background,
           },
         ]}
       >
@@ -647,6 +713,11 @@ const styles = StyleSheet.create({
     borderRadius: RADII.cardLarge,
     overflow: 'hidden',
   },
+  wrapperTile: {
+    width: '100%',
+    height: '100%',
+    overflow: 'hidden',
+  },
   stage: {
     width: '100%',
     aspectRatio: 16 / 10,
@@ -654,6 +725,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  stageTile: {
+    width: '100%',
+    height: '100%',
+    aspectRatio: undefined,
+    minHeight: 0,
   },
   stageShortScreen: {
     aspectRatio: 16 / 8,

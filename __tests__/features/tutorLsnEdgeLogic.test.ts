@@ -965,4 +965,38 @@ describe('tutor-lsn core — matriz de aceptación (7 escenarios y RAG profundo)
       answer: OUT_OF_DOMAIN_REPLY,
     });
   });
+
+  test('Lote 2: seguimiento "Puedes resumir esa respuesta por favor" hereda tema del usuario y omite thinkingConfig en gemma', () => {
+    const history = [
+      { role: 'user' as const, text: 'Háblame de la Ley 675' },
+      {
+        role: 'assistant' as const,
+        text: 'El Lenguaje de Señas Nicaragüense (LSN) en Nicaragua cuenta con la Ley 675, que lo reconoce como lengua de la comunidad Sorda.',
+      },
+    ];
+    const analysis = analyzeTutorQuery('Puedes resumir esa respuesta por favor', history);
+    expect(analysis.isFollowUp).toBe(true);
+    expect(analysis.intent).toBe('summary');
+    expect(analysis.searchTokens).toEqual(expect.arrayContaining(['ley', '675']));
+    expect(analysis.searchTokens).not.toContain('puedes');
+
+    const ctx = searchVerifiedCatalog(
+      analysis.combinedSearchQuery,
+      EXTENDED_CATALOG,
+      analysis.searchTokens,
+    );
+    expect(evaluateQueryPolicy(analysis, ctx).kind).toBe('llm_catalog');
+
+    const gemmaBody = buildGoogleAiRequestBody('hola', true, 'gemma-4-26b-a4b-it') as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(gemmaBody.generationConfig.thinkingConfig).toBeUndefined();
+
+    const geminiBody = buildGoogleAiRequestBody('hola', true, 'gemini-3.5-flash-lite') as {
+      generationConfig: Record<string, unknown>;
+    };
+    expect(geminiBody.generationConfig.thinkingConfig).toEqual({
+      thinkingLevel: 'MINIMAL',
+    });
+  });
 });

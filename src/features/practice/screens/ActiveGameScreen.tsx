@@ -29,7 +29,6 @@ import {
   buildFeedbackCustomDetail,
 } from '../utils/activeGameHelpers';
 import { useGamePersistence } from '../hooks/useGamePersistence';
-import { useGameTimer } from '../hooks/useGameTimer';
 import {
   getDifficultyOption,
   getMinigameDefinition,
@@ -39,7 +38,12 @@ import type { MatchBoardProgressSnapshot } from '../components/boards/MatchPairs
 import { ConstructiveFeedbackFooter } from '../components/ConstructiveFeedbackFooter';
 import { GameBoardDispatcher } from '../components/GameBoardDispatcher';
 import { GameHeaderBar } from '../components/GameHeaderBar';
+import {
+  GameTimerPill,
+  type GameTimerPillHandle,
+} from '../components/GameTimerPill';
 import { ResultsSummaryView } from '../components/ResultsSummaryView';
+import { prefetchSignMediaCandidate } from '../components/SignMediaPresenter';
 import { GamePlaybackProvider } from '../hooks/GamePlaybackContext';
 
 export interface ActiveGameScreenProps {
@@ -160,6 +164,7 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
   const roundResolvedRef = useRef(false);
   const roundStartedAtRef = useRef<number>(Date.now());
   const sessionStartedAtRef = useRef<number>(Date.now());
+  const timerRef = useRef<GameTimerPillHandle | null>(null);
   const matchProgressRef = useRef<MatchBoardProgressSnapshot>({
     matchedPairKeys: [],
     mismatchedPairKeys: [],
@@ -460,13 +465,63 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     handleTrueFalseAnswer,
   ]);
 
-  const timer = useGameTimer({
-    enabled: config.withTimer && gameState.status === 'playing',
-    totalSeconds: config.timerSeconds,
-    paused: gameState.status !== 'playing' || exitConfirmVisible,
-    roundKey: `${config.gameMode}:${gameState.currentIndex}:${deckSeedNonce}`,
-    onTimeout: handleTimeout,
-  });
+  // Precarga ligera de la siguiente ronda durante la lectura de feedback
+  useEffect(() => {
+    if (gameState.status !== 'feedback' || !isOnline) return;
+    const nextIndex = gameState.currentIndex + 1;
+    if (nextIndex >= gameState.totalRounds) return;
+
+    const controller = new AbortController();
+    const opts = { isOnline, wifiOnly, signal: controller.signal };
+
+    if (config.gameMode === 'ADIVINA_SENA') {
+      prefetchSignMediaCandidate(
+        guessDeck?.questions[nextIndex]?.targetSign,
+        multimedia,
+        'video',
+        opts,
+      );
+    } else if (config.gameMode === 'VERDADERO_FALSO') {
+      prefetchSignMediaCandidate(
+        trueFalseDeck?.questions[nextIndex]?.shownSign,
+        multimedia,
+        'video',
+        opts,
+      );
+    } else if (config.gameMode === 'ASOCIACION_INVERSA') {
+      const nextQ = reverseDeck?.questions[nextIndex];
+      nextQ?.options.forEach((opt) => {
+        prefetchSignMediaCandidate(opt.sign, multimedia, 'image', opts);
+      });
+    } else if (config.gameMode === 'SELECCIONA_DIFERENTE') {
+      const nextQ = oddOneOutDeck?.questions[nextIndex];
+      nextQ?.options.forEach((opt) => {
+        prefetchSignMediaCandidate(opt.sign, multimedia, 'image', opts);
+      });
+    } else if (config.gameMode === 'EMPAREJA_SENA') {
+      const nextR = matchDeck?.questions[nextIndex];
+      nextR?.pairs.forEach((pair) => {
+        prefetchSignMediaCandidate(pair.sign, multimedia, 'image', opts);
+      });
+    }
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    config.gameMode,
+    gameState.currentIndex,
+    gameState.status,
+    gameState.totalRounds,
+    guessDeck,
+    isOnline,
+    matchDeck,
+    multimedia,
+    oddOneOutDeck,
+    reverseDeck,
+    trueFalseDeck,
+    wifiOnly,
+  ]);
 
   useGamePersistence({
     completed: gameState.status === 'completed',
@@ -481,47 +536,50 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
     isOnline,
   });
 
-  const { getElapsedMs, resetTimer, secondsLeft } = timer;
+  const getTimerElapsedMs = useCallback(
+    () => timerRef.current?.getElapsedMs() ?? Math.max(0, Date.now() - roundStartedAtRef.current),
+    [],
+  );
 
   const handleSelectGuessOption = useCallback(
     (signId: string) => {
-      handleGuessAnswer(signId, config.withTimer ? getElapsedMs() : undefined);
+      handleGuessAnswer(signId, config.withTimer ? getTimerElapsedMs() : undefined);
     },
-    [config.withTimer, getElapsedMs, handleGuessAnswer],
+    [config.withTimer, getTimerElapsedMs, handleGuessAnswer],
   );
 
   const handleSelectReverseOption = useCallback(
     (signId: string) => {
-      handleReverseAnswer(signId, config.withTimer ? getElapsedMs() : undefined);
+      handleReverseAnswer(signId, config.withTimer ? getTimerElapsedMs() : undefined);
     },
-    [config.withTimer, getElapsedMs, handleReverseAnswer],
+    [config.withTimer, getTimerElapsedMs, handleReverseAnswer],
   );
 
   const handleSelectTrueFalseChoice = useCallback(
     (choice: boolean) => {
-      handleTrueFalseAnswer(choice, config.withTimer ? getElapsedMs() : undefined);
+      handleTrueFalseAnswer(choice, config.withTimer ? getTimerElapsedMs() : undefined);
     },
-    [config.withTimer, getElapsedMs, handleTrueFalseAnswer],
+    [config.withTimer, getTimerElapsedMs, handleTrueFalseAnswer],
   );
 
   const handleSelectOddOneOutOption = useCallback(
     (signId: string) => {
       handleOddOneOutAnswer(
         signId,
-        config.withTimer ? getElapsedMs() : undefined,
+        config.withTimer ? getTimerElapsedMs() : undefined,
       );
     },
-    [config.withTimer, getElapsedMs, handleOddOneOutAnswer],
+    [config.withTimer, getTimerElapsedMs, handleOddOneOutAnswer],
   );
 
   const handleSubmitFingerspellingAnswer = useCallback(
     (assembledLetters: string[]) => {
       handleFingerspellingAnswer(
         assembledLetters,
-        config.withTimer ? getElapsedMs() : undefined,
+        config.withTimer ? getTimerElapsedMs() : undefined,
       );
     },
-    [config.withTimer, getElapsedMs, handleFingerspellingAnswer],
+    [config.withTimer, getTimerElapsedMs, handleFingerspellingAnswer],
   );
 
   const handleMatchBoardCompleted = useCallback(
@@ -529,10 +587,10 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
       finalizeMatchBoard(
         snapshot,
         false,
-        config.withTimer ? getElapsedMs() : undefined,
+        config.withTimer ? getTimerElapsedMs() : undefined,
       );
     },
-    [config.withTimer, finalizeMatchBoard, getElapsedMs],
+    [config.withTimer, finalizeMatchBoard, getTimerElapsedMs],
   );
 
   const handleContinueAfterFeedback = useCallback(() => {
@@ -581,8 +639,8 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
       attempts: [],
       usedDifficultyFallback: Boolean(activeDeck?.usedDifficultyFallback),
     });
-    resetTimer();
-  }, [activeDeck?.usedDifficultyFallback, activeTotalRounds, resetTimer]);
+    timerRef.current?.resetTimer();
+  }, [activeDeck?.usedDifficultyFallback, activeTotalRounds]);
 
   if (gameState.status === 'empty') {
     return (
@@ -667,7 +725,18 @@ export function ActiveGameScreen({ rawParams }: ActiveGameScreenProps) {
         totalRounds={gameState.totalRounds}
         correctCount={gameState.correctCount}
         withTimer={config.withTimer}
-        secondsLeft={secondsLeft}
+        timerSlot={
+          config.withTimer ? (
+            <GameTimerPill
+              ref={timerRef}
+              enabled={config.withTimer && gameState.status === 'playing'}
+              totalSeconds={config.timerSeconds}
+              paused={gameState.status !== 'playing' || exitConfirmVisible}
+              roundKey={`${config.gameMode}:${gameState.currentIndex}:${deckSeedNonce}`}
+              onTimeout={handleTimeout}
+            />
+          ) : undefined
+        }
         exitConfirmVisible={exitConfirmVisible}
         onRequestExit={() => setExitConfirmVisible(true)}
         onCancelExit={() => setExitConfirmVisible(false)}

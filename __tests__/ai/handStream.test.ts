@@ -70,4 +70,13 @@ describe('Paridad Android ↔ laptop — preprocesamiento del flujo de manos', (
     rs.push([hand(0)], 1);
     expect(rs.push([hand(1)], 0.9)).toHaveLength(0);
   });
+
+  test('gama baja (hueco de 0.35 s) interpola sin superar maxFramesPerPush = 3', () => {
+    const rs = new HandStreamResampler(30);
+    expect(rs.push([hand(0)], 0)).toHaveLength(1);
+    const out = rs.push([hand(1)], 0.35);
+    expect(out).toHaveLength(3);
+    expect(out[0].hands[0].landmarks[0].x).toBeGreaterThan(0);
+    expect(out[2].hands[0].landmarks[0].x).toBeCloseTo(1, 1);
+  });
 });

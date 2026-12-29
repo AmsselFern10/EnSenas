@@ -1,13 +1,13 @@
-export const MAX_BODY_BYTES = 8 * 1024;
+export const MAX_BODY_BYTES = 16 * 1024;
 export const MAX_QUESTION_LENGTH = 500;
 export const MAX_HISTORY_MESSAGES = 6;
-export const MAX_HISTORY_TEXT_LENGTH = 400;
+export const MAX_HISTORY_TEXT_LENGTH = 1_200;
 export const MAX_RECENT_CARD_KEYS = 12;
 export const RATE_LIMIT_MAX_REQUESTS = 15;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 export const TOTAL_LLM_BUDGET_MS = 10_000;
 export const PRIMARY_TIMEOUT_MS = 6_000;
-export const FALLBACK_MAX_TIMEOUT_MS = 4_000;
+export const FALLBACK_MAX_TIMEOUT_MS = 8_500;
 export const MIN_FALLBACK_BUDGET_MS = 1_200;
 export const LLM_MAX_OUTPUT_TOKENS = 1_050;
 
@@ -265,7 +265,9 @@ const SPANISH_STOP_WORDS = new Set<string>([
   'sido',
   'puedo',
   'puede',
+  'puedes',
   'pueden',
+  'podemos',
   'podria',
   'podrias',
   'quiero',
@@ -802,6 +804,7 @@ const FOLLOW_UP_PATTERNS: readonly RegExp[] = [
   /\b(?:lo\s+anterior|de\s+lo\s+anterior|lo\s+que\s+dijiste|eso\s+mismo|ese\s+tema|esa\s+misma|este\s+concepto|ese\s+concepto|este\s+termino|ese\s+termino|este\s+punto|esa\s+idea)\b/,
   /\b(?:mas\s+facil|mas\s+corto|mas\s+breve|mas\s+sencillo|mas\s+claro|mas\s+detalles|mas\s+info(?:rmacion)?|cuentame\s+mas|explica(?:me)?\s+mejor|desarrolla(?:lo|la)?|profundiza(?:r|lo|la)?|amplia(?:r|lo|la)?)\b/,
   /\b(?:resumelo|resumela|explicamelo|explicamela|repitelo|repite|continua(?:r)?)\b/,
+  /\bresum(?:e|ir|eme|elo|ela|ime)\b(?:\s+(?:esa|esta|la|tu|mi|el|un\s+poco|de\s+nuevo))?(?:\s+(?:respuesta|explicacion|info(?:rmacion)?|mensaje|texto|anterior))?/,
   /\b(?:cual\s+es\s+la\s+diferencia|que\s+diferencia\s+hay|en\s+que\s+se\s+diferencian|y\s+la\s+diferencia)\b/,
   /\b(?:y\s+esa|y\s+ese|esa\s+sena|ese\s+signo|la\s+misma|la\s+puedo|se\s+practica|tiene\s+camara|con\s+camara|y\s+por\s+que)\b/,
   /^(?:y\s+)?(?:en\s+camara|con\s+camara|se\s+puede\s+practicar|practicarla|resumemelo|resumeme\s+eso|explica\s+eso|otro\s+ejemplo|dame\s+un\s+ejemplo|dame\s+ejemplos|puedes\s+ampliar(?:lo|la)?)\b/,
@@ -1076,9 +1079,40 @@ function extractHistoryTopicTokens(
   const tokens: string[] = [];
   const seen = new Set<string>();
   // Prioriza los últimos mensajes (más recientes primero)
+  const GENERIC_TUTOR_FILLER = new Set([
+    'lenguaje',
+    'senas',
+    'sena',
+    'nicaraguense',
+    'nicaragua',
+    'lsn',
+  ]);
+
+  // Primero extrae tokens de mensajes del usuario (de más reciente a más antiguo)
+  // para evitar que frases genéricas del asistente desplacen el tema real.
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const msg = history[i];
-    if (!msg) continue;
+    if (!msg || msg.role !== 'user') continue;
+    const msgExpanded = expandChatAbbreviations(normalizeSpanishText(msg.text));
+    const msgTopics = extractTopicTokens(msgExpanded);
+    for (const t of msgTopics) {
+      if (!seen.has(t)) {
+        seen.add(t);
+        tokens.push(t);
+        if (tokens.length >= maxTokens) return tokens;
+      }
+    }
+  }
+
+  // Solo si el historial del usuario no aportó suficientes tokens específicos,
+  // complementa con glosas/conceptos del asistente evitando muletillas genéricas.
+  if (tokens.length >= 2) {
+    return tokens;
+  }
+
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const msg = history[i];
+    if (!msg || msg.role !== 'assistant') continue;
     // Detecta glosas en MAYÚSCULAS emitidas por el Tutor (ej. HOLA, AZUL, LETRA A)
     const upperMatches = msg.text.match(/\b[A-ZÁÉÍÓÚÑ]{2,}(?:\s+[A-ZÁÉÍÓÚÑ]{1,})?\b/g) ?? [];
     for (const gloss of upperMatches) {
@@ -1087,7 +1121,12 @@ function extractHistoryTopicTokens(
       }
       const norm = normalizeSpanishText(gloss);
       for (const word of norm.split(' ')) {
-        if (word.length < 2 || SPANISH_STOP_WORDS.has(word) || ACTION_VERBS.has(word)) {
+        if (
+          word.length < 2 ||
+          SPANISH_STOP_WORDS.has(word) ||
+          ACTION_VERBS.has(word) ||
+          GENERIC_TUTOR_FILLER.has(word)
+        ) {
           continue;
         }
         if (!seen.has(word)) {
@@ -1101,7 +1140,10 @@ function extractHistoryTopicTokens(
     const msgExpanded = expandChatAbbreviations(normalizeSpanishText(msg.text));
     const msgTopics = extractTopicTokens(msgExpanded);
     for (const t of msgTopics) {
-      if (msg.role === 'user' || DOMAIN_KEYWORDS.has(t) || NICARAGUA_DEPARTMENTS.has(t)) {
+      if (
+        (DOMAIN_KEYWORDS.has(t) || NICARAGUA_DEPARTMENTS.has(t)) &&
+        !GENERIC_TUTOR_FILLER.has(t)
+      ) {
         if (!seen.has(t)) {
           seen.add(t);
           tokens.push(t);
@@ -2529,12 +2571,20 @@ export function applyAllowlistToCards(
 export function buildGoogleAiRequestBody(
   promptText: string,
   useJsonSchema: boolean,
+  model?: string,
+  includeThinkingConfig = true,
 ): Record<string, unknown> {
+  const supportsMinimalThinking =
+    includeThinkingConfig && !/^gemma/i.test((model ?? '').trim());
   const generationConfig: Record<string, unknown> = {
     maxOutputTokens: LLM_MAX_OUTPUT_TOKENS,
-    thinkingConfig: {
-      thinkingLevel: 'MINIMAL',
-    },
+    ...(supportsMinimalThinking
+      ? {
+          thinkingConfig: {
+            thinkingLevel: 'MINIMAL',
+          },
+        }
+      : {}),
   };
 
   if (useJsonSchema) {
@@ -2576,6 +2626,7 @@ interface SingleModelAttemptResult {
   httpStatus: number;
   parsed?: ParsedLlmTutorOutput;
   schemaRejected?: boolean;
+  thinkingRejected?: boolean;
   rateLimited?: boolean;
 }
 
@@ -2585,6 +2636,7 @@ async function invokeSingleGoogleModel(params: {
   promptText: string;
   timeoutMs: number;
   useJsonSchema: boolean;
+  includeThinkingConfig?: boolean;
   fetchImpl: FetchLike;
 }): Promise<SingleModelAttemptResult> {
   const controller = new AbortController();
@@ -2599,7 +2651,12 @@ async function invokeSingleGoogleModel(params: {
         'x-goog-api-key': params.apiKey,
       },
       body: JSON.stringify(
-        buildGoogleAiRequestBody(params.promptText, params.useJsonSchema),
+        buildGoogleAiRequestBody(
+          params.promptText,
+          params.useJsonSchema,
+          params.model,
+          params.includeThinkingConfig ?? true,
+        ),
       ),
       signal: controller.signal,
     });
@@ -2612,6 +2669,8 @@ async function invokeSingleGoogleModel(params: {
         // Ignora error leyendo cuerpo de error
       }
       const lower = bodyText.toLowerCase();
+      const thinkingRejected =
+        response.status === 400 && lower.includes('thinking');
       const schemaRejected =
         response.status === 400 &&
         params.useJsonSchema &&
@@ -2624,6 +2683,7 @@ async function invokeSingleGoogleModel(params: {
         ok: false,
         httpStatus: response.status,
         schemaRejected,
+        thinkingRejected,
         rateLimited: response.status === 429,
       };
     }
@@ -2712,19 +2772,22 @@ export async function callGoogleAiWithFallback(params: {
     fetchImpl: params.fetchImpl,
   });
 
-  if (!primaryAttempt.ok && primaryAttempt.schemaRejected) {
+  if (!primaryAttempt.ok && (primaryAttempt.schemaRejected || primaryAttempt.thinkingRejected)) {
     const remainingForPrimary = Math.min(
       primaryTimeoutMs - (now() - startedAt),
       totalBudgetMs - (now() - startedAt),
     );
     if (remainingForPrimary >= minFallbackBudgetMs) {
-      primaryUsedJsonSchema = false;
+      if (primaryAttempt.schemaRejected) {
+        primaryUsedJsonSchema = false;
+      }
       primaryAttempt = await invokeSingleGoogleModel({
         model: primaryModel,
         apiKey: params.apiKey,
         promptText,
         timeoutMs: remainingForPrimary,
-        useJsonSchema: false,
+        useJsonSchema: primaryUsedJsonSchema,
+        includeThinkingConfig: !primaryAttempt.thinkingRejected,
         fetchImpl: params.fetchImpl,
       });
     }

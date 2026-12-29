@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import {
   CheckCircle,
@@ -172,7 +172,8 @@ export function ConfidenceProgressBar({
     Number.isFinite(holdTimeMs) &&
     holdTimeMs > 0 &&
     (engineState === 'STATIC_HOLD' || engineState === 'MOVING') &&
-    !isConfirmed;
+    !isConfirmed &&
+    modelsStatus !== 'loading';
 
   return (
     <View
@@ -216,7 +217,11 @@ export function ConfidenceProgressBar({
             />
           </Svg>
           <View style={styles.ringIconCenter}>
-            <Icon size={18} color={accentColor} weight="fill" />
+            {modelsStatus === 'loading' ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Icon size={18} color={accentColor} weight="fill" />
+            )}
           </View>
         </View>
 
@@ -243,7 +248,9 @@ export function ConfidenceProgressBar({
                 },
               ]}
             >
-              {`Sostén ${(holdTimeMs / 1000).toFixed(1)} s · ${progressPct}%`}
+              {holdTimeMs === 350
+                ? `Confirmación ágil · ${progressPct}%`
+                : `Sostén ${(holdTimeMs / 1000).toFixed(1)} s · ${progressPct}%`}
             </Text>
           ) : null}
         </View>

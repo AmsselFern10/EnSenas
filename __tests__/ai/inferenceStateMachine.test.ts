@@ -158,7 +158,7 @@ describe('Fase 3 — Motor de inferencia LSN (motor_inferencia_lsn.py → TS)', 
       expect(emittedAt!).toBeGreaterThanOrEqual(targetS - 1e-6);
     }
 
-    // Rama dinámica: no emite antes de `holdTimeMs` y avanza progreso continuo
+    // Rama dinámica: emite al completar el trazo sin espera artificial adicional
     const dynRecognizer = new LsnRecognizer({
       predictStaticProbs: () => [['I', 'J'], new Float32Array([0.2, 0.1])],
       predictStatic: () => ['I', 0.2],
@@ -185,7 +185,8 @@ describe('Fase 3 — Motor de inferencia LSN (motor_inferencia_lsn.py → TS)', 
     }
     expect(dynMovingSeen).toBe(true);
     if (dynEmittedAt !== null) {
-      expect(dynEmittedAt).toBeGreaterThanOrEqual(1.5 - 0.05);
+      expect(dynEmittedAt).toBeGreaterThan(0);
+      expect(dynEmittedAt).toBeLessThan(1.5);
     }
   });
 
@@ -722,5 +723,62 @@ describe('Lote 2 — Máscara estricta de dominio (Alfabeto/Deletreo vs Números
     }
     expect(dynCalls).toBeGreaterThan(1);
     expect(emittedNum).not.toContain('CH');
+  });
+
+  test('Lote 1 — modo Ágil (350 ms), baja cadencia (4 FPS), gracia !dom (280 ms) e isStaticLocked', () => {
+    const handsA: DetectedHand[] = [
+      { landmarks: buildNeutralHand(0.5, 0.52, 0.1), handedness: 'Right' },
+    ];
+    const rec = new LsnRecognizer({
+      predictStaticProbs: () => [['A', 'B'], new Float32Array([0.96, 0.04])],
+      predictStatic: () => ['A', 0.96],
+      predictDynamic: () => ['_ESTATICA', 0],
+    });
+    rec.setHoldTimeMs(350);
+    expect(rec.getHoldTimeMs()).toBe(350);
+    expect(rec.isStaticLocked('A')).toBe(false);
+
+    // Una sola caída transitoria de mano (<280 ms) no debe reiniciar el hold
+    rec.processHands(handsA, 'ALFABETO', 'ESTATICO', 0.0);
+    rec.processHands(handsA, 'ALFABETO', 'ESTATICO', 0.15);
+    rec.processHands([], 'ALFABETO', 'ESTATICO', 0.25); // gap 100 ms < 280 ms
+    const afterBriefDrop = rec.processHands(handsA, 'ALFABETO', 'ESTATICO', 0.4);
+    expect(afterBriefDrop.emittedEvent?.glosa).toBe('A');
+    expect(rec.isStaticLocked('A')).toBe(true);
+    expect(rec.isStaticLocked('B')).toBe(false);
+
+    // A 4 FPS (dt = 0.25 s) una mano estable no debe quedar secuestrada como MOVING
+    const recLowFps = new LsnRecognizer({
+      predictStaticProbs: () => [['A', 'B'], new Float32Array([0.96, 0.04])],
+      predictStatic: () => ['A', 0.96],
+      predictDynamic: () => ['_ESTATICA', 0],
+    });
+    recLowFps.setHoldTimeMs(1000);
+    let emittedLowFps = false;
+    let movedUnexpectedly = false;
+    for (let i = 0; i < 8; i += 1) {
+      const ts = i * 0.25;
+      const step = recLowFps.processHands(handsA, 'ALFABETO', 'ESTATICO', ts);
+      if (step.state === 'MOVING') movedUnexpectedly = true;
+      if (step.emittedEvent?.glosa === 'A') {
+        emittedLowFps = true;
+        break;
+      }
+    }
+    expect(movedUnexpectedly).toBe(false);
+    expect(emittedLowFps).toBe(true);
+
+    // Caída prolongada (>=280 ms) sí limpia el hold y no emite inmediatamente
+    const recLongDrop = new LsnRecognizer({
+      predictStaticProbs: () => [['A', 'B'], new Float32Array([0.96, 0.04])],
+      predictStatic: () => ['A', 0.96],
+      predictDynamic: () => ['_ESTATICA', 0],
+    });
+    recLongDrop.setHoldTimeMs(350);
+    recLongDrop.processHands(handsA, 'ALFABETO', 'ESTATICO', 0.0);
+    recLongDrop.processHands(handsA, 'ALFABETO', 'ESTATICO', 0.2);
+    recLongDrop.processHands([], 'ALFABETO', 'ESTATICO', 0.55); // gap 350 ms >= 280 ms
+    const afterLongDrop = recLongDrop.processHands(handsA, 'ALFABETO', 'ESTATICO', 0.6);
+    expect(afterLongDrop.emittedEvent).toBeNull();
   });
 });

@@ -2133,8 +2133,8 @@ export const communityRepository = {
         sanitizedHistory.push({
           role: item.role,
           text:
-            cleanText.length > 400
-              ? `${cleanText.slice(0, 399).trimEnd()}…`
+            cleanText.length > 1200
+              ? `${cleanText.slice(0, 1199).trimEnd()}…`
               : cleanText,
         });
       }

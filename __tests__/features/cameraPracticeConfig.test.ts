@@ -8,12 +8,13 @@ import {
 } from '@/features/practice/utils/cameraSessionConfig';
 
 describe('Fase 5 — Configuración de sesión de cámara IA', () => {
-  test('resolveCameraModelPlan carga cabeza especializada y dominio correcto por modo', () => {
+  test('resolveCameraModelPlan carga cabeza especializada, dominio y numHands correcto por modo', () => {
     expect(resolveCameraModelPlan('spelling', 'Alfabeto')).toEqual({
       domain: 'DELETREO',
       staticKind: 'static_alphabet',
       needsDynamic: true,
       activityCode: 'CAMARA_DELETREO',
+      numHands: 1,
     });
 
     expect(resolveCameraModelPlan('category', 'Números')).toEqual({
@@ -21,6 +22,7 @@ describe('Fase 5 — Configuración de sesión de cámara IA', () => {
       staticKind: 'static_numbers',
       needsDynamic: true,
       activityCode: 'CAMARA',
+      numHands: 2,
     });
 
     expect(resolveCameraModelPlan('category', 'Alfabeto')).toEqual({
@@ -28,6 +30,7 @@ describe('Fase 5 — Configuración de sesión de cámara IA', () => {
       staticKind: 'static_alphabet',
       needsDynamic: true,
       activityCode: 'CAMARA',
+      numHands: 1,
     });
 
     expect(resolveCameraModelPlan('sign', 'Números')).toEqual({
@@ -35,6 +38,37 @@ describe('Fase 5 — Configuración de sesión de cámara IA', () => {
       staticKind: 'static_numbers',
       needsDynamic: true,
       activityCode: 'CAMARA',
+      numHands: 2,
+    });
+
+    expect(
+      resolveCameraModelPlan('sign', 'Números', { glosa: 'UNO', tipo: 'ESTATICA' }),
+    ).toEqual({
+      domain: 'NUMEROS',
+      staticKind: 'static_numbers',
+      needsDynamic: false,
+      activityCode: 'CAMARA',
+      numHands: 1,
+    });
+
+    expect(
+      resolveCameraModelPlan('sign', 'Números', { glosa: '1000', tipo: 'DINAMICA' }),
+    ).toEqual({
+      domain: 'NUMEROS',
+      staticKind: 'static_numbers',
+      needsDynamic: true,
+      activityCode: 'CAMARA',
+      numHands: 2,
+    });
+
+    expect(
+      resolveCameraModelPlan('sign', 'Alfabeto', { glosa: 'LETRA A', tipo: 'ESTATICA' }),
+    ).toEqual({
+      domain: 'ALFABETO',
+      staticKind: 'static_alphabet',
+      needsDynamic: false,
+      activityCode: 'CAMARA',
+      numHands: 1,
     });
   });
 

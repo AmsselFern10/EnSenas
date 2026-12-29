@@ -14,6 +14,7 @@ import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
 
 export interface SpellingBufferBarProps {
   text: string;
+  disabled?: boolean;
   onSpace: () => void;
   onBackspace: () => void;
   onClear: () => void;
@@ -24,12 +25,14 @@ export interface SpellingBufferBarProps {
  */
 export function SpellingBufferBar({
   text,
+  disabled = false,
   onSpace,
   onBackspace,
   onClear,
 }: SpellingBufferBarProps) {
   const { colors, borderWidth, scaleFont } = useAppTheme();
   const hasText = text.length > 0;
+  const actionsEnabled = hasText && !disabled;
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   // Mantener siempre visible la última letra deletreada.
@@ -78,7 +81,7 @@ export function SpellingBufferBar({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Agregar espacio"
-          disabled={!hasText}
+          disabled={!actionsEnabled}
           onPress={onSpace}
           style={({ pressed }) => [
             styles.actionBtn,
@@ -86,7 +89,7 @@ export function SpellingBufferBar({
               backgroundColor: colors.headerGlassBg,
               borderColor: colors.headerGlassBorder,
               borderWidth,
-              opacity: !hasText ? 0.45 : pressed ? 0.8 : 1,
+              opacity: !actionsEnabled ? 0.45 : pressed ? 0.8 : 1,
             },
           ]}
         >
@@ -106,7 +109,7 @@ export function SpellingBufferBar({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Borrar última letra"
-          disabled={!hasText}
+          disabled={!actionsEnabled}
           onPress={onBackspace}
           style={({ pressed }) => [
             styles.iconActionBtn,
@@ -114,7 +117,7 @@ export function SpellingBufferBar({
               backgroundColor: colors.headerGlassBg,
               borderColor: colors.headerGlassBorder,
               borderWidth,
-              opacity: !hasText ? 0.45 : pressed ? 0.8 : 1,
+              opacity: !actionsEnabled ? 0.45 : pressed ? 0.8 : 1,
             },
           ]}
         >
@@ -124,7 +127,7 @@ export function SpellingBufferBar({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Limpiar texto"
-          disabled={!hasText}
+          disabled={!actionsEnabled}
           onPress={onClear}
           style={({ pressed }) => [
             styles.iconActionBtn,
@@ -132,7 +135,7 @@ export function SpellingBufferBar({
               backgroundColor: colors.headerGlassBg,
               borderColor: colors.headerGlassBorder,
               borderWidth,
-              opacity: !hasText ? 0.45 : pressed ? 0.8 : 1,
+              opacity: !actionsEnabled ? 0.45 : pressed ? 0.8 : 1,
             },
           ]}
         >

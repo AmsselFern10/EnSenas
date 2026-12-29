@@ -9,9 +9,8 @@ export const MISMATCH_HOLD_MS = 750;
 export const HINT_HIGHLIGHT_MS = 1500;
 export const LIVE_NOTICE_MS = 2200;
 
-export const MIN_CARD_HEIGHT = 56;
+export const MIN_CARD_HEIGHT = 96;
 export const LIVE_BANNER_HEIGHT = 54;
-export const VIRTUAL_COMPACT_MEDIA_SIZE = 116;
 
 export type CardVisualState =
   | 'hidden'
@@ -47,7 +46,8 @@ export function resolveGridColumns(
 
   let cols: number;
   if (safeTotal <= 4) {
-    cols = windowWidth >= 720 ? 4 : 2;
+    // En tablet (portrait 8″) 2×2 ofrece cartas más grandes y legibles que 4×1
+    cols = windowWidth >= 900 ? 4 : 2;
   } else if (safeTotal <= 6) {
     cols = 3;
   } else if (safeTotal <= 8) {

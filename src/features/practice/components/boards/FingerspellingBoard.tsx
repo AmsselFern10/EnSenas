@@ -471,101 +471,101 @@ export const FingerspellingBoard = memo(function FingerspellingBoard({
               </Text>
             </View>
 
-          {!isFeedbackPhase ? (
-            <Animated.View style={hintBtnStyle}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  hintVisible ? 'Ocultar pista' : 'Ver pista sin penalización'
-                }
-                accessibilityState={{ expanded: hintVisible }}
-                onFocus={() => setHintFocused(true)}
-                onBlur={() => setHintFocused(false)}
-                onPressIn={() => {
-                  if (reducedMotion) return;
-                  hintBtnScale.value = withTiming(MOTION_SCALE.pressed, {
-                    duration: MOTION_DURATION.press,
-                    easing: MOTION_EASING.easeOut,
-                  });
-                }}
-                onPressOut={() => {
-                  if (reducedMotion) {
-                    hintBtnScale.value = 1;
-                    return;
+            {!isFeedbackPhase ? (
+              <Animated.View style={hintBtnStyle}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    hintVisible ? 'Ocultar pista' : 'Ver pista sin penalización'
                   }
-                  hintBtnScale.value = withTiming(1, {
-                    duration: MOTION_DURATION.press,
-                    easing: MOTION_EASING.pressOut,
-                  });
-                }}
-                onPress={() => {
-                  triggerSelectionHaptic();
-                  setHintVisible((prev) => !prev);
-                }}
-                style={({ pressed }) => [
-                  styles.hintButton,
-                  {
-                    backgroundColor: hintVisible
-                      ? colors.secondarySoft
-                      : colors.chipNeutral,
-                    borderColor: hintFocused
-                      ? colors.primary
-                      : hintVisible
-                        ? colors.secondary
-                        : colors.border,
-                    borderWidth: hintFocused
-                      ? Math.max(borderWidth, 2)
-                      : borderWidth,
-                    opacity: pressed && reducedMotion ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <Lightbulb
-                  size={16}
-                  color={hintVisible ? colors.secondary : colors.textSecondary}
-                  weight="fill"
-                />
-                <Text
-                  style={[
-                    styles.hintButtonText,
+                  accessibilityState={{ expanded: hintVisible }}
+                  onFocus={() => setHintFocused(true)}
+                  onBlur={() => setHintFocused(false)}
+                  onPressIn={() => {
+                    if (reducedMotion) return;
+                    hintBtnScale.value = withTiming(MOTION_SCALE.pressed, {
+                      duration: MOTION_DURATION.press,
+                      easing: MOTION_EASING.easeOut,
+                    });
+                  }}
+                  onPressOut={() => {
+                    if (reducedMotion) {
+                      hintBtnScale.value = 1;
+                      return;
+                    }
+                    hintBtnScale.value = withTiming(1, {
+                      duration: MOTION_DURATION.press,
+                      easing: MOTION_EASING.pressOut,
+                    });
+                  }}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setHintVisible((prev) => !prev);
+                  }}
+                  style={({ pressed }) => [
+                    styles.hintButton,
                     {
-                      color: hintVisible ? colors.secondary : colors.textSecondary,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      backgroundColor: hintVisible
+                        ? colors.secondarySoft
+                        : colors.chipNeutral,
+                      borderColor: hintFocused
+                        ? colors.primary
+                        : hintVisible
+                          ? colors.secondary
+                          : colors.border,
+                      borderWidth: hintFocused
+                        ? Math.max(borderWidth, 2)
+                        : borderWidth,
+                      opacity: pressed && reducedMotion ? 0.78 : 1,
                     },
                   ]}
                 >
-                  {hintVisible ? 'Ocultar pista' : 'Ver pista'}
-                </Text>
-              </Pressable>
-            </Animated.View>
-          ) : null}
-        </View>
+                  <Lightbulb
+                    size={16}
+                    color={hintVisible ? colors.secondary : colors.textSecondary}
+                    weight="fill"
+                  />
+                  <Text
+                    style={[
+                      styles.hintButtonText,
+                      {
+                        color: hintVisible ? colors.secondary : colors.textSecondary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      },
+                    ]}
+                  >
+                    {hintVisible ? 'Ocultar pista' : 'Ver pista'}
+                  </Text>
+                </Pressable>
+              </Animated.View>
+            ) : null}
+          </View>
 
-        {hintVisible && !isFeedbackPhase ? (
-          <View
-            accessibilityLiveRegion="polite"
-            style={[
-              styles.hintBox,
-              {
-                backgroundColor: colors.secondarySoft,
-                borderColor: colors.secondaryBorder,
-                borderWidth,
-              },
-            ]}
-          >
-            <Text
+          {hintVisible && !isFeedbackPhase ? (
+            <View
+              accessibilityLiveRegion="polite"
               style={[
-                styles.hintText,
+                styles.hintBox,
                 {
-                  color: colors.textPrimary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                  backgroundColor: colors.secondarySoft,
+                  borderColor: colors.secondaryBorder,
+                  borderWidth,
                 },
               ]}
             >
-              {`Tiene ${question.hintData.letterCount} letras y comienza con «${question.hintData.firstLetter}». ${question.hintData.rhythmTip}`}
-            </Text>
-          </View>
-        ) : null}
+              <Text
+                style={[
+                  styles.hintText,
+                  {
+                    color: colors.textPrimary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                  },
+                ]}
+              >
+                {`Tiene ${question.hintData.letterCount} letras y comienza con «${question.hintData.firstLetter}». ${question.hintData.rhythmTip}`}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </Animated.View>
 
@@ -633,13 +633,12 @@ export const FingerspellingBoard = memo(function FingerspellingBoard({
                 <Pressable
                   key={`slot-${question.questionId}-${idx}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`Letra ${tile.letter} en posición ${idx + 1}${
-                    isFeedbackPhase
-                      ? isSlotCorrect
-                        ? ', correcta'
-                        : `, esperada ${expectedChar}`
-                      : '. Toca para retirar'
-                  }`}
+                  accessibilityLabel={`Letra ${tile.letter} en posición ${idx + 1}${isFeedbackPhase
+                    ? isSlotCorrect
+                      ? ', correcta'
+                      : `, esperada ${expectedChar}`
+                    : '. Toca para retirar'
+                    }`}
                   accessibilityState={{ disabled: isFeedbackPhase }}
                   disabled={isFeedbackPhase}
                   onPress={() => handleRemoveSlotAt(idx)}

@@ -77,7 +77,12 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
   @Volatile private var inFlightStartedMs = 0L
 
   private var cameraProvider: ProcessCameraProvider? = null
-  private var handLandmarker: HandLandmarker? = null
+  private val landmarkerLock = Any()
+  @Volatile private var handLandmarker: HandLandmarker? = null
+  @Volatile private var maxNumHands = 2
+  @Volatile private var pendingNumHandsRebuild = false
+  @Volatile private var pipelineStarted = false
+  private var lastEmptyEmitMs = 0L
 
   private val rawRing = arrayOfNulls<Bitmap>(RING_SIZE)
   private val cropRing = arrayOfNulls<Bitmap>(RING_SIZE)
@@ -135,17 +140,45 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
   private var lastResultTsMs = 0L
 
   private val measureAndLayout = Runnable {
-    measure(
+    if (width <= 0 || height <= 0 || isDisposed.get()) return@Runnable
+    previewView.forceLayout()
+    previewView.measure(
       MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
       MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
     )
-    layout(left, top, right, bottom)
+    previewView.layout(0, 0, width, height)
+    applyPreviewMirror()
+    postInvalidate()
   }
 
   init {
     setWillNotDraw(false)
     addView(previewView)
     applyPreviewMirror()
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (isCameraActive && !isDisposed.get()) {
+      post(measureAndLayout)
+      if (!pipelineStarted || cameraProvider == null) {
+        startPipeline()
+      }
+    }
+  }
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    val w = MeasureSpec.getSize(widthMeasureSpec)
+    val h = MeasureSpec.getSize(heightMeasureSpec)
+    if (w > 0 && h > 0) {
+      previewView.measure(
+        MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
+      )
+      setMeasuredDimension(w, h)
+    } else {
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
   }
 
   private fun applyPreviewMirror() {
@@ -242,13 +275,34 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
   }
 
   fun setActive(active: Boolean) {
-    if (isCameraActive == active) return
+    if (isCameraActive == active) {
+      if (active && isAttachedToWindow && (!pipelineStarted || cameraProvider == null)) {
+        startPipeline()
+      }
+      return
+    }
     isCameraActive = active
     if (active) {
       startPipeline()
     } else {
+      pipelineStarted = false
       clearSkeleton()
       stopCamera()
+    }
+  }
+
+  fun setNumHands(numHands: Int) {
+    val clamped = numHands.coerceIn(1, 2)
+    if (maxNumHands == clamped) return
+    maxNumHands = clamped
+    Log.i(TAG, "setNumHands=$clamped")
+    if (handLandmarker != null && !isDisposed.get()) {
+      pendingNumHandsRebuild = true
+      backgroundExecutor.execute {
+        if (!isDisposed.get() && pendingNumHandsRebuild) {
+          rebuildLandmarker()
+        }
+      }
     }
   }
 
@@ -283,7 +337,7 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     postInvalidate()
   }
 
-  private fun buildLandmarker(delegate: Delegate): HandLandmarker {
+  private fun buildLandmarker(delegate: Delegate, numHands: Int): HandLandmarker {
     val baseOptions = BaseOptions.builder()
       .setModelAssetPath("models/hand_landmarker.task")
       .setDelegate(delegate)
@@ -291,7 +345,7 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
 
     val options = HandLandmarker.HandLandmarkerOptions.builder()
       .setBaseOptions(baseOptions)
-      .setNumHands(2)
+      .setNumHands(numHands)
       .setMinHandDetectionConfidence(0.40f)
       .setMinHandPresenceConfidence(0.40f)
       .setMinTrackingConfidence(0.35f)
@@ -306,30 +360,63 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     return HandLandmarker.createFromOptions(context, options)
   }
 
-  private fun ensureLandmarker(): Boolean {
-    if (handLandmarker != null) return true
-    return try {
-      handLandmarker = buildLandmarker(Delegate.GPU)
-      Log.i(TAG, "HandLandmarker inicializado con delegado GPU")
-      true
-    } catch (gpuErr: Throwable) {
-      Log.w(TAG, "Delegado GPU no disponible, usando CPU", gpuErr)
+  private fun createLandmarkerWithFallback(numHands: Int): HandLandmarker? {
+    val preferGpu = gpuDelegateSupported != false
+    if (preferGpu) {
       try {
-        handLandmarker = buildLandmarker(Delegate.CPU)
-        Log.i(TAG, "HandLandmarker inicializado con delegado CPU")
-        true
-      } catch (cpuErr: Throwable) {
-        Log.e(TAG, "No se pudo inicializar HandLandmarker", cpuErr)
-        emitError("No se pudo iniciar la detección de manos en este dispositivo.")
-        false
+        val lm = buildLandmarker(Delegate.GPU, numHands)
+        gpuDelegateSupported = true
+        Log.i(TAG, "HandLandmarker inicializado con delegado GPU (numHands=$numHands)")
+        return lm
+      } catch (gpuErr: Throwable) {
+        gpuDelegateSupported = false
+        Log.w(TAG, "Delegado GPU no disponible, recordando fallback CPU", gpuErr)
       }
     }
+    return try {
+      val lm = buildLandmarker(Delegate.CPU, numHands)
+      Log.i(TAG, "HandLandmarker inicializado con delegado CPU (numHands=$numHands)")
+      lm
+    } catch (cpuErr: Throwable) {
+      Log.e(TAG, "No se pudo inicializar HandLandmarker", cpuErr)
+      emitError("No se pudo iniciar la detección de manos en este dispositivo.")
+      null
+    }
+  }
+
+  private fun ensureLandmarker(): Boolean {
+    synchronized(landmarkerLock) {
+      if (handLandmarker != null && !pendingNumHandsRebuild) return true
+    }
+    return rebuildLandmarker()
+  }
+
+  private fun rebuildLandmarker(): Boolean {
+    val targetHands = maxNumHands
+    pendingNumHandsRebuild = false
+    val created = createLandmarkerWithFallback(targetHands) ?: return false
+    val old: HandLandmarker?
+    synchronized(landmarkerLock) {
+      old = handLandmarker
+      handLandmarker = created
+      isInferenceInFlight.set(false)
+    }
+    try {
+      old?.close()
+    } catch (_: Throwable) {
+      // Ignorar al reemplazar
+    }
+    return true
   }
 
   private fun startPipeline() {
     if (isDisposed.get()) return
+    pipelineStarted = true
     backgroundExecutor.execute {
-      if (!ensureLandmarker()) return@execute
+      if (!ensureLandmarker()) {
+        pipelineStarted = false
+        return@execute
+      }
       ContextCompat.getMainExecutor(context).execute {
         if (!isDisposed.get() && isCameraActive) {
           bindCameraUseCases()
@@ -384,6 +471,7 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
         }
 
         provider.bindToLifecycle(lifecycleOwner, selector, preview, analyzer)
+        post(measureAndLayout)
       } catch (err: Throwable) {
         Log.e(TAG, "Error iniciando CameraX", err)
         emitError("No se pudo abrir la cámara en este dispositivo.")
@@ -446,7 +534,7 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
   private fun analyzeFrame(imageProxy: ImageProxy) {
     try {
       if (isDisposed.get() || !isCameraActive) return
-      val landmarker = handLandmarker ?: return
+      val landmarker = synchronized(landmarkerLock) { handLandmarker } ?: return
 
       val nowMs = SystemClock.uptimeMillis()
       if (isInferenceInFlight.get()) {
@@ -539,6 +627,7 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
 
     val landmarksList = result.landmarks()
     val handednessList = result.handedness()
+    val hadHandsBefore = hasHandsNow
 
     if (landmarksList.isNotEmpty()) {
       hasHandsNow = true
@@ -597,7 +686,14 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     }
     postInvalidate()
 
-    if (nowMs - lastResultTsMs < 16L) return
+    if (landmarksList.isEmpty()) {
+      if (!hadHandsBefore && nowMs - lastEmptyEmitMs < EMPTY_EMIT_INTERVAL_MS) {
+        return
+      }
+      lastEmptyEmitMs = nowMs
+    } else {
+      if (nowMs - lastResultTsMs < 16L) return
+    }
     lastResultTsMs = nowMs
 
     val payload = Arguments.createMap()
@@ -670,12 +766,16 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     clearSkeleton()
     stopCamera()
     backgroundExecutor.execute {
+      val toClose: HandLandmarker?
+      synchronized(landmarkerLock) {
+        toClose = handLandmarker
+        handLandmarker = null
+      }
       try {
-        handLandmarker?.close()
+        toClose?.close()
       } catch (_: Throwable) {
         // Ignorar al cerrar
       } finally {
-        handLandmarker = null
         recycleBitmaps()
       }
     }
@@ -693,6 +793,8 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     private const val INFLIGHT_TIMEOUT_MS = 350L
     private const val IDLE_AFTER_MS = 1200L
     private const val IDLE_INTERVAL_MS = 80L
+    private const val EMPTY_EMIT_INTERVAL_MS = 100L
+    @Volatile private var gpuDelegateSupported: Boolean? = null
     private val COLOR_PRIMARY = Color.argb(230, 45, 212, 191) // #2DD4BF
     private val COLOR_SUCCESS = Color.argb(240, 34, 197, 94)  // #22C55E
     private val HAND_CONNECTIONS = arrayOf(
@@ -748,6 +850,11 @@ class EnSenasHandCameraViewManager : SimpleViewManager<EnSenasHandCameraView>() 
   @ReactProp(name = "confirmed", defaultBoolean = false)
   fun setConfirmed(view: EnSenasHandCameraView, confirmed: Boolean) {
     view.setConfirmed(confirmed)
+  }
+
+  @ReactProp(name = "numHands", defaultInt = 2)
+  fun setNumHands(view: EnSenasHandCameraView, numHands: Int) {
+    view.setNumHands(numHands)
   }
 
   override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> {

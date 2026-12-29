@@ -202,8 +202,8 @@ const styles = StyleSheet.create({
   },
   speedPill: {
     minHeight: TOUCH_TARGET.minSize,
-    minWidth: 64,
-    paddingHorizontal: SPACING.lg,
+    minWidth: 56,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',

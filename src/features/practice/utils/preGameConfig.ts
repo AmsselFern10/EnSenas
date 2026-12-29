@@ -5,6 +5,10 @@ import {
 import type { Categoria, MultimediaSena, Sena } from '@/data/supabase/types';
 import { normalizeSearchText } from '@/utils/text';
 import {
+  isAlphabetLetterEntry,
+  tokenizeLsnWord,
+} from '../engines/fingerspellingEngine';
+import {
   DEFAULT_GAME_DIFFICULTY,
   DEFAULT_QUESTION_COUNT,
   DIFFICULTY_OPTIONS,
@@ -378,9 +382,18 @@ export function evaluatePreGamePool({
     poolSigns = allEligibleSigns;
   }
 
+  let eligibleForMode = poolSigns;
+  let allEligibleForMode = allEligibleSigns;
+  if (mode === 'DACTILOLOGIA_ORDEN') {
+    const isSpellable = (sena: Sena) =>
+      !isAlphabetLetterEntry(sena) && tokenizeLsnWord(sena.glosa).length >= 2;
+    eligibleForMode = poolSigns.filter(isSpellable);
+    allEligibleForMode = allEligibleSigns.filter(isSpellable);
+  }
+
   const requiredCount = getRequiredSignCount(mode, difficulty);
-  const availableCount = poolSigns.length;
-  const allAvailableCount = allEligibleSigns.length;
+  const availableCount = eligibleForMode.length;
+  const allAvailableCount = allEligibleForMode.length;
   const isInsufficient = availableCount < requiredCount;
   const missingCount = Math.max(0, requiredCount - availableCount);
   const canFillWithAll = allAvailableCount >= requiredCount;

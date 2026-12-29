@@ -220,7 +220,13 @@ export function CameraPracticeScreen({
   const modelPlan = useMemo(
     () =>
       access.allowed
-        ? resolveCameraModelPlan(access.mode, access.category.nombre)
+        ? resolveCameraModelPlan(
+            access.mode,
+            access.category.nombre,
+            access.mode === 'sign' && access.sign
+              ? { glosa: access.sign.glosa, tipo: access.sign.tipo }
+              : undefined,
+          )
         : null,
     [access],
   );
@@ -240,6 +246,8 @@ export function CameraPracticeScreen({
     if (flushedRef.current || attemptsRef.current.length === 0 || !modelPlan || !access.allowed) {
       return;
     }
+    const allAttempts = [...attemptsRef.current];
+    attemptsRef.current = [];
     flushedRef.current = true;
     const nowIso = new Date().toISOString();
     const durationSeconds = Math.max(
@@ -247,21 +255,44 @@ export function CameraPracticeScreen({
       Math.min(7200, Math.round((Date.now() - sessionStartedAtRef.current) / 1000)),
     );
     const isAuth = session?.mode === 'auth';
-    void recordSession(
-      {
-        id: sessionIdRef.current,
-        tipo_actividad: modelPlan.activityCode,
-        categoria_id: access.category.id,
-        ocurrio_en: nowIso,
-        fecha_local: resolveManaguaDateKey(nowIso),
-        duracion_segundos: durationSeconds,
-        con_temporizador: false,
-        dispositivo_modelo: null,
-        intentos: [...attemptsRef.current],
-      },
-      isAuth,
-    ).catch(() => {});
+    const MAX_ATTEMPTS_PER_SESSION = 200;
+    for (let i = 0; i < allAttempts.length; i += MAX_ATTEMPTS_PER_SESSION) {
+      const chunk = allAttempts.slice(i, i + MAX_ATTEMPTS_PER_SESSION);
+      const chunkSessionId =
+        i === 0 ? sessionIdRef.current : generateUuidV4();
+      void recordSession(
+        {
+          id: chunkSessionId,
+          tipo_actividad: modelPlan.activityCode,
+          categoria_id: access.category.id,
+          ocurrio_en: nowIso,
+          fecha_local: resolveManaguaDateKey(nowIso),
+          duracion_segundos: durationSeconds,
+          con_temporizador: false,
+          dispositivo_modelo: null,
+          intentos: chunk,
+        },
+        isAuth,
+      ).catch(() => {});
+    }
+    sessionIdRef.current = generateUuidV4();
+    sessionStartedAtRef.current = Date.now();
   }, [access, modelPlan, recordSession, session?.mode]);
+
+  const flushPracticeSessionRef = useRef(flushPracticeSession);
+  flushPracticeSessionRef.current = flushPracticeSession;
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      setAppActive(next === 'active');
+      if (next === 'background' || next === 'inactive') {
+        flushPracticeSessionRef.current();
+      } else if (next === 'active') {
+        flushedRef.current = false;
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const handleModelsLoadStart = useCallback(() => {
     setCameraError(null);
@@ -295,9 +326,12 @@ export function CameraPracticeScreen({
         recognizer.setTarget(kind === 'unsupported' ? null : targetGlosa);
         const guidance = getTargetGuidance(targetGlosa, kind === 'dynamic');
         guidanceTipRef.current = guidance.generalTip;
+        const currentHoldMs =
+          usePreferencesStore.getState().preferences.camera_hold_time_ms;
         targetSessionRef.current = new TargetSignSession({
           targetGlosa,
           guidance,
+          minRepGapS: currentHoldMs === 350 ? 0.5 : 0.9,
           unsupported: kind === 'unsupported',
         });
         setTargetUi({
@@ -474,6 +508,10 @@ export function CameraPracticeScreen({
         version_modelo_id: modelVersionIdRef.current,
         ocurrio_en: new Date().toISOString(),
       });
+      flushedRef.current = false;
+      if (attemptsRef.current.length >= 200) {
+        flushPracticeSessionRef.current();
+      }
     },
     [access, categorySignsByGlosa],
   );
@@ -542,6 +580,7 @@ export function CameraPracticeScreen({
             handsCount: frame.hands.length,
             targetProb: Math.max(recognizer.targetProb, dinMatch),
             rejected: recognizer.lastRejected,
+            lockedForTarget: recognizer.isStaticLocked(session.targetGlosa),
           });
           if (snapshot.reps > repsRef.current) {
             repsRef.current = snapshot.reps;
@@ -928,6 +967,7 @@ export function CameraPracticeScreen({
           mirror={facing === 'front' ? preferences.camera_mirror_mode : false}
           showLandmarks={sessionShowLandmarks}
           confirmed={Boolean(hud.confirmedLabel)}
+          numHands={modelPlan?.numHands ?? 2}
           onHandsDetected={handleHandsDetected}
           onCameraError={(msg) => setCameraError(msg)}
         />
@@ -993,6 +1033,7 @@ export function CameraPracticeScreen({
                     : 0
               }
               holdTimeMs={preferences.camera_hold_time_ms}
+              isLoadingModels={modelsStatus === 'loading'}
               nextActionLabel={
                 nextSign ? 'Siguiente seña' : 'Volver al Diccionario'
               }
@@ -1004,6 +1045,7 @@ export function CameraPracticeScreen({
           {access.mode === 'spelling' ? (
             <SpellingBufferBar
               text={hud.spellingText}
+              disabled={modelsStatus !== 'ready'}
               onSpace={handleSpellingSpace}
               onBackspace={handleSpellingBackspace}
               onClear={handleSpellingClear}

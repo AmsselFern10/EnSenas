@@ -532,8 +532,9 @@ export const TutorChatView = memo(function TutorChatView({
     useAndroidKeyboardInset({
       bottomInset: 0,
     });
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const isCompactHeight = windowHeight < 680;
+  const isNarrowStatusRow = windowWidth < 400 || chat.hasMessages;
   const listRef = useRef<FlatList<TutorChatMessage> | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [resetToken, setResetToken] = useState(0);
@@ -745,6 +746,7 @@ export const TutorChatView = memo(function TutorChatView({
           />
           <Text
             numberOfLines={1}
+            ellipsizeMode="tail"
             style={[
               styles.statusText,
               {
@@ -753,7 +755,11 @@ export const TutorChatView = memo(function TutorChatView({
               },
             ]}
           >
-            {isOnline ? 'En línea · Conversación temporal' : 'Sin conexión'}
+            {isOnline
+              ? isNarrowStatusRow && chat.hasMessages
+                ? 'En línea · Temporal'
+                : 'En línea · Conversación temporal'
+              : 'Sin conexión'}
           </Text>
         </View>
 
@@ -766,6 +772,7 @@ export const TutorChatView = memo(function TutorChatView({
             onPress={handleResetPress}
             style={({ pressed }) => [
               styles.resetButton,
+              windowWidth < 360 ? styles.resetButtonCompact : null,
               {
                 backgroundColor: colors.surface,
                 borderColor: focusedKey === 'reset' ? colors.primary : colors.border,
@@ -789,7 +796,7 @@ export const TutorChatView = memo(function TutorChatView({
                 },
               ]}
             >
-              Nueva conversación
+              {windowWidth < 380 ? 'Nueva' : 'Nueva conversación'}
             </Text>
           </Pressable>
         ) : null}
@@ -1133,6 +1140,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: SPACING.xs,
     flexShrink: 0,
+  },
+  resetButtonCompact: {
+    paddingHorizontal: SPACING.sm + 2,
   },
   resetButtonText: {
     fontFamily: FONT_FAMILY.semiBold,

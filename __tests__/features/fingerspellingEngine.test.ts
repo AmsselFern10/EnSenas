@@ -3,7 +3,9 @@ import {
   buildFingerspellingDeck,
   type EngineBuildConfig,
   evaluateFingerspellingAnswer,
+  isAlphabetLetterEntry,
   normalizeFingerspellingWord,
+  tokenizeLsnWord,
   validateLetterPlacement,
 } from '@/features/practice';
 
@@ -172,9 +174,69 @@ describe('fingerspellingEngine (Motor 6 — DACTILOLOGIA_ORDEN)', () => {
       tileId: 'inexistente',
       letter: 'Z',
       isDistractor: false,
+      isDynamic: true,
+      hasVector: true,
     });
     expect(invalidCheck.valid).toBe(false);
     expect(invalidCheck.reason).toBe('invalid_tile');
+  });
+
+  it('tokeniza dígrafos LSN (CH, LL, RR) y Ñ, excluye letras del alfabeto y alterna direcciones', () => {
+    expect(tokenizeLsnWord('OCHO')).toEqual(['O', 'CH', 'O']);
+    expect(tokenizeLsnWord('NIÑO')).toEqual(['N', 'I', 'Ñ', 'O']);
+    expect(tokenizeLsnWord('LLAVE')).toEqual(['LL', 'A', 'V', 'E']);
+    expect(tokenizeLsnWord('CARRO')).toEqual(['C', 'A', 'RR', 'O']);
+
+    expect(isAlphabetLetterEntry(makeSign('a1', 'cat-abc', 'LETRA A', 'Letra A', 1))).toBe(true);
+    expect(isAlphabetLetterEntry(makeSign('a2', 'cat-abc', 'LETRA CH', 'Letra CH', 4))).toBe(true);
+    expect(isAlphabetLetterEntry(makeSign('a3', 'cat-abc', 'LETRA LL', 'Letra LL', 14))).toBe(true);
+    expect(isAlphabetLetterEntry(makeSign('a4', 'cat-abc', 'LETRA RR', 'Letra RR', 22))).toBe(true);
+    expect(isAlphabetLetterEntry(makeSign('a5', 'cat-abc', 'LETRA ENE', 'Letra Ñ (Eñe)', 17))).toBe(true);
+    expect(isAlphabetLetterEntry(makeSign('w1', 'cat-num', 'OCHO', 'Ocho', 8))).toBe(false);
+
+    const alphaAndWord: Sena[] = [
+      makeSign('a-ene', 'cat-abc', 'LETRA ENE', 'Letra Ñ (Eñe)', 17),
+      makeSign('a-ch', 'cat-abc', 'LETRA CH', 'Letra CH', 4),
+      makeSign('w-ocho', 'cat-num', 'OCHO', 'Ocho', 8),
+      makeSign('w-nino', 'cat-fam', 'NIÑO', 'Niño', 1),
+      makeSign('w-casa', 'cat-lug', 'CASA', 'Casa', 1),
+      makeSign('w-hola', 'cat-sal', 'HOLA', 'Hola', 1),
+    ];
+
+    const deck = buildFingerspellingDeck(
+      createConfig({
+        signs: alphaAndWord,
+        allSigns: alphaAndWord,
+        questionCount: 6,
+        difficulty: 'FACIL',
+        seed: 'lsn-digraphs',
+      }),
+    );
+
+    expect(deck.questions.map((q) => q.direction)).toEqual([
+      'WORD_TO_SIGNS',
+      'SIGNS_TO_WORD',
+      'WORD_TO_SIGNS',
+      'SIGNS_TO_WORD',
+      'WORD_TO_SIGNS',
+      'SIGNS_TO_WORD',
+    ]);
+    for (const q of deck.questions) {
+      expect(q.targetWord.startsWith('LETRA')).toBe(false);
+      expect(q.tilePool.every((t) => t.hasVector)).toBe(true);
+    }
+    const ochoQ = deck.questions.find((q) => q.targetWord === 'OCHO');
+    if (ochoQ) {
+      expect(ochoQ.expectedSequence).toEqual(['O', 'CH', 'O']);
+      expect(ochoQ.tilePool.find((t) => t.letter === 'CH')?.signId).toBe('a-ch');
+      expect(ochoQ.tilePool.find((t) => t.letter === 'CH')?.isDynamic).toBe(true);
+    }
+    const ninoQ = deck.questions.find((q) => q.targetWord === 'NIÑO');
+    if (ninoQ) {
+      expect(ninoQ.expectedSequence).toEqual(['N', 'I', 'Ñ', 'O']);
+      expect(ninoQ.tilePool.find((t) => t.letter === 'Ñ')?.signId).toBe('a-ene');
+      expect(ninoQ.tilePool.find((t) => t.letter === 'Ñ')?.isDynamic).toBe(true);
+    }
   });
 
   it('aplica fallback limpio ante pool corto, pool vacío o palabras fuera de longitud ideal', () => {

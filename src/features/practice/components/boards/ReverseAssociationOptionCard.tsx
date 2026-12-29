@@ -7,7 +7,8 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { Check, XCircle } from 'phosphor-react-native';
+import { Check, MagnifyingGlassPlus, XCircle } from 'phosphor-react-native';
+import type { Sena } from '@/data/supabase/types';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import {
   MOTION_DURATION,
@@ -23,8 +24,7 @@ import type { AttemptOutcome } from '../../engines/types';
 import type { CardSizeTier } from '../../hooks/useBoardViewport';
 import { SignMediaPresenter } from '../SignMediaPresenter';
 
-export const MIN_CARD_HEIGHT = 56;
-const VIRTUAL_COMPACT_MEDIA_SIZE = 116;
+export const MIN_CARD_HEIGHT = 112;
 
 interface VisualOptionCardProps {
   option: ReverseAssociationOption;
@@ -39,6 +39,7 @@ interface VisualOptionCardProps {
   isInspected: boolean;
   outcome: AttemptOutcome | null;
   onPressCard: (signId: string) => void;
+  onPreviewSign: (sign: Sena, optionNumber: number) => void;
 }
 
 export const VisualOptionCard = memo(function VisualOptionCard({
@@ -54,6 +55,7 @@ export const VisualOptionCard = memo(function VisualOptionCard({
   isInspected,
   outcome,
   onPressCard,
+  onPreviewSign,
 }: VisualOptionCardProps) {
   const {
     colors,
@@ -267,20 +269,8 @@ export const VisualOptionCard = memo(function VisualOptionCard({
       ? Math.max(borderWidth, 2)
       : borderWidth;
 
-  // Anti-spoiler estricto en TalkBack antes de responder
-  const tilePadding =
-    cardTier === 'compact' ? SPACING.xs : cardTier === 'normal' ? SPACING.sm : SPACING.md;
-  const footerReserved = isFeedbackPhase ? (cardTier === 'compact' ? 32 : 40) : 26;
-  const availableMediaWidth = Math.max(48, cardWidth - tilePadding * 2);
-  const availableMediaHeight = Math.max(
-    28,
-    cardHeight - tilePadding * 2 - footerReserved - SPACING.xs,
-  );
-  const mediaFitScale = Math.min(
-    1,
-    availableMediaWidth / VIRTUAL_COMPACT_MEDIA_SIZE,
-    availableMediaHeight / VIRTUAL_COMPACT_MEDIA_SIZE,
-  );
+  // Anti-spoiler estricto en TalkBack antes de responder y máxima área útil de la seña
+  const tilePadding = cardTier === 'compact' ? SPACING.xs : SPACING.xs + 2;
 
   const accessibilityLabel = isFeedbackPhase
     ? `${option.revealLabel}${statusBadge ? `, ${statusBadge}` : ''}. Toca para comparar esta seña.`
@@ -288,139 +278,157 @@ export const VisualOptionCard = memo(function VisualOptionCard({
 
   return (
     <Animated.View style={[{ width: cardWidth, height: cardHeight }, cardAnimatedStyle]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        accessibilityHint={
-          isFeedbackPhase
-            ? 'Muestra los detalles de esta seña sin cambiar tu resultado'
-            : 'Toca para elegir esta seña'
-        }
-        accessibilityState={{
-          selected: isFeedbackPhase ? isInspected : isSelected,
-        }}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={() => {
-          triggerSelectionHaptic();
-          onPressCard(option.id);
-        }}
-        style={({ pressed }) => [
-          styles.visualCard,
-          {
-            width: cardWidth,
-            height: cardHeight,
-            minHeight: MIN_CARD_HEIGHT,
-            padding: tilePadding,
-            backgroundColor: bg,
-            borderColor: border,
-            borderWidth: resolvedBorderWidth,
-            opacity: pressed && reducedMotion ? 0.78 : 1,
-          },
-        ]}
-      >
-        <View
-          pointerEvents="none"
-          style={[
-            styles.mediaViewport,
+      <View style={styles.cardShell}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint={
+            isFeedbackPhase
+              ? 'Muestra los detalles de esta seña sin cambiar tu resultado'
+              : 'Toca para elegir esta seña'
+          }
+          accessibilityState={{
+            selected: isFeedbackPhase ? isInspected : isSelected,
+          }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          onPress={() => {
+            triggerSelectionHaptic();
+            onPressCard(option.id);
+          }}
+          style={({ pressed }) => [
+            styles.visualCard,
             {
-              width: availableMediaWidth,
-              height: availableMediaHeight,
+              width: cardWidth,
+              height: cardHeight,
+              minHeight: MIN_CARD_HEIGHT,
+              padding: tilePadding,
+              backgroundColor: bg,
+              borderColor: border,
+              borderWidth: resolvedBorderWidth,
+              opacity: pressed && reducedMotion ? 0.78 : 1,
             },
           ]}
         >
-          <View
-            style={[
-              styles.mediaVirtualBox,
-              {
-                width: VIRTUAL_COMPACT_MEDIA_SIZE,
-                height: VIRTUAL_COMPACT_MEDIA_SIZE,
-                transform: [{ scale: mediaFitScale }],
-              },
-            ]}
-          >
+          <View pointerEvents="none" style={styles.mediaViewport}>
             <SignMediaPresenter
               sena={option.sign}
               mediaMode="image"
+              surface="tile"
               hideTextLabels
               compact
             />
           </View>
-        </View>
 
-        {isFeedbackPhase ? (
-          <Animated.View style={[styles.revealFooter, revealAnimatedStyle]}>
-            <View style={styles.revealTextCol}>
-              <Text
-                numberOfLines={2}
-                adjustsFontSizeToFit
-                minimumFontScale={0.78}
-                style={[
-                  styles.revealTitle,
-                  {
-                    color: colors.textPrimary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
-                  },
-                ]}
-              >
-                {option.revealLabel}
-              </Text>
-              {statusBadge ? (
+          {isFeedbackPhase ? (
+            <Animated.View style={[styles.revealFooter, revealAnimatedStyle]}>
+              <View style={styles.revealTextCol}>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   adjustsFontSizeToFit
                   minimumFontScale={0.78}
                   style={[
-                    styles.statusText,
+                    styles.revealTitle,
                     {
-                      color: option.isCorrect
-                        ? colors.success
-                        : colors.warningText,
-                      fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      color: colors.textPrimary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
                     },
                   ]}
                 >
-                  {statusBadge}
+                  {option.revealLabel}
                 </Text>
-              ) : null}
-            </View>
+                {statusBadge ? (
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[
+                      styles.statusText,
+                      {
+                        color: option.isCorrect
+                          ? colors.success
+                          : colors.warningText,
+                        fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                      },
+                    ]}
+                  >
+                    {statusBadge}
+                  </Text>
+                ) : null}
+              </View>
 
-            {option.isCorrect || isSelected ? (
-              <Animated.View style={iconAnimatedStyle}>
-                {option.isCorrect ? (
-                  <Check size={18} color={colors.success} weight="bold" />
-                ) : (
-                  <XCircle size={18} color={colors.warningText} weight="fill" />
-                )}
-              </Animated.View>
-            ) : null}
-          </Animated.View>
-        ) : (
-          <View style={styles.neutralFooter}>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              style={[
-                styles.neutralIndexText,
-                {
-                  color: colors.textSecondary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-                },
-              ]}
-            >
-              {`Opción ${optionIndex + 1}`}
-            </Text>
-          </View>
-        )}
-      </Pressable>
+              {option.isCorrect || isSelected ? (
+                <Animated.View style={iconAnimatedStyle}>
+                  {option.isCorrect ? (
+                    <Check size={18} color={colors.success} weight="bold" />
+                  ) : (
+                    <XCircle size={18} color={colors.warningText} weight="fill" />
+                  )}
+                </Animated.View>
+              ) : null}
+            </Animated.View>
+          ) : null}
+        </Pressable>
+
+        {/* Insignia numérica discreta en esquina superior izquierda (libera la altura inferior) */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.indexCornerBadge,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.indexCornerText,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label - 1, 'label'),
+              },
+            ]}
+          >
+            {optionIndex + 1}
+          </Text>
+        </View>
+
+        {/* Lupa independiente: amplía la seña sin seleccionar respuesta */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Ampliar vista de la opción ${optionIndex + 1}`}
+          accessibilityHint="Abre la seña en grande sin responder"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          onPress={() => {
+            triggerSelectionHaptic();
+            onPreviewSign(option.sign, optionIndex + 1);
+          }}
+          style={({ pressed }) => [
+            styles.zoomCornerBtn,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <MagnifyingGlassPlus size={16} color={colors.textPrimary} weight="bold" />
+        </Pressable>
+      </View>
     </Animated.View>
   );
 });
 
 const styles = StyleSheet.create({
+  cardShell: {
+    flex: 1,
+    position: 'relative',
+  },
   visualCard: {
     minHeight: MIN_CARD_HEIGHT,
     borderRadius: RADII.cardLarge,
@@ -429,27 +437,40 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   mediaViewport: {
+    flex: 1,
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    alignSelf: 'center',
+    borderRadius: RADII.button,
   },
-  mediaVirtualBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  neutralFooter: {
-    minHeight: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
+  indexCornerBadge: {
+    position: 'absolute',
+    top: SPACING.xs + 2,
+    left: SPACING.xs + 2,
+    minWidth: 24,
+    height: 24,
     paddingHorizontal: SPACING.xs,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  neutralIndexText: {
-    fontFamily: FONT_FAMILY.medium,
+  indexCornerText: {
+    fontFamily: FONT_FAMILY.bold,
     fontVariant: ['tabular-nums'],
   },
+  zoomCornerBtn: {
+    position: 'absolute',
+    top: SPACING.xs + 2,
+    right: SPACING.xs + 2,
+    width: 34,
+    height: 34,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   revealFooter: {
-    minHeight: 38,
+    minHeight: 36,
     paddingHorizontal: SPACING.xs,
     flexDirection: 'row',
     alignItems: 'center',

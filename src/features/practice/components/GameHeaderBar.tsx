@@ -14,7 +14,8 @@ interface GameHeaderBarProps {
   totalRounds: number;
   correctCount: number;
   withTimer: boolean;
-  secondsLeft: number;
+  secondsLeft?: number;
+  timerSlot?: React.ReactNode;
   exitConfirmVisible: boolean;
   onRequestExit: () => void;
   onCancelExit: () => void;
@@ -34,7 +35,8 @@ export const GameHeaderBar = memo(function GameHeaderBar({
   totalRounds,
   correctCount,
   withTimer,
-  secondsLeft,
+  secondsLeft = 0,
+  timerSlot,
   exitConfirmVisible,
   onRequestExit,
   onCancelExit,
@@ -79,6 +81,8 @@ export const GameHeaderBar = memo(function GameHeaderBar({
         <View style={styles.centerMeta}>
           <Text
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
             style={[
               styles.title,
               {
@@ -104,39 +108,41 @@ export const GameHeaderBar = memo(function GameHeaderBar({
 
         <View style={styles.rightPills}>
           {withTimer ? (
-            <View
-              accessible
-              accessibilityLabel={`Tiempo restante: ${secondsLeft} segundos`}
-              style={[
-                styles.metricPill,
-                {
-                  backgroundColor: isTimerLow
-                    ? colors.warningSoft
-                    : colors.secondarySoft,
-                  borderColor: isTimerLow
-                    ? colors.warning
-                    : colors.secondaryBorder,
-                  borderWidth,
-                },
-              ]}
-            >
-              <Timer
-                size={15}
-                color={isTimerLow ? colors.warningText : colors.secondary}
-                weight="bold"
-              />
-              <Text
+            timerSlot ?? (
+              <View
+                accessible
+                accessibilityLabel={`Tiempo restante: ${secondsLeft} segundos`}
                 style={[
-                  styles.metricText,
+                  styles.metricPill,
                   {
-                    color: isTimerLow ? colors.warningText : colors.secondary,
-                    fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    backgroundColor: isTimerLow
+                      ? colors.warningSoft
+                      : colors.secondarySoft,
+                    borderColor: isTimerLow
+                      ? colors.warning
+                      : colors.secondaryBorder,
+                    borderWidth,
                   },
                 ]}
               >
-                {`${secondsLeft} s`}
-              </Text>
-            </View>
+                <Timer
+                  size={15}
+                  color={isTimerLow ? colors.warningText : colors.secondary}
+                  weight="bold"
+                />
+                <Text
+                  style={[
+                    styles.metricText,
+                    {
+                      color: isTimerLow ? colors.warningText : colors.secondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    },
+                  ]}
+                >
+                  {`${secondsLeft} s`}
+                </Text>
+              </View>
+            )
           ) : null}
 
           <View

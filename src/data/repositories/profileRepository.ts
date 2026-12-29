@@ -77,7 +77,7 @@ function isTextScale(value: unknown): value is TextScale {
 }
 
 function isCameraHoldTime(value: unknown): value is CameraHoldTimeMs {
-  return value === 1000 || value === 1500 || value === 2000;
+  return value === 350 || value === 1000 || value === 1500 || value === 2000;
 }
 
 function readBoolean(value: unknown, fallback: boolean): boolean {

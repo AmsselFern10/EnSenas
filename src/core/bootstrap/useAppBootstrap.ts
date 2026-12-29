@@ -119,6 +119,17 @@ export function useAppBootstrap({
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active' && usePreferencesStore.getState().hydrated) {
         void reconcileReminderSilently();
+        const current = useSessionStore.getState().session;
+        const syncState = useSyncStore.getState();
+        if (
+          current?.mode === 'auth' &&
+          !current.needsReauth &&
+          syncState.isOnline &&
+          syncState.pendingQueueCount > 0 &&
+          !syncState.isSyncing
+        ) {
+          void syncState.syncNow(true);
+        }
       }
     });
 

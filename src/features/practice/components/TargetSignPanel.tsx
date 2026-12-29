@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
@@ -36,8 +37,10 @@ export interface TargetSignPanelProps {
   onToggleReference: () => void;
   /** Progreso de sostenimiento (0..1) solo para la seña objetivo. */
   progress?: number;
-  /** Duración configurada de confirmación (`1000 | 1500 | 2000 ms`). */
+  /** Duración configurada de confirmación (`350 | 1000 | 1500 | 2000 ms`). */
   holdTimeMs?: number;
+  /** `true` mientras se cargan los modelos locales TFLite. */
+  isLoadingModels?: boolean;
   /** Texto del CTA primario al completar la meta. */
   nextActionLabel?: string;
   onNextSign?: () => void;
@@ -67,6 +70,7 @@ export function TargetSignPanel({
   onToggleReference,
   progress = 0,
   holdTimeMs,
+  isLoadingModels = false,
   nextActionLabel = 'Volver al Diccionario',
   onNextSign,
   onPracticeAgain,
@@ -200,7 +204,11 @@ export function TargetSignPanel({
             />
           </Svg>
           <View style={styles.ringIconCenter}>
-            <ToneIcon tone={feedback.tone} color={accent} />
+            {isLoadingModels ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <ToneIcon tone={feedback.tone} color={accent} />
+            )}
           </View>
         </View>
         <View style={styles.feedbackText}>
@@ -225,7 +233,9 @@ export function TargetSignPanel({
                 fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
               }}
             >
-              {`Sostén ${(holdTimeMs / 1000).toFixed(1)} s · ${progressPct}%`}
+              {holdTimeMs === 350
+                ? `Confirmación ágil · ${progressPct}%`
+                : `Sostén ${(holdTimeMs / 1000).toFixed(1)} s · ${progressPct}%`}
             </Text>
           ) : feedback.tip ? (
             <Text

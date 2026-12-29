@@ -502,7 +502,23 @@ export function createLruVideoCache(
         await fsAdapter.ensureCacheDir();
 
         if (fsAdapter.getAvailableDiskBytes) {
-          const freeBytes = await fsAdapter.getAvailableDiskBytes();
+          let freeBytes = await fsAdapter.getAvailableDiskBytes();
+          if (
+            freeBytes !== null &&
+            freeBytes < expectedSizeBytes + MIN_FREE_DISK_RESERVE_BYTES
+          ) {
+            // Reintenta liberar entradas antiguas LRU antes de abortar por poco espacio
+            await withIndexLock(async () => {
+              const currentIndex = await readIndex();
+              const trimmed = await evictUntilFits(
+                currentIndex,
+                expectedSizeBytes + MIN_FREE_DISK_RESERVE_BYTES,
+                safePath,
+              );
+              await writeIndex(trimmed);
+            });
+            freeBytes = await fsAdapter.getAvailableDiskBytes();
+          }
           if (
             freeBytes !== null &&
             freeBytes < expectedSizeBytes + MIN_FREE_DISK_RESERVE_BYTES

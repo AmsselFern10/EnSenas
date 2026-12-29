@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type { Categoria, MultimediaSena } from '@/data/supabase/types';
 
 export interface GamePlaybackContextValue {
@@ -7,6 +7,10 @@ export interface GamePlaybackContextValue {
    * cualquier reproductor multimedia dentro de la partida debe pausarse.
    */
   paused: boolean;
+  /** True cuando un visor ampliado modal está abierto (pausa videos de fondo). */
+  previewOpen?: boolean;
+  /** Permite al visor ampliado pausar/reanudar los reproductores subyacentes. */
+  setPreviewOpen?: (open: boolean) => void;
   /** Recursos multimedia inyectados por la pantalla contenedora. */
   multimedia?: readonly MultimediaSena[];
   /** Estado de red actual inyectado por la pantalla contenedora. */
@@ -19,6 +23,7 @@ export interface GamePlaybackContextValue {
 
 const DEFAULT_PLAYBACK_VALUE: GamePlaybackContextValue = {
   paused: false,
+  previewOpen: false,
 };
 
 const GamePlaybackContext = createContext<GamePlaybackContextValue>(
@@ -42,9 +47,22 @@ export function GamePlaybackProvider({
   categorias,
   children,
 }: GamePlaybackProviderProps) {
+  const [previewOpen, setPreviewOpenState] = useState(false);
+  const setPreviewOpen = useCallback((open: boolean) => {
+    setPreviewOpenState(open);
+  }, []);
+
   const value = useMemo<GamePlaybackContextValue>(
-    () => ({ paused, multimedia, isOnline, wifiOnly, categorias }),
-    [categorias, isOnline, multimedia, paused, wifiOnly],
+    () => ({
+      paused,
+      previewOpen,
+      setPreviewOpen,
+      multimedia,
+      isOnline,
+      wifiOnly,
+      categorias,
+    }),
+    [categorias, isOnline, multimedia, paused, previewOpen, setPreviewOpen, wifiOnly],
   );
   return (
     <GamePlaybackContext.Provider value={value}>

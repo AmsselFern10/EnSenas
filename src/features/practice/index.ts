@@ -47,11 +47,14 @@ export {
 export {
   buildFingerspellingDeck,
   evaluateFingerspellingAnswer,
+  type FingerspellingDirection,
   type FingerspellingHintData,
   type FingerspellingQuestion,
+  isAlphabetLetterEntry,
   type LetterPlacementValidation,
   normalizeFingerspellingWord,
   type SpellingTile,
+  tokenizeLsnWord,
   validateLetterPlacement,
 } from './engines/fingerspellingEngine';
 export {

@@ -172,12 +172,12 @@ export function buildFeedbackCustomDetail({
   }
   if (gameMode === 'DACTILOLOGIA_ORDEN' && lastAttempt) {
     if (lastAttempt.resultado === 'ACIERTO') {
-      return `Formaste correctamente «${lastAttempt.correctAnswerLabel}».`;
+      return `Completaste correctamente «${lastAttempt.correctAnswerLabel}». Revisa la correspondencia letra ↔ vector.`;
     }
     if (lastAttempt.resultado === 'TIMEOUT') {
       return `Se acabó el tiempo. La palabra correcta es «${lastAttempt.correctAnswerLabel}».`;
     }
-    return `La secuencia correcta es «${lastAttempt.correctAnswerLabel}». Repásala antes de continuar.`;
+    return `La secuencia correcta es «${lastAttempt.correctAnswerLabel}». Revisa cada vector antes de continuar.`;
   }
   return undefined;
 }

@@ -1,6 +1,7 @@
 import type { CameraPracticeMode } from '@/ai/contract';
 import {
   canonGlosa,
+  CLASES_ALFABETO_DIN,
   CLASES_NEGATIVAS_DIN,
   type LsnDomain,
   type LsnMode,
@@ -14,15 +15,39 @@ export interface CameraModelPlan {
   staticKind: Extract<ModelKind, 'static_alphabet' | 'static_numbers'>;
   needsDynamic: boolean;
   activityCode: 'CAMARA' | 'CAMARA_DELETREO';
+  numHands: 1 | 2;
+}
+
+const BIMANUAL_NUMBER_GLOSAS = new Set(['1000', '1000000']);
+const STATIC_ONLY_NUMBER_GLOSAS = new Set(['0', '1', '2', '3', '4', '5']);
+
+/**
+ * Determina si una seña objetivo filtrada es estrictamente estática y unimanual
+ * (permite omitir la carga del modelo dinámico en gama baja sin afectar clases
+ * dinámicas ni ambiguas).
+ */
+function isPureStaticUnimanualTarget(
+  isNumbers: boolean,
+  targetGlosa?: string | null,
+  targetSignType?: 'ESTATICA' | 'DINAMICA' | null,
+): boolean {
+  if (targetSignType !== 'ESTATICA' || !targetGlosa) return false;
+  const g = canonGlosa(targetGlosa);
+  if (!g) return false;
+  if (isNumbers) {
+    return STATIC_ONLY_NUMBER_GLOSAS.has(g) && !BIMANUAL_NUMBER_GLOSAS.has(g);
+  }
+  return !CLASES_ALFABETO_DIN.has(g);
 }
 
 /**
- * Selecciona qué cabeza estática y qué dominio LSN activar según el modo y la
- * categoría elegida (sin cargar modelos innecesarios en RAM).
+ * Selecciona qué cabeza estática, dominio LSN y cantidad de manos activar
+ * según el modo, la categoría y (en modo `sign`) la seña objetivo elegida.
  */
 export function resolveCameraModelPlan(
   mode: CameraPracticeMode,
   categoryName: string,
+  target?: { glosa?: string | null; tipo?: 'ESTATICA' | 'DINAMICA' | null },
 ): CameraModelPlan {
   const norm = normalizeSearchText(categoryName);
   const isNumbers = norm.includes('numero');
@@ -33,23 +58,38 @@ export function resolveCameraModelPlan(
       staticKind: 'static_alphabet',
       needsDynamic: true,
       activityCode: 'CAMARA_DELETREO',
+      numHands: 1,
     };
   }
 
   if (isNumbers) {
+    const glosaCanon = target?.glosa ? canonGlosa(target.glosa) : '';
+    const isFilteredUnimanual =
+      mode === 'sign' &&
+      glosaCanon.length > 0 &&
+      !BIMANUAL_NUMBER_GLOSAS.has(glosaCanon);
+    const pureStatic =
+      mode === 'sign' &&
+      isPureStaticUnimanualTarget(true, target?.glosa, target?.tipo);
     return {
       domain: 'NUMEROS',
       staticKind: 'static_numbers',
-      needsDynamic: true,
+      needsDynamic: !pureStatic,
       activityCode: 'CAMARA',
+      numHands: isFilteredUnimanual ? 1 : 2,
     };
   }
+
+  const pureStaticAlpha =
+    mode === 'sign' &&
+    isPureStaticUnimanualTarget(false, target?.glosa, target?.tipo);
 
   return {
     domain: 'ALFABETO',
     staticKind: 'static_alphabet',
-    needsDynamic: true,
+    needsDynamic: !pureStaticAlpha,
     activityCode: 'CAMARA',
+    numHands: 1,
   };
 }
 

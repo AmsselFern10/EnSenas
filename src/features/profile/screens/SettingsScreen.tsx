@@ -46,6 +46,7 @@ import { SETTINGS_COPY } from '../constants/profileCopy';
 import { useSettingsController } from '../hooks/useSettingsController';
 
 const HOLD_TIME_OPTIONS: readonly SettingOptionItem[] = [
+  { value: '350', label: 'Ágil', sublabel: '~0.35 s' },
   { value: '1000', label: '1.0 s', sublabel: 'Rápido' },
   { value: '1500', label: '1.5 s', sublabel: 'Normal' },
   { value: '2000', label: '2.0 s', sublabel: 'Con calma' },
