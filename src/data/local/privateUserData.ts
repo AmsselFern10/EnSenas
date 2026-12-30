@@ -13,6 +13,7 @@ export const PRIVATE_USER_STORAGE_KEYS: readonly string[] = [
   STORAGE_KEYS.FAVORITES_PENDING_OPS,
   STORAGE_KEYS.FAILED_SIGNS_QUEUE,
   STORAGE_KEYS.CULTURAL_QUIZ_PROGRESS,
+  STORAGE_KEYS.LESSON_PROGRESS,
   STORAGE_KEYS.OFFLINE_SYNC_QUEUE,
   STORAGE_KEYS.OFFLINE_SYNC_QUEUE_BACKUP,
   STORAGE_KEYS.OFFLINE_QUARANTINE_QUEUE,
@@ -31,8 +32,13 @@ export async function clearPrivateUserLocalData(): Promise<void> {
     try {
       const allKeys = await AsyncStorage.getAllKeys();
       const scopedQuizPrefix = `${STORAGE_KEYS.CULTURAL_QUIZ_PROGRESS}:`;
+      const scopedLessonPrefix = `${STORAGE_KEYS.LESSON_PROGRESS}:`;
       for (const key of allKeys) {
-        if (typeof key === 'string' && key.startsWith(scopedQuizPrefix)) {
+        if (
+          typeof key === 'string' &&
+          (key.startsWith(scopedQuizPrefix) ||
+            key.startsWith(scopedLessonPrefix))
+        ) {
           keys.push(key);
         }
       }

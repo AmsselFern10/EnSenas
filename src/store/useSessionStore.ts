@@ -8,6 +8,7 @@ import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
 import { practiceRepository } from '@/data/repositories/practiceRepository';
 import { profileRepository } from '@/data/repositories/profileRepository';
 import { syncRepository } from '@/data/repositories/syncRepository';
+import { lessonProgressRepository } from '@/features/practice/lessons/lessonProgressRepository';
 import { clearPrivateUserLocalData } from '@/data/local/privateUserData';
 import {
   readJsonStorage,
@@ -45,6 +46,7 @@ interface SessionState {
   signInWithGoogle: () => Promise<void>;
   completeOAuthCallback: (callbackUrl: string) => Promise<boolean>;
   sendPasswordReset: (email: string) => Promise<void>;
+  resendSignupConfirmation: (email: string) => Promise<void>;
   migrateGuestProgress: () => Promise<boolean>;
   updateAlias: (alias: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -149,6 +151,11 @@ async function migrateGuestProgressToAccount(
         await practiceRepository.migrateGuestCulturalQuizProgress(userId);
       } catch {
         // El quiz de invitado se conserva para reintento, sin bloquear el login.
+      }
+      try {
+        await lessonProgressRepository.migrateGuestLessonProgress(userId);
+      } catch {
+        // El progreso de lecciones de invitado se conserva para reintento.
       }
       if (!isCurrent()) return false;
 
@@ -390,6 +397,23 @@ export const useSessionStore = create<SessionState>((set, get) => ({
           err instanceof Error
             ? err.message
             : 'No fue posible enviar el correo de recuperación.',
+      });
+      throw err;
+    }
+  },
+
+  resendSignupConfirmation: async (email) => {
+    set({ loading: true, error: null });
+    try {
+      await authRepository.resendSignupConfirmation(email);
+      set({ loading: false });
+    } catch (err) {
+      set({
+        loading: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'No fue posible reenviar el correo de confirmación.',
       });
       throw err;
     }

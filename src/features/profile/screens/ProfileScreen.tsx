@@ -629,6 +629,9 @@ export function ProfileScreen() {
                     ]}
                   >
                     <Text maxFontSizeMultiplier={1.35}
+                      numberOfLines={2}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.85}
                       style={[
                         styles.metricLabel,
                         {
@@ -674,6 +677,24 @@ export function ProfileScreen() {
             >
               {PROFILE_COPY.metrics.note}
             </Text>
+            {metrics.masteredSigns === 0 && metrics.totalSeconds > 0 ? (
+              <Text
+                maxFontSizeMultiplier={1.35}
+                onPress={() => router.navigate('/(tabs)/practice' as Href)}
+                accessibilityRole="link"
+                style={[
+                  styles.metricsNote,
+                  {
+                    color: colors.primary,
+                    fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                    fontFamily: FONT_FAMILY.semiBold,
+                    marginTop: SPACING.xs,
+                  },
+                ]}
+              >
+                {PROFILE_COPY.metrics.cameraHint}
+              </Text>
+            ) : null}
           </View>
 
           <View

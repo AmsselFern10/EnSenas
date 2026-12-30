@@ -4,6 +4,7 @@ export interface PracticeLifecycleHandlers {
   resetForSignOut: () => void;
   isHydrated: () => boolean;
   hydratePractice: (isAuth: boolean, userId?: string | null) => Promise<void>;
+  refreshSummary?: (isAuth: boolean) => Promise<void>;
 }
 
 let sessionSnapshotProvider: (() => LocalUserSession | null) | null = null;
@@ -43,4 +44,11 @@ export async function hydratePracticeFromSession(
 ): Promise<void> {
   if (!practiceLifecycleHandlers) return;
   await practiceLifecycleHandlers.hydratePractice(isAuth, userId);
+}
+
+export async function refreshPracticeSummaryFromSync(
+  isAuth: boolean,
+): Promise<void> {
+  if (!practiceLifecycleHandlers?.refreshSummary) return;
+  await practiceLifecycleHandlers.refreshSummary(isAuth);
 }

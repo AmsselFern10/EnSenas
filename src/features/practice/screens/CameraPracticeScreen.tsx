@@ -190,6 +190,7 @@ export function CameraPracticeScreen({
   useFocusEffect(
     useCallback(() => {
       setIsFocused(true);
+      setCameraError(null);
       return () => {
         setIsFocused(false);
       };
@@ -198,7 +199,11 @@ export function CameraPracticeScreen({
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      setAppActive(next === 'active');
+      const active = next === 'active';
+      setAppActive(active);
+      if (active) {
+        setCameraError(null);
+      }
     });
     return () => sub.remove();
   }, []);
@@ -254,7 +259,7 @@ export function CameraPracticeScreen({
       1,
       Math.min(7200, Math.round((Date.now() - sessionStartedAtRef.current) / 1000)),
     );
-    const isAuth = session?.mode === 'auth';
+    const isAuth = session?.mode === 'auth' && !session.needsReauth;
     const MAX_ATTEMPTS_PER_SESSION = 200;
     for (let i = 0; i < allAttempts.length; i += MAX_ATTEMPTS_PER_SESSION) {
       const chunk = allAttempts.slice(i, i + MAX_ATTEMPTS_PER_SESSION);
@@ -267,7 +272,7 @@ export function CameraPracticeScreen({
           categoria_id: access.category.id,
           ocurrio_en: nowIso,
           fecha_local: resolveManaguaDateKey(nowIso),
-          duracion_segundos: durationSeconds,
+          duracion_segundos: i === 0 ? durationSeconds : 0,
           con_temporizador: false,
           dispositivo_modelo: null,
           intentos: chunk,
@@ -277,7 +282,7 @@ export function CameraPracticeScreen({
     }
     sessionIdRef.current = generateUuidV4();
     sessionStartedAtRef.current = Date.now();
-  }, [access, modelPlan, recordSession, session?.mode]);
+  }, [access, modelPlan, recordSession, session?.mode, session?.needsReauth]);
 
   const flushPracticeSessionRef = useRef(flushPracticeSession);
   flushPracticeSessionRef.current = flushPracticeSession;
@@ -991,12 +996,19 @@ export function CameraPracticeScreen({
           landmarksEnabled={sessionShowLandmarks}
           onBack={handleBack}
           onToggleLandmarks={handleToggleLandmarks}
-          onToggleCamera={() =>
-            setFacing((prev) => (prev === 'front' ? 'back' : 'front'))
-          }
+          onToggleCamera={() => {
+            setCameraError(null);
+            setFacing((prev) => (prev === 'front' ? 'back' : 'front'));
+          }}
         >
           {cameraError ? (
-            <MultichannelFeedback tone="error" message={cameraError} />
+            <View style={styles.modelErrorBox}>
+              <MultichannelFeedback tone="error" message={cameraError} />
+              <SecondaryButton
+                label="Reintentar cámara"
+                onPress={() => setCameraError(null)}
+              />
+            </View>
           ) : modelsStatus === 'error' || modelsStatus === 'unavailable' ? (
             <View style={styles.modelErrorBox}>
               <MultichannelFeedback

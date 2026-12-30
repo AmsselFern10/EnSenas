@@ -31,8 +31,9 @@ export interface AuthUseCaseDeps {
   enterAsGuest: () => Promise<LocalUserSession | null>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (alias: string, email: string, password: string) => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: ( ) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
+  resendSignupConfirmation?: (email: string) => Promise<void>;
   migrateGuestProgress: () => Promise<boolean>;
   clearError: () => void;
 }
@@ -227,6 +228,57 @@ export function createAuthUseCases(deps: AuthUseCaseDeps) {
             status: 'sent',
             message:
               'Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.',
+          };
+        } catch (err) {
+          return {
+            status: 'error',
+            message: mapAuthErrorMessage(err),
+          };
+        }
+      })().finally(() => {
+        resetInFlight = null;
+      });
+
+      return resetInFlight;
+    },
+
+    async resendVerificationEmail(rawEmail: string): Promise<AuthActionResult> {
+      if (resetInFlight) {
+        return resetInFlight;
+      }
+
+      resetInFlight = (async (): Promise<AuthActionResult> => {
+        deps.clearError();
+        const email = normalizeEmail(rawEmail);
+        const validation = validatePasswordResetForm(email);
+        if (!validation.valid) {
+          return {
+            status: 'validation_error',
+            fieldErrors: { email: validation.error ?? undefined },
+            message: validation.error ?? 'Escribe un correo válido.',
+          };
+        }
+
+        if (!deps.isOnline()) {
+          return {
+            status: 'offline',
+            message: OFFLINE_AUTH_MESSAGE,
+          };
+        }
+
+        if (!deps.resendSignupConfirmation) {
+          return {
+            status: 'error',
+            message: 'No pudimos reenviar el correo en este momento.',
+          };
+        }
+
+        try {
+          await deps.resendSignupConfirmation(email);
+          return {
+            status: 'sent',
+            message:
+              'Reenviamos el correo de confirmación. Revisa tu bandeja o spam.',
           };
         } catch (err) {
           return {

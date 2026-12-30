@@ -15,6 +15,7 @@ export const STORAGE_KEYS = {
   DOWNLOADED_RESOURCES_INDEX: '@downloaded_resources_index',
   FAILED_SIGNS_QUEUE: '@failed_signs_queue',
   CULTURAL_QUIZ_PROGRESS: '@cultural_quiz_progress',
+  LESSON_PROGRESS: '@lesson_progress',
   OFFLINE_SYNC_QUEUE: '@offline_sync_queue',
   OFFLINE_SYNC_QUEUE_BACKUP: '@offline_sync_queue_backup',
   OFFLINE_QUARANTINE_QUEUE: '@offline_quarantine_queue',

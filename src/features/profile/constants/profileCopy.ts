@@ -1,10 +1,11 @@
 export const PROFILE_COPY = {
   headerFallbackName: 'Aprendiz invitado',
   metrics: {
-    mastered: 'Señas dominadas',
+    mastered: 'Señas practicadas',
     days: 'Días seguidos',
     time: 'Tiempo dedicado',
-    note: 'Consultar el diccionario no suma a estas métricas.',
+    note: 'Las señas practicadas se verifican con la cámara. Consultar el diccionario no suma a estas métricas.',
+    cameraHint: 'Usa la cámara para verificar tus señas en tiempo real.',
   },
   guestBanner: {
     title: 'Respalda tu avance en la nube',

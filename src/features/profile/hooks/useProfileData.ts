@@ -127,7 +127,7 @@ export function useProfileData(): ProfileData {
       return localMetrics;
     }
     return {
-      masteredSigns: Math.max(0, Math.floor(summary.senas_dominadas || 0)),
+      masteredSigns: Math.max(0, Math.floor(summary.senas_practicadas || 0)),
       streakDays: Math.max(0, Math.floor(summary.racha_actual || 0)),
       totalSeconds: Math.max(0, Math.floor(summary.tiempo_total_segundos || 0)),
     };

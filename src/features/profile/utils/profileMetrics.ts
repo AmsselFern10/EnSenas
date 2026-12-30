@@ -44,14 +44,16 @@ export function computeLocalProfileMetrics(
       : activeSenaIds instanceof Set
         ? activeSenaIds
         : new Set(activeSenaIds);
-  const masteredSigns = Object.entries(signStats)
+  const practicedSigns = Object.entries(signStats)
     .filter(([senaId]) => allowedIds === null || allowedIds.has(senaId))
     .filter(([, entry]) => {
-      const aciertos =
-        entry && typeof entry.aciertos === 'number' && Number.isFinite(entry.aciertos)
-          ? entry.aciertos
+      const aciertosCamara =
+        entry &&
+        typeof entry.aciertosCamara === 'number' &&
+        Number.isFinite(entry.aciertosCamara)
+          ? entry.aciertosCamara
           : 0;
-      return aciertos >= PRACTICE_RULES.masteredSignThreshold;
+      return aciertosCamara >= 1;
     }).length;
 
   const practiceDates =
@@ -68,7 +70,7 @@ export function computeLocalProfileMetrics(
   }
 
   return {
-    masteredSigns,
+    masteredSigns: practicedSigns,
     streakDays,
     totalSeconds: safeNonNegativeInt(stats?.totalSeconds),
   };

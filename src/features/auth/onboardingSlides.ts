@@ -43,6 +43,6 @@ export const ONBOARDING_SLIDES: readonly OnboardingSlideItem[] = [
       'Ilustración cultural con guía de historia del LSN y convivencia respetuosa con la comunidad Sorda',
     title: 'Comunícate con respeto',
     subtitle:
-      'Conoce la historia del LSN, desmonta mitos, repasa normas de convivencia y ubica instituciones de apoyo.',
+      'Conoce la historia del LSN, desmonta mitos, repasa normas de convivencia y ubica instituciones de apoyo. Es una guía de estudio inicial; no sustituye a docentes ni intérpretes.',
   },
 ];

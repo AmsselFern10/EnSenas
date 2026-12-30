@@ -37,7 +37,7 @@ export function MultichannelFeedback({
     },
     error: {
       bg: colors.errorSoft,
-      fg: colors.error,
+      fg: colors.errorText,
       border: colors.error,
       Icon: WarningCircle,
     },

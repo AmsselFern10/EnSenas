@@ -178,6 +178,7 @@ export {
   formatCameraModeSubtitle,
   formatDisplayGlosa,
   formatModelSourceBadge,
+  hasTrainedCameraModel,
   normalizeGlosaForMatch,
   resolveCameraModelPlan,
 } from './utils/cameraSessionConfig';

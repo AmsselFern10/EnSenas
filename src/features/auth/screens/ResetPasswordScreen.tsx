@@ -75,13 +75,35 @@ export function ResetPasswordScreen() {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const handledRef = useRef(false);
+  const handledUrlRef = useRef<string | null>(null);
+
+  const handleRecoveryUrl = useCallback(
+    async (rawUrl: string) => {
+      const cleanUrl = rawUrl.trim();
+      if (!cleanUrl || handledUrlRef.current === cleanUrl) {
+        return;
+      }
+      handledUrlRef.current = cleanUrl;
+      setStatus('checking');
+      const ready = await establishFromUrl(cleanUrl);
+      setStatus(ready ? 'ready' : 'invalid');
+    },
+    [establishFromUrl],
+  );
 
   useEffect(() => {
-    if (handledRef.current) return;
-    handledRef.current = true;
+    let active = true;
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      if (!active || !url) return;
+      if (url.includes('/reset-password') || /[?#](code|access_token|token_hash)=/.test(url)) {
+        void handleRecoveryUrl(url);
+      }
+    });
+
     void (async () => {
       const initialUrl = await Linking.getInitialURL().catch(() => null);
+      if (!active) return;
       const url = buildRecoveryUrl(initialUrl, {
         code: typeof params.code === 'string' ? params.code : undefined,
         access_token:
@@ -99,15 +121,15 @@ export function ResetPasswordScreen() {
             ? params.error_description
             : undefined,
       });
-      const ready = await establishFromUrl(url);
-      if (ready) {
-        setStatus('ready');
-      } else {
-        setStatus('invalid');
-      }
+      await handleRecoveryUrl(url);
     })();
+
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, [
-    establishFromUrl,
+    handleRecoveryUrl,
     params.access_token,
     params.code,
     params.error,

@@ -329,6 +329,26 @@ export const authRepository = {
     }
   },
 
+  async resendSignupConfirmation(email: string): Promise<void> {
+    if (!supabase) {
+      throw new Error('La conexión en la nube no está configurada.');
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const { error } = await withQueryTimeout(
+      supabase.auth.resend({
+        type: 'signup',
+        email: cleanEmail,
+        options: {
+          emailRedirectTo: Linking.createURL('/(auth)/callback'),
+        },
+      }),
+      AUTH_REQUEST_TIMEOUT_MS,
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+  },
+
   async establishSessionFromCallbackUrl(
     callbackUrl: string,
   ): Promise<LocalUserSession | null> {

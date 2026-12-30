@@ -15,6 +15,7 @@ interface SignQuickDemoSheetProps {
   visible: boolean;
   signItem: DailySignItem | null;
   eyebrowLabel?: string;
+  canPracticeWithCamera?: boolean;
   onClose: () => void;
   onPracticeNow: () => void;
   onOpenDictionary: () => void;
@@ -28,6 +29,7 @@ export function SignQuickDemoSheet({
   visible,
   signItem,
   eyebrowLabel = 'Seña del día',
+  canPracticeWithCamera = false,
   onClose,
   onPracticeNow,
   onOpenDictionary,
@@ -78,7 +80,11 @@ export function SignQuickDemoSheet({
 
         <View style={styles.actionsColumn}>
           <PrimaryButton
-            label="Practicar ahora"
+            label={
+              canPracticeWithCamera
+                ? 'Practicar con cámara'
+                : 'Practicar en actividades'
+            }
             onPress={onPracticeNow}
             icon={<ArrowRight size={18} color={colors.onPrimary} weight="bold" />}
           />

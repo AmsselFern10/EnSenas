@@ -78,6 +78,8 @@ export function SegmentedControl<T extends string>({
           >
             <Text
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
               style={[
                 styles.label,
                 {
@@ -108,7 +110,7 @@ const styles = StyleSheet.create({
   },
   option: {
     flex: 1,
-    minHeight: TOUCH_TARGET.segmentedHeight,
+    minHeight: TOUCH_TARGET.minSize,
     borderRadius: TAB_BANNER_ACTIVE_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',

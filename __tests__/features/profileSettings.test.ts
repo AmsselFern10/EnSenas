@@ -129,13 +129,13 @@ beforeEach(async () => {
 });
 
 describe('Métricas locales de Perfil y validación de alias', () => {
-  test('calcula señas dominadas, días seguidos en hora de Nicaragua y tiempo dedicado', () => {
+  test('calcula señas practicadas (cámara), días seguidos en hora de Nicaragua y tiempo dedicado', () => {
     const stats: Partial<LocalPracticeStats> = {
       signStats: {
-        s1: { aciertos: 3, fallos: 1 },
-        s2: { aciertos: 2, fallos: 0 },
-        s3: { aciertos: 5, fallos: 2 },
-        s4: { aciertos: 0, fallos: 4 },
+        s1: { aciertos: 3, aciertosCamara: 1, fallos: 1 },
+        s2: { aciertos: 2, aciertosCamara: 0, fallos: 0 },
+        s3: { aciertos: 5, aciertosCamara: 2, fallos: 2 },
+        s4: { aciertos: 0, aciertosCamara: 0, fallos: 4 },
       },
       practiceDates: ['2026-12-13', '2026-12-14', '2026-12-15'],
       totalSeconds: 3725,
@@ -276,7 +276,7 @@ describe('Preferencias locales sin internet y dueño pendiente', () => {
       ultimaFechaLocal: '2026-12-17',
     });
     expect(sanitized.signStats).toEqual({
-      ok: { aciertos: 4, fallos: 1 },
+      ok: { aciertos: 4, aciertosCamara: 0, fallos: 1 },
     });
     expect(sanitized.practiceDates).toEqual(['2026-12-17']);
     expect(sanitized.totalSeconds).toBe(0);
@@ -771,7 +771,7 @@ describe('Lenguaje claro en textos visibles de Perfil y Ajustes', () => {
       }
     }
     const allCopy = visible.join(' | ');
-    expect(allCopy).toContain('Señas dominadas');
+    expect(allCopy).toContain('Señas practicadas');
     expect(allCopy).toContain('Días seguidos');
     expect(allCopy).toContain('Tiempo dedicado');
     expect(allCopy).toContain('Respalda tu avance en la nube');

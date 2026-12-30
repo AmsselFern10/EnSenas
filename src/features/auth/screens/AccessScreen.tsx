@@ -178,7 +178,7 @@ export function AccessScreen() {
                   fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding + 5, 'h1'),
                   lineHeight: getLineHeightForFontSize(
                     scaleFont(BASE_FONT_SIZES.h1Onboarding + 5, 'h1'),
-                    1.16,
+                    1.28,
                   ),
                 },
               ]}
@@ -255,6 +255,18 @@ export function AccessScreen() {
           {!isOnline ? (
             <OfflineNoticePill message="Sin conexión ahora: puedes entrar como invitado." />
           ) : null}
+
+          <Text
+            style={[
+              styles.scopeNote,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              },
+            ]}
+          >
+            EnSeñas es una herramienta de estudio inicial del LSN; no traduce conversaciones ni sustituye a docentes o intérpretes de la comunidad Sorda.
+          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -308,7 +320,12 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: FONT_FAMILY.bold,
     textAlign: 'left',
-    lineHeight: LINE_HEIGHTS.display,
+  },
+  scopeNote: {
+    fontFamily: FONT_FAMILY.regular,
+    textAlign: 'center',
+    lineHeight: LINE_HEIGHTS.compact,
+    marginTop: SPACING.xs,
   },
   subtitle: {
     fontFamily: FONT_FAMILY.regular,

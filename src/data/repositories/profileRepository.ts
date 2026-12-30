@@ -330,6 +330,7 @@ export const profileRepository = {
       const dirty = await isLocalPreferencesDirty();
       const dirtyOwner = dirty ? await getLocalPreferencesDirtyOwner() : null;
       let hadForeignDirty = false;
+      let hadGuestDirty = false;
 
       if (dirty) {
         if (dirtyOwner === cleanUserId) {
@@ -337,17 +338,13 @@ export const profileRepository = {
           return local;
         }
         if (dirtyOwner === GUEST_PREFERENCES_OWNER) {
-          // Preferencias de invitado: se migran a la cuenta que inicia sesión.
-          const uploaded = await upsertCloudPreferences(cleanUserId, local);
-          if (uploaded) {
-            await clearLocalPreferencesDirty(dirtyOwner);
-          }
-          return local;
+          hadGuestDirty = true;
+        } else {
+          // Pendientes sin dueño o de otra cuenta: no deben viajar a esta cuenta
+          // ni bloquear su lectura de la nube.
+          await clearLocalPreferencesDirty(dirtyOwner);
+          hadForeignDirty = true;
         }
-        // Pendientes sin dueño o de otra cuenta: no deben viajar a esta cuenta
-        // ni bloquear su lectura de la nube.
-        await clearLocalPreferencesDirty(dirtyOwner);
-        hadForeignDirty = true;
       }
 
       const { data, error } = await withQueryTimeout(
@@ -364,8 +361,13 @@ export const profileRepository = {
       }
 
       if (!data) {
-        // Sin fila en nube no se suben preferencias locales heredadas de otra
-        // cuenta/dispositivo; solo la rama de invitado (arriba) migra prefs.
+        // Sin fila en nube: solo la rama de invitado (Escenario A) sube sus preferencias.
+        if (hadGuestDirty) {
+          const uploaded = await upsertCloudPreferences(cleanUserId, local);
+          if (uploaded) {
+            await clearLocalPreferencesDirty(dirtyOwner);
+          }
+        }
         return local;
       }
 
@@ -382,7 +384,21 @@ export const profileRepository = {
           ? Date.parse(localUpdatedAtRaw)
           : NaN;
 
-      if (
+      if (hadGuestDirty) {
+        const guestIsNewer =
+          !Number.isFinite(remoteUpdatedAtMs) ||
+          (Number.isFinite(localUpdatedAtMs) &&
+            localUpdatedAtMs > remoteUpdatedAtMs);
+        if (guestIsNewer) {
+          const uploaded = await upsertCloudPreferences(cleanUserId, local);
+          if (uploaded) {
+            await clearLocalPreferencesDirty(dirtyOwner);
+          }
+          return local;
+        }
+        // La nube es más reciente: aplicar preferencias remotas y limpiar marca dirty.
+        await clearLocalPreferencesDirty(dirtyOwner);
+      } else if (
         !hadForeignDirty &&
         Number.isFinite(localUpdatedAtMs) &&
         Number.isFinite(remoteUpdatedAtMs) &&

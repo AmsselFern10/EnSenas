@@ -112,7 +112,7 @@ export function prefetchSignMediaCandidate(
         wifiOnly: options.wifiOnly,
         signal: options.signal,
       })
-      .catch(() => {});
+      .catch(() => { });
   } else {
     void dictionaryRepository
       .resolveMediaResource(firstCandidate.media, {
@@ -120,7 +120,7 @@ export function prefetchSignMediaCandidate(
         wifiOnly: options.wifiOnly,
         signal: options.signal,
       })
-      .catch(() => {});
+      .catch(() => { });
   }
 }
 
@@ -415,10 +415,10 @@ export const SignMediaPresenter = memo(function SignMediaPresenter({
         isTileSurface ? styles.wrapperTile : styles.wrapper,
         !isTileSurface
           ? {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderWidth,
-            }
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderWidth,
+          }
           : null,
       ]}
     >

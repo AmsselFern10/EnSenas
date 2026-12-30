@@ -1,387 +1,399 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import {
-  BookOpenText,
-  FlagCheckered,
-  GraduationCap,
-  LockSimple,
+  Camera,
+  CaretRight,
+  CheckCircle,
+  Clock,
+  PlayCircle,
 } from 'phosphor-react-native';
-import { StatusBadge } from '@/ui/components/MetaChip';
-import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
-import { PrimaryButton } from '@/ui/components/PrimaryButton';
+import { useSessionStore } from '@/store/useSessionStore';
+import { MetaChip } from '@/ui/components/MetaChip';
+import { SegmentedControl, type SegmentedOption } from '@/ui/components/SegmentedControl';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { RADII, SPACING } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import {
-  LESSON_ROADMAP_PREVIEW,
-  type LessonRoadmapNode,
-} from '../constants/practiceModes';
+  BASE_FONT_SIZES,
+  FONT_FAMILY,
+  LINE_HEIGHTS,
+} from '@/ui/tokens/typography';
+import {
+  getLessonsByRoute,
+  LESSON_ROUTES,
+} from '../lessons/lessonCatalog';
+import {
+  lessonProgressRepository,
+  type LessonProgressMap,
+  type LessonRouteId,
+} from '../lessons/lessonProgressRepository';
 
 interface LessonPreviewPathProps {
-  onGoToActivities: () => void;
+  onGoToActivities?: () => void;
 }
 
-const NODE_CIRCLE_SIZE = 56;
-
-function getNodeAlignment(index: number): 'flex-start' | 'center' | 'flex-end' {
-  switch (index % 4) {
-    case 0:
-      return 'flex-start';
-    case 1:
-      return 'center';
-    case 2:
-      return 'flex-end';
-    default:
-      return 'center';
-  }
-}
+const ROUTE_OPTIONS: readonly SegmentedOption<LessonRouteId>[] =
+  LESSON_ROUTES.map((r) => ({
+    value: r.id,
+    label: r.shortLabel,
+  }));
 
 /**
- * Vista 2.0B — Ruta de Lecciones (Próximamente · Fase 2) con sendero vertical
- * arquitectónico en S sobrio (sin estética arcade ni amarillo decorativo) y Zero Dead Screens.
+ * Vista de Lecciones con 2 Rutas paralelas sin bloqueos punitivos (100 % Offline-First):
+ * - Ruta 1: Bases del LSN y Cultura Sorda (6 unidades)
+ * - Ruta 2: Vocabulario y Comunicación Cotidiana (6 unidades)
  */
 export const LessonPreviewPath = memo(function LessonPreviewPath({
-  onGoToActivities,
+  onGoToActivities: _onGoToActivities,
 }: LessonPreviewPathProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
-  const [selectedNode, setSelectedNode] = useState<LessonRoadmapNode | null>(null);
+  const session = useSessionStore((s) => s.session);
+  const userId = session?.mode === 'auth' ? session.userId : null;
+
+  const [activeRoute, setActiveRoute] = useState<LessonRouteId>('bases_lsn');
+  const [progressMap, setProgressMap] = useState<LessonProgressMap>({});
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void lessonProgressRepository.getLessonProgress(userId).then((loaded) => {
+        if (active) setProgressMap(loaded);
+      });
+      return () => {
+        active = false;
+      };
+    }, [userId]),
+  );
+
+  const routeMeta = useMemo(
+    () => LESSON_ROUTES.find((r) => r.id === activeRoute) ?? LESSON_ROUTES[0],
+    [activeRoute],
+  );
+  const lessons = useMemo(() => getLessonsByRoute(activeRoute), [activeRoute]);
+
+  const completedCount = useMemo(
+    () => lessons.filter((l) => Boolean(progressMap[l.id])).length,
+    [lessons, progressMap],
+  );
+  const nextRecommendedId = useMemo(
+    () => lessons.find((l) => !progressMap[l.id])?.id ?? null,
+    [lessons, progressMap],
+  );
+  const progressRatio =
+    lessons.length > 0 ? Math.min(1, completedCount / lessons.length) : 0;
 
   return (
     <View style={styles.container}>
+      <SegmentedControl
+        options={ROUTE_OPTIONS}
+        selected={activeRoute}
+        onSelect={setActiveRoute}
+        variant="default"
+      />
+
       <View
         style={[
-          styles.bannerCard,
+          styles.summaryCard,
           {
             backgroundColor: colors.surface,
-            borderColor: colors.secondaryBorder,
+            borderColor: colors.border,
             borderWidth,
           },
         ]}
       >
-        <StatusBadge label="Próximamente" tone="secondary" />
+        <View style={styles.summaryTopRow}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              styles.routeTitle,
+              {
+                color: colors.textPrimary,
+                fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
+              },
+            ]}
+          >
+            {routeMeta.title}
+          </Text>
+          <Text
+            style={[
+              styles.routeCount,
+              {
+                color: colors.primary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+              },
+            ]}
+          >
+            {completedCount} de {lessons.length} completadas
+          </Text>
+        </View>
         <Text
-          accessibilityRole="header"
           style={[
-            styles.bannerTitle,
-            {
-              color: colors.textPrimary,
-              fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
-            },
-          ]}
-        >
-          Ruta de lecciones guiadas
-        </Text>
-        <Text
-          style={[
-            styles.bannerBody,
+            styles.routeDescription,
             {
               color: colors.textSecondary,
               fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
             },
           ]}
         >
-          Anticipo de las unidades estructuradas previstas para la siguiente etapa. Hoy puedes estudiar con los 6 minijuegos y la cámara guiada en Actividades.
+          {routeMeta.description}
+        </Text>
+        <View
+          style={[
+            styles.progressTrack,
+            { backgroundColor: colors.chipNeutral },
+          ]}
+        >
+          <View
+            style={[
+              styles.progressFill,
+              {
+                backgroundColor: colors.primary,
+                width: `${Math.round(progressRatio * 100)}%`,
+              },
+            ]}
+          />
+        </View>
+        <Text
+          style={[
+            styles.offlineHint,
+            {
+              color: colors.textSecondary,
+              fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+            },
+          ]}
+        >
+          Todas las unidades están disponibles sin internet y sin bloqueos.
         </Text>
       </View>
 
-      {selectedNode ? (
-        <MultichannelFeedback
-          tone="info"
-          message={`«${selectedNode.title}» estará disponible próximamente. Pulsa «Practicar hoy en Actividades» para comenzar ahora.`}
-        />
-      ) : null}
+      <View style={styles.listStack}>
+        {lessons.map((lesson) => {
+          const isCompleted = Boolean(progressMap[lesson.id]);
+          const isNext = !isCompleted && lesson.id === nextRecommendedId;
+          const borderColor = isNext
+            ? colors.primary
+            : isCompleted
+              ? colors.success
+              : colors.border;
 
-      <View
-        style={[
-          styles.routeCard,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            borderWidth,
-          },
-        ]}
-      >
-        <View style={styles.routeHeader}>
-          <View style={[styles.routeIcon, { backgroundColor: colors.primarySoft }]}>
-            <GraduationCap size={18} color={colors.primary} weight="duotone" />
-          </View>
-          <View style={styles.routeHeaderText}>
-            <Text
-              style={[
-                styles.routeLabel,
+          return (
+            <Pressable
+              key={lesson.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Unidad ${lesson.order}: ${lesson.title}. ${
+                isCompleted ? 'Completada' : isNext ? 'Siguiente recomendada' : 'Disponible'
+              }`}
+              onPress={() => {
+                triggerSelectionHaptic();
+                router.push(`/practice/lesson/${lesson.id}` as Href);
+              }}
+              style={({ pressed }) => [
+                styles.lessonCard,
                 {
-                  color: colors.primary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                  backgroundColor: colors.surface,
+                  borderColor,
+                  borderWidth: isNext ? Math.max(borderWidth, 2) : borderWidth,
+                  opacity: pressed ? 0.82 : 1,
                 },
               ]}
             >
-              Ruta 1
-            </Text>
-            <Text
-              style={[
-                styles.routeTitle,
-                {
-                  color: colors.textPrimary,
-                  fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-                },
-              ]}
-            >
-              Primeros pasos en LSN
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.pathColumn}>
-          {LESSON_ROADMAP_PREVIEW.map((node, idx) => {
-            const alignment = getNodeAlignment(idx);
-            const isSelected = selectedNode?.id === node.id;
-            const isMilestone = Boolean(node.isMilestone);
-            const circleBg = isMilestone
-              ? colors.secondarySoft
-              : isSelected
-                ? colors.primarySoft
-                : colors.background;
-            const circleBorder = isMilestone
-              ? colors.secondary
-              : isSelected
-                ? colors.primary
-                : colors.border;
-
-            return (
-              <View key={node.id} style={styles.nodeStepWrap}>
-                {idx > 0 ? (
-                  <View
-                    accessibilityElementsHidden
+              <View
+                style={[
+                  styles.orderBadge,
+                  {
+                    backgroundColor: isCompleted
+                      ? colors.successSoft
+                      : isNext
+                        ? colors.primarySoft
+                        : colors.chipNeutral,
+                  },
+                ]}
+              >
+                {isCompleted ? (
+                  <CheckCircle size={22} color={colors.success} weight="fill" />
+                ) : isNext ? (
+                  <PlayCircle size={22} color={colors.primary} weight="fill" />
+                ) : (
+                  <Text
                     style={[
-                      styles.connectorLine,
-                      { backgroundColor: colors.border },
-                    ]}
-                  />
-                ) : null}
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${node.title}. ${node.subtitle}. Disponible próximamente`}
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    setSelectedNode(node);
-                  }}
-                  style={({ pressed }) => [
-                    styles.nodePressable,
-                    { alignSelf: alignment, opacity: pressed ? 0.8 : 1 },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.nodeCircle,
+                      styles.orderText,
                       {
-                        backgroundColor: circleBg,
-                        borderColor: circleBorder,
-                        borderWidth: borderWidth + 1,
+                        color: colors.chipNeutralText,
+                        fontSize: scaleFont(BASE_FONT_SIZES.body, 'label'),
                       },
                     ]}
                   >
-                    {isMilestone ? (
-                      <FlagCheckered
-                        size={24}
-                        color={colors.secondary}
-                        weight="duotone"
-                      />
-                    ) : (
-                      <Text
-                        style={[
-                          styles.nodeOrder,
-                          {
-                            color: isSelected ? colors.primary : colors.textPrimary,
-                            fontSize: scaleFont(BASE_FONT_SIZES.topbar, 'topbar'),
-                          },
-                        ]}
-                      >
-                        {node.order}
-                      </Text>
-                    )}
-                  </View>
+                    {lesson.order}
+                  </Text>
+                )}
+              </View>
 
-                  <View style={styles.nodeMeta}>
+              <View style={styles.lessonInfo}>
+                <View style={styles.titleRow}>
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.lessonTitle,
+                      {
+                        color: colors.textPrimary,
+                        fontSize: scaleFont(BASE_FONT_SIZES.rowTitle + 1, 'rowTitle'),
+                      },
+                    ]}
+                  >
+                    {lesson.title}
+                  </Text>
+                </View>
+                <Text
+                  numberOfLines={2}
+                  style={[
+                    styles.lessonSubtitle,
+                    {
+                      color: colors.textSecondary,
+                      fontSize: scaleFont(BASE_FONT_SIZES.label + 1, 'label'),
+                    },
+                  ]}
+                >
+                  {lesson.subtitle}
+                </Text>
+                <View style={styles.metaRow}>
+                  <View style={styles.metaInline}>
+                    <Clock size={14} color={colors.textSecondary} weight="regular" />
                     <Text
                       style={[
-                        styles.nodeTitle,
-                        {
-                          color: colors.textPrimary,
-                          fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-                        },
-                      ]}
-                    >
-                      {node.title}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.nodeSubtitle,
+                        styles.metaText,
                         {
                           color: colors.textSecondary,
                           fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
                         },
                       ]}
                     >
-                      {node.subtitle}
+                      {lesson.durationLabel}
                     </Text>
                   </View>
-                </Pressable>
+                  {lesson.supportsCamera ? (
+                    <View style={styles.metaInline}>
+                      <Camera size={14} color={colors.primary} weight="duotone" />
+                      <Text
+                        style={[
+                          styles.metaText,
+                          {
+                            color: colors.primary,
+                            fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+                          },
+                        ]}
+                      >
+                        Cámara opcional
+                      </Text>
+                    </View>
+                  ) : null}
+                  {isNext ? <MetaChip label="Siguiente" /> : null}
+                  {isCompleted ? <MetaChip label="Completada" /> : null}
+                </View>
               </View>
-            );
-          })}
-        </View>
-      </View>
 
-      <View
-        style={[
-          styles.upcomingRouteCard,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
-            borderWidth,
-          },
-        ]}
-      >
-        <View style={[styles.routeIcon, { backgroundColor: colors.chipNeutral }]}>
-          <BookOpenText size={18} color={colors.textSecondary} weight="duotone" />
-        </View>
-        <View style={styles.routeHeaderText}>
-          <Text
-            style={[
-              styles.upcomingTitle,
-              {
-                color: colors.textPrimary,
-                fontSize: scaleFont(BASE_FONT_SIZES.rowTitle, 'rowTitle'),
-              },
-            ]}
-          >
-            Ruta 2 · Aula y clases
-          </Text>
-          <Text
-            style={[
-              styles.upcomingSubtitle,
-              {
-                color: colors.textSecondary,
-                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
-              },
-            ]}
-          >
-            Anticipo curricular para etapa posterior
-          </Text>
-        </View>
-        <LockSimple size={18} color={colors.textSecondary} weight="regular" />
+              <CaretRight size={18} color={colors.textSecondary} weight="bold" />
+            </Pressable>
+          );
+        })}
       </View>
-
-      <PrimaryButton
-        label="Practicar hoy en Actividades"
-        onPress={onGoToActivities}
-        style={styles.ctaButton}
-      />
     </View>
   );
 });
 
 const styles = StyleSheet.create({
   container: {
-    gap: SPACING.lg,
+    gap: SPACING.md,
   },
-  bannerCard: {
+  summaryCard: {
     borderRadius: RADII.cardLarge,
     padding: SPACING.lg,
     gap: SPACING.sm,
   },
-  bannerTitle: {
-    fontFamily: FONT_FAMILY.bold,
-    lineHeight: LINE_HEIGHTS.hero,
-  },
-  bannerBody: {
-    fontFamily: FONT_FAMILY.regular,
-    lineHeight: LINE_HEIGHTS.body,
-  },
-  routeCard: {
-    borderRadius: RADII.cardLarge,
-    padding: SPACING.lg,
-    gap: SPACING.md,
-  },
-  routeHeader: {
+  summaryTopRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: SPACING.md,
-  },
-  routeIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: RADII.button,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  routeHeaderText: {
-    flex: 1,
-    gap: 2,
-  },
-  routeLabel: {
-    fontFamily: FONT_FAMILY.bold,
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
   },
   routeTitle: {
     fontFamily: FONT_FAMILY.bold,
+    flexShrink: 1,
   },
-  pathColumn: {
-    paddingTop: SPACING.xs,
-    gap: SPACING.xs,
+  routeCount: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontVariant: ['tabular-nums'],
   },
-  nodeStepWrap: {
-    gap: SPACING.xs,
+  routeDescription: {
+    fontFamily: FONT_FAMILY.regular,
+    lineHeight: LINE_HEIGHTS.body,
   },
-  connectorLine: {
-    width: 2,
-    height: 18,
-    alignSelf: 'center',
+  progressTrack: {
+    height: 8,
+    borderRadius: RADII.pill,
+    overflow: 'hidden',
+    marginTop: SPACING.xs,
   },
-  nodePressable: {
-    maxWidth: '88%',
+  progressFill: {
+    height: '100%',
+    borderRadius: RADII.pill,
+  },
+  offlineHint: {
+    fontFamily: FONT_FAMILY.regular,
+  },
+  listStack: {
+    gap: SPACING.sm,
+  },
+  lessonCard: {
+    minHeight: Math.max(72, TOUCH_TARGET.minSize),
+    borderRadius: RADII.cardLarge,
+    padding: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    paddingVertical: SPACING.xs,
   },
-  nodeCircle: {
-    width: NODE_CIRCLE_SIZE,
-    height: NODE_CIRCLE_SIZE,
+  orderBadge: {
+    width: 40,
+    height: 40,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  nodeOrder: {
+  orderText: {
     fontFamily: FONT_FAMILY.bold,
     fontVariant: ['tabular-nums'],
   },
-  nodeMeta: {
-    flexShrink: 1,
-    gap: 2,
+  lessonInfo: {
+    flex: 1,
+    gap: 4,
   },
-  nodeTitle: {
-    fontFamily: FONT_FAMILY.semiBold,
-  },
-  nodeSubtitle: {
-    fontFamily: FONT_FAMILY.regular,
-    lineHeight: LINE_HEIGHTS.tight,
-  },
-  upcomingRouteCard: {
-    borderRadius: RADII.card,
-    padding: SPACING.lg,
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
-    opacity: 0.72,
+    gap: SPACING.xs,
   },
-  upcomingTitle: {
-    fontFamily: FONT_FAMILY.semiBold,
+  lessonTitle: {
+    fontFamily: FONT_FAMILY.bold,
+    flexShrink: 1,
   },
-  upcomingSubtitle: {
+  lessonSubtitle: {
     fontFamily: FONT_FAMILY.regular,
+    lineHeight: LINE_HEIGHTS.compact,
   },
-  ctaButton: {
-    minHeight: 50,
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: 2,
+  },
+  metaInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  metaText: {
+    fontFamily: FONT_FAMILY.medium,
   },
 });

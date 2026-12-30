@@ -3,6 +3,7 @@ const path = require('path');
 const {
   withAppBuildGradle,
   withDangerousMod,
+  withGradleProperties,
   withMainApplication,
 } = require('expo/config-plugins');
 
@@ -47,6 +48,7 @@ import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
+import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -82,6 +84,8 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
   @Volatile private var maxNumHands = 2
   @Volatile private var pendingNumHandsRebuild = false
   @Volatile private var pipelineStarted = false
+  @Volatile private var lastSubmittedTsMs = 0L
+  @Volatile private var fallbackTriggered = false
   private var lastEmptyEmitMs = 0L
 
   private val rawRing = arrayOfNulls<Bitmap>(RING_SIZE)
@@ -337,11 +341,18 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     postInvalidate()
   }
 
-  private fun buildLandmarker(delegate: Delegate, numHands: Int): HandLandmarker {
-    val baseOptions = BaseOptions.builder()
-      .setModelAssetPath("models/hand_landmarker.task")
-      .setDelegate(delegate)
-      .build()
+  private fun buildLandmarker(delegate: Delegate, numHands: Int, useBuffer: Boolean = false): HandLandmarker {
+    val baseOptionsBuilder = BaseOptions.builder().setDelegate(delegate)
+    if (useBuffer) {
+      val bytes = context.assets.open("models/hand_landmarker.task").use { it.readBytes() }
+      val directBuffer = ByteBuffer.allocateDirect(bytes.size)
+      directBuffer.put(bytes)
+      directBuffer.rewind()
+      baseOptionsBuilder.setModelAssetBuffer(directBuffer)
+    } else {
+      baseOptionsBuilder.setModelAssetPath("models/hand_landmarker.task")
+    }
+    val baseOptions = baseOptionsBuilder.build()
 
     val options = HandLandmarker.HandLandmarkerOptions.builder()
       .setBaseOptions(baseOptions)
@@ -353,7 +364,17 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
       .setResultListener { result, _ -> emitHandsResult(result) }
       .setErrorListener { error ->
         isInferenceInFlight.set(false)
-        emitError(error.message ?: "Error en MediaPipe Hands")
+        Log.w(TAG, "Error en stream de MediaPipe ($delegate)", error)
+        if (delegate == Delegate.GPU && !isDisposed.get() && !fallbackTriggered) {
+          fallbackTriggered = true
+          gpuDelegateSupported = false
+          Log.w(TAG, "Cambiando automáticamente de GPU a CPU tras error en frame")
+          backgroundExecutor.execute {
+            if (!isDisposed.get()) {
+              rebuildLandmarker()
+            }
+          }
+        }
       }
       .build()
 
@@ -364,7 +385,7 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     val preferGpu = gpuDelegateSupported != false
     if (preferGpu) {
       try {
-        val lm = buildLandmarker(Delegate.GPU, numHands)
+        val lm = buildLandmarker(Delegate.GPU, numHands, false)
         gpuDelegateSupported = true
         Log.i(TAG, "HandLandmarker inicializado con delegado GPU (numHands=$numHands)")
         return lm
@@ -373,13 +394,21 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
         Log.w(TAG, "Delegado GPU no disponible, recordando fallback CPU", gpuErr)
       }
     }
-    return try {
-      val lm = buildLandmarker(Delegate.CPU, numHands)
+    try {
+      val lm = buildLandmarker(Delegate.CPU, numHands, false)
       Log.i(TAG, "HandLandmarker inicializado con delegado CPU (numHands=$numHands)")
-      lm
+      return lm
     } catch (cpuErr: Throwable) {
-      Log.e(TAG, "No se pudo inicializar HandLandmarker", cpuErr)
-      emitError("No se pudo iniciar la detección de manos en este dispositivo.")
+      Log.w(TAG, "Delegado CPU assetPath falló, probando assetBuffer", cpuErr)
+    }
+    return try {
+      val lm = buildLandmarker(Delegate.CPU, numHands, true)
+      Log.i(TAG, "HandLandmarker inicializado con delegado CPU assetBuffer (numHands=$numHands)")
+      lm
+    } catch (bufferErr: Throwable) {
+      Log.e(TAG, "No se pudo inicializar HandLandmarker", bufferErr)
+      val detail = " (\${bufferErr.javaClass.simpleName}: \${bufferErr.message?.take(90) ?: "sin detalle"})"
+      emitError("No se pudo iniciar la detección de manos en este dispositivo.$detail")
       null
     }
   }
@@ -399,6 +428,8 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
     synchronized(landmarkerLock) {
       old = handLandmarker
       handLandmarker = created
+      lastSubmittedTsMs = 0L
+      fallbackTriggered = false
       isInferenceInFlight.set(false)
     }
     try {
@@ -464,10 +495,27 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
             }
           }
 
-        val selector = if (isFrontCamera) {
+        val preferredSelector = if (isFrontCamera) {
           CameraSelector.DEFAULT_FRONT_CAMERA
         } else {
           CameraSelector.DEFAULT_BACK_CAMERA
+        }
+        val selector = when {
+          provider.hasCamera(preferredSelector) -> preferredSelector
+          provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> {
+            isFrontCamera = false
+            applyPreviewMirror()
+            CameraSelector.DEFAULT_BACK_CAMERA
+          }
+          provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> {
+            isFrontCamera = true
+            applyPreviewMirror()
+            CameraSelector.DEFAULT_FRONT_CAMERA
+          }
+          else -> {
+            emitError("Este dispositivo no tiene una cámara disponible.")
+            return@addListener
+          }
         }
 
         provider.bindToLifecycle(lifecycleOwner, selector, preview, analyzer)
@@ -602,10 +650,12 @@ class EnSenasHandCameraView(context: Context) : FrameLayout(context) {
 
       val mpImage = BitmapImageBuilder(uprightBitmap).build()
 
+      val frameTsMs = maxOf(nowMs, lastSubmittedTsMs + 1L)
+      lastSubmittedTsMs = frameTsMs
       inFlightStartedMs = nowMs
       isInferenceInFlight.set(true)
       try {
-        landmarker.detectAsync(mpImage, nowMs)
+        landmarker.detectAsync(mpImage, frameTsMs)
       } catch (detectErr: Throwable) {
         isInferenceInFlight.set(false)
         throw detectErr
@@ -1017,6 +1067,22 @@ function withEnSenasCamera(expoConfig) {
       return cfg;
     },
   ]);
+
+  config = withGradleProperties(config, (cfg) => {
+    const existing = cfg.modResults.find(
+      (item) => item.type === 'property' && item.key === 'android.enableMinifyInReleaseBuilds',
+    );
+    if (existing) {
+      existing.value = 'false';
+    } else {
+      cfg.modResults.push({
+        type: 'property',
+        key: 'android.enableMinifyInReleaseBuilds',
+        value: 'false',
+      });
+    }
+    return cfg;
+  });
 
   return config;
 }

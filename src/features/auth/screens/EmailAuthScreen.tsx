@@ -31,6 +31,7 @@ import {
   MultichannelFeedback,
 } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
+import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import {
   SegmentedControl,
   type SegmentedOption,
@@ -85,6 +86,7 @@ export function EmailAuthScreen() {
     loginWithEmail,
     registerWithEmail,
     requestPasswordReset,
+    resendVerificationEmail,
   } = useAuthActions();
 
   const avatarWidth = Math.round(
@@ -120,6 +122,13 @@ export function EmailAuthScreen() {
   const [resetCooldownSeconds, setResetCooldownSeconds] = useState(0);
   const resetLockRef = useRef(false);
 
+  const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(
+    null,
+  );
+  const [resendSending, setResendSending] = useState(false);
+  const [resendCooldownSeconds, setResendCooldownSeconds] = useState(0);
+  const resendLockRef = useRef(false);
+
   const isBusy = loading || migrating || submitting;
 
   useEffect(() => {
@@ -129,6 +138,14 @@ export function EmailAuthScreen() {
     }, 1000);
     return () => clearInterval(timer);
   }, [resetCooldownSeconds]);
+
+  useEffect(() => {
+    if (resendCooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldownSeconds]);
 
   useEffect(() => {
     if (cleanReturnTo) {
@@ -150,6 +167,7 @@ export function EmailAuthScreen() {
     setFieldErrors({});
     setConfirmPasswordError(null);
     setBanner(null);
+    setPendingConfirmationEmail(null);
   };
 
   const clearFieldError = (field: keyof AuthValidationErrors) => {
@@ -167,11 +185,8 @@ export function EmailAuthScreen() {
     setFieldErrors({});
     setConfirmPasswordError(null);
     setBanner(null);
-    if (mode === 'register' && password !== confirmPassword) {
-      submitLockRef.current = false;
-      setConfirmPasswordError('Las contraseñas no coinciden.');
-      return;
-    }
+    const confirmMismatch =
+      mode === 'register' && password !== confirmPassword;
     setSubmitting(true);
 
     try {
@@ -181,6 +196,7 @@ export function EmailAuthScreen() {
           : await registerWithEmail({ alias, email, password });
 
       if (result.status === 'authenticated') {
+        setPendingConfirmationEmail(null);
         await authRepository.clearPendingReturnTo();
         router.replace(postAuthRoute as Href);
         return;
@@ -188,11 +204,25 @@ export function EmailAuthScreen() {
 
       if (result.status === 'validation_error') {
         setFieldErrors(result.fieldErrors);
+        if (confirmMismatch) {
+          setConfirmPasswordError('Las contraseñas no coinciden.');
+        }
         setBanner({ tone: 'error', message: result.message });
         return;
       }
 
+      if (confirmMismatch) {
+        setConfirmPasswordError('Las contraseñas no coinciden.');
+        setBanner({
+          tone: 'error',
+          message: 'Las contraseñas no coinciden.',
+        });
+        return;
+      }
+
       if (result.status === 'confirmation_required') {
+        setPendingConfirmationEmail(email.trim().toLowerCase());
+        setResendCooldownSeconds(60);
         setBanner({ tone: 'info', message: result.message });
         return;
       }
@@ -208,6 +238,32 @@ export function EmailAuthScreen() {
     } finally {
       submitLockRef.current = false;
       setSubmitting(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    const targetEmail = (pendingConfirmationEmail ?? email).trim().toLowerCase();
+    if (!targetEmail || resendSending || resendLockRef.current) return;
+    if (resendCooldownSeconds > 0) return;
+    resendLockRef.current = true;
+    setResendSending(true);
+    try {
+      const result = await resendVerificationEmail(targetEmail);
+      if (result.status === 'sent') {
+        setResendCooldownSeconds(60);
+        setBanner({ tone: 'success', message: result.message });
+        return;
+      }
+      if (result.status === 'offline') {
+        setBanner({ tone: 'warning', message: result.message });
+        return;
+      }
+      if (result.status === 'error' || result.status === 'validation_error') {
+        setBanner({ tone: 'error', message: result.message });
+      }
+    } finally {
+      resendLockRef.current = false;
+      setResendSending(false);
     }
   };
 
@@ -330,6 +386,20 @@ export function EmailAuthScreen() {
 
             {banner ? (
               <MultichannelFeedback tone={banner.tone} message={banner.message} />
+            ) : null}
+
+            {pendingConfirmationEmail && mode === 'register' ? (
+              <SecondaryButton
+                label={
+                  resendSending
+                    ? 'Reenviando correo...'
+                    : resendCooldownSeconds > 0
+                      ? `Reenviar correo (${resendCooldownSeconds} s)`
+                      : 'Reenviar correo de confirmación'
+                }
+                disabled={resendSending || resendCooldownSeconds > 0 || !isOnline}
+                onPress={() => void handleResendConfirmation()}
+              />
             ) : null}
 
             <View style={styles.fieldsStack}>

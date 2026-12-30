@@ -138,7 +138,7 @@ export function OnboardingScreen() {
                   fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding + 3, 'h1'),
                   lineHeight: getLineHeightForFontSize(
                     scaleFont(BASE_FONT_SIZES.h1Onboarding + 3, 'h1'),
-                    1.16,
+                    1.28,
                   ),
                 },
               ]}

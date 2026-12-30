@@ -3,10 +3,13 @@ import { create } from 'zustand';
 import {
   getActiveSessionOwnerId,
   getSessionEpoch,
+  notifySessionNeedsReauth,
 } from '@/data/local/sessionContext';
+import { authRepository } from '@/data/repositories/authRepository';
 import { dictionaryRepository } from '@/data/repositories/dictionaryRepository';
 import { profileRepository } from '@/data/repositories/profileRepository';
 import { syncRepository } from '@/data/repositories/syncRepository';
+import { refreshPracticeSummaryFromSync } from './sessionBridge';
 import { useDictionaryStore } from './useDictionaryStore';
 
 export const CATALOG_SYNC_TTL_MS = 15 * 60 * 1000;
@@ -112,6 +115,9 @@ export const useSyncStore = create<SyncState>((set, get) => ({
           return;
         }
         set({ pendingQueueCount: res.remainingCount });
+        if (res.syncedCount > 0) {
+          void refreshPracticeSummaryFromSync(true).catch(() => {});
+        }
         await profileRepository.syncPendingPreferences().catch(() => false);
         if (isStale()) return;
         const syncedFavorites = await dictionaryRepository
@@ -120,6 +126,17 @@ export const useSyncStore = create<SyncState>((set, get) => ({
         if (isStale()) return;
         if (syncedFavorites) {
           useDictionaryStore.setState({ favorites: syncedFavorites });
+        }
+        // Si la cola estaba vacía, verificar en segundo plano que el JWT siga vigente
+        // (evita expiración silenciosa tras arranque en modo avión).
+        if (res.syncedCount === 0 && res.remainingCount === 0) {
+          const refreshed = await authRepository
+            .refreshAuthStatusOfflineSafe()
+            .catch(() => null);
+          if (isStale()) return;
+          if (refreshed?.needsReauth) {
+            notifySessionNeedsReauth();
+          }
         }
       } else {
         await get().refreshPendingCount();

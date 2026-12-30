@@ -121,9 +121,9 @@ describe('Integridad de resumen y progreso local (Lote 2)', () => {
       practiceDates: ['2026-12-18'],
       totalSeconds: 90,
       signStats: {
-        activa: { aciertos: 5, fallos: 0 },
-        inactiva: { aciertos: 5, fallos: 0 },
-        categoriaInactiva: { aciertos: 5, fallos: 0 },
+        activa: { aciertos: 5, aciertosCamara: 1, fallos: 0 },
+        inactiva: { aciertos: 5, aciertosCamara: 1, fallos: 0 },
+        categoriaInactiva: { aciertos: 5, aciertosCamara: 1, fallos: 0 },
       },
       rachaActual: 1,
       rachaMaxima: 1,
@@ -157,8 +157,8 @@ describe('Integridad de resumen y progreso local (Lote 2)', () => {
         practiceDates: ['2026-12-18'],
         totalSeconds: 60,
         signStats: {
-          activa: { aciertos: 4, fallos: 0 },
-          inactiva: { aciertos: 4, fallos: 0 },
+          activa: { aciertos: 4, aciertosCamara: 1, fallos: 0 },
+          inactiva: { aciertos: 4, aciertosCamara: 1, fallos: 0 },
         },
         rachaActual: 1,
         rachaMaxima: 1,

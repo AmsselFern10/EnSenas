@@ -194,12 +194,19 @@ export function SplashScreen() {
     const targetRoute =
       hydrated && route
         ? route
-        : failsafeReached
+        : failsafeReached && sessionState.onboardingSeen
           ? resolveInitialRoute({
               onboardingSeen: sessionState.onboardingSeen,
               session: sessionState.session,
             })
-          : null;
+          : failsafeReached && !sessionState.hydrated
+            ? null
+            : failsafeReached
+              ? resolveInitialRoute({
+                  onboardingSeen: sessionState.onboardingSeen,
+                  session: sessionState.session,
+                })
+              : null;
 
     if (!targetRoute || (!holdCompleted && !failsafeReached)) {
       return;

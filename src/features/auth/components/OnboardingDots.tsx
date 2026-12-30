@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   dotHitArea: {
-    minWidth: 44,
+    minWidth: 48,
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',

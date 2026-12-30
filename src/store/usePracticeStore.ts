@@ -98,7 +98,9 @@ export const usePracticeStore = create<PracticeState>((set) => ({
       if (epoch !== getSessionEpoch()) return;
       const [stats, summary, failedSignIds, culturalQuizProgress] =
         await Promise.all([
-          practiceRepository.getLocalStats(),
+          isAuth
+            ? practiceRepository.hydrateSignStatsFromCloud(true)
+            : practiceRepository.getLocalStats(),
           practiceRepository.fetchProfileSummary(isAuth, resolveActiveSenaIds()),
           practiceRepository.getFailedSignsQueue(),
           practiceRepository.getCulturalQuizProgress(quizUserId),
@@ -135,11 +137,30 @@ export const usePracticeStore = create<PracticeState>((set) => ({
       resolveActiveSenaIds(),
     );
 
-    set({
+    set((state) => ({
       stats: nextStats,
-      summary: localSummary,
+      summary: isAuth
+        ? {
+            senas_practicadas: Math.max(
+              state.summary.senas_practicadas,
+              localSummary.senas_practicadas,
+            ),
+            senas_dominadas: Math.max(
+              state.summary.senas_dominadas,
+              localSummary.senas_dominadas,
+            ),
+            racha_actual: Math.max(
+              state.summary.racha_actual,
+              localSummary.racha_actual,
+            ),
+            tiempo_total_segundos: Math.max(
+              state.summary.tiempo_total_segundos,
+              localSummary.tiempo_total_segundos,
+            ),
+          }
+        : localSummary,
       failedSignIds,
-    });
+    }));
 
     await useSyncStore.getState().refreshPendingCount();
     if (epoch !== getSessionEpoch()) return;
@@ -189,4 +210,5 @@ registerPracticeLifecycleHandlers({
   isHydrated: () => usePracticeStore.getState().hydrated,
   hydratePractice: (isAuth, userId) =>
     usePracticeStore.getState().hydratePractice(isAuth, userId),
+  refreshSummary: (isAuth) => usePracticeStore.getState().refreshSummary(isAuth),
 });

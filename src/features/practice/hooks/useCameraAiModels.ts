@@ -42,7 +42,7 @@ export interface UseCameraAiModelsOptions {
 
 function formatModelLoadError(raw: string | null): string {
   if (raw && /tiempo agotado|timeout/i.test(raw)) {
-    return 'La carga de los modelos tardó demasiado. Verifica la conexión con Metro o reintenta.';
+    return 'La carga de los modelos tardó demasiado. Toca «Reintentar carga» para intentarlo de nuevo.';
   }
   return 'No se pudieron cargar los modelos de reconocimiento en este dispositivo.';
 }

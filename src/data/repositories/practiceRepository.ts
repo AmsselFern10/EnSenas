@@ -26,7 +26,12 @@ export type { OfflinePracticeEvent };
 
 export interface LocalSignStat {
   aciertos: number;
+  aciertosCamara?: number;
   fallos: number;
+}
+
+export function isCameraActivity(tipoActividad: string | null | undefined): boolean {
+  return tipoActividad === 'CAMARA' || tipoActividad === 'CAMARA_DELETREO';
 }
 
 export interface LocalPracticeStats {
@@ -131,14 +136,20 @@ function sanitizeSignStats(
     }
     const entry = rawEntry as Record<string, unknown>;
     const rawAciertos = entry.aciertos;
+    const rawAciertosCamara = entry.aciertosCamara;
     const rawFallos = entry.fallos;
     const hasAciertos =
       typeof rawAciertos === 'number' && Number.isFinite(rawAciertos);
+    const hasAciertosCamara =
+      typeof rawAciertosCamara === 'number' && Number.isFinite(rawAciertosCamara);
     const hasFallos =
       typeof rawFallos === 'number' && Number.isFinite(rawFallos);
-    if (!hasAciertos && !hasFallos) continue;
+    if (!hasAciertos && !hasAciertosCamara && !hasFallos) continue;
     clean[senaId] = {
       aciertos: hasAciertos ? Math.max(0, Math.floor(rawAciertos as number)) : 0,
+      aciertosCamara: hasAciertosCamara
+        ? Math.max(0, Math.floor(rawAciertosCamara as number))
+        : 0,
       fallos: hasFallos ? Math.max(0, Math.floor(rawFallos as number)) : 0,
     };
   }
@@ -412,14 +423,22 @@ export const practiceRepository = {
     );
 
     const attempts = Array.isArray(event.intentos) ? event.intentos : [];
+    const fromCamera = isCameraActivity(event.tipo_actividad);
     for (const attempt of attempts) {
       if (!attempt || typeof attempt.sena_id !== 'string' || !attempt.sena_id.trim()) {
         continue;
       }
       const senaId = attempt.sena_id.trim();
-      const prev = stats.signStats[senaId] ?? { aciertos: 0, fallos: 0 };
+      const prev = stats.signStats[senaId] ?? {
+        aciertos: 0,
+        aciertosCamara: 0,
+        fallos: 0,
+      };
       if (attempt.resultado === 'ACIERTO') {
         prev.aciertos += 1;
+        if (fromCamera) {
+          prev.aciertosCamara = (prev.aciertosCamara ?? 0) + 1;
+        }
         failedQueueSet.delete(senaId);
       } else if (
         attempt.resultado === 'FALLO' ||
@@ -458,7 +477,9 @@ export const practiceRepository = {
     const values = Object.entries(stats.signStats)
       .filter(([senaId]) => allowedIds === null || allowedIds.has(senaId))
       .map(([, value]) => value);
-    const senas_practicadas = values.filter((v) => v.aciertos >= 1).length;
+    const senas_practicadas = values.filter(
+      (v) => (v.aciertosCamara ?? 0) >= 1,
+    ).length;
     const senas_dominadas = values.filter((v) => v.aciertos >= 3).length;
     let racha_actual = 0;
     if (Number.isFinite(stats.rachaActual) && stats.rachaActual > 0) {
@@ -479,6 +500,72 @@ export const practiceRepository = {
       racha_actual,
       tiempo_total_segundos: stats.totalSeconds,
     };
+  },
+
+  async hydrateSignStatsFromCloud(isAuth: boolean): Promise<LocalPracticeStats> {
+    const epoch = getSessionEpoch();
+    const localStats = await this.getLocalStats();
+    if (!isAuth || !supabase) {
+      return localStats;
+    }
+    try {
+      const { data, error } = await withQueryTimeout(
+        supabase
+          .from('v_progreso_senas')
+          .select('sena_id, aciertos_juego, aciertos_camara, fallos'),
+        8_000,
+      );
+      if (error || !Array.isArray(data) || data.length === 0) {
+        return localStats;
+      }
+      if (epoch !== getSessionEpoch()) {
+        return localStats;
+      }
+      const mergedSignStats: Record<string, LocalSignStat> = {
+        ...localStats.signStats,
+      };
+      let changed = false;
+      for (const row of data) {
+        const senaId =
+          row && typeof row.sena_id === 'string' ? row.sena_id.trim() : '';
+        if (!senaId) continue;
+        const remoteCamara = toSafeNonNegativeInt(Number(row.aciertos_camara));
+        const remoteJuego = toSafeNonNegativeInt(Number(row.aciertos_juego));
+        const remoteFallos = toSafeNonNegativeInt(Number(row.fallos));
+        const prev = mergedSignStats[senaId] ?? {
+          aciertos: 0,
+          aciertosCamara: 0,
+          fallos: 0,
+        };
+        const next: LocalSignStat = {
+          aciertos: Math.max(prev.aciertos, remoteJuego + remoteCamara),
+          aciertosCamara: Math.max(prev.aciertosCamara ?? 0, remoteCamara),
+          fallos: Math.max(prev.fallos, remoteFallos),
+        };
+        if (
+          next.aciertos !== prev.aciertos ||
+          next.aciertosCamara !== (prev.aciertosCamara ?? 0) ||
+          next.fallos !== prev.fallos ||
+          !mergedSignStats[senaId]
+        ) {
+          mergedSignStats[senaId] = next;
+          changed = true;
+        }
+      }
+      if (!changed) {
+        return localStats;
+      }
+      const nextStats: LocalPracticeStats = {
+        ...localStats,
+        signStats: mergedSignStats,
+      };
+      await writeJsonStorage(STORAGE_KEYS.PRACTICE_STATS, nextStats).catch(
+        () => {},
+      );
+      return nextStats;
+    } catch {
+      return localStats;
+    }
   },
 
   async fetchProfileSummary(

@@ -18,7 +18,7 @@ interface PracticeHeaderProps {
 
 const HUB_SEGMENTS: readonly SegmentedOption<PracticeHubSegment>[] = [
   { value: 'ACTIVITIES', label: 'Actividades' },
-  { value: 'LESSONS', label: 'Lecciones · Pronto' },
+  { value: 'LESSONS', label: 'Lecciones' },
 ];
 
 /**

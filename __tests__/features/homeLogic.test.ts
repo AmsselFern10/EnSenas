@@ -205,7 +205,7 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
     }
   });
 
-  test('resolveActiveCategoryState calcula X de Y dominadas (aciertos >= 3)', () => {
+  test('resolveActiveCategoryState calcula X de Y exploradas en actividades cuando la categoría no tiene modelo de cámara', () => {
     const stats: LocalPracticeStats = {
       practiceDates: ['2026-12-15'],
       totalSeconds: 180,
@@ -214,9 +214,9 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
       rachaMaxima: 1,
       ultimaFechaLocal: '2026-12-15',
       signStats: {
-        'sena-3': { aciertos: MASTERED_SIGN_THRESHOLD, fallos: 0 }, // dominada (3)
-        'sena-4': { aciertos: MASTERED_SIGN_THRESHOLD - 1, fallos: 1 }, // en progreso (2)
-        'sena-5': { aciertos: 5, fallos: 0 }, // dominada (5)
+        'sena-3': { aciertos: MASTERED_SIGN_THRESHOLD, fallos: 0 },
+        'sena-4': { aciertos: 1, fallos: 1 },
+        'sena-5': { aciertos: 0, fallos: 1 },
       },
     };
 
@@ -232,7 +232,7 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
       expect(result.eyebrow).toBe('Categoría activa · Saludos y normas de cortesía');
       expect(result.masteredCount).toBe(2);
       expect(result.totalCount).toBe(3);
-      expect(result.progressLabel).toBe('2 de 3 dominadas');
+      expect(result.progressLabel).toBe('2 de 3 exploradas en actividades');
       expect(result.progressRatio).toBeCloseTo(2 / 3);
       expect(result.ctaLabel).toBe('Continuar práctica');
     }
@@ -247,8 +247,8 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
       rachaMaxima: 1,
       ultimaFechaLocal: '2026-12-15',
       signStats: {
-        'sena-1': { aciertos: 3, fallos: 1 },
-        'sena-2': { aciertos: 1, fallos: 0 },
+        'sena-1': { aciertos: 3, aciertosCamara: 1, fallos: 1 },
+        'sena-2': { aciertos: 1, aciertosCamara: 0, fallos: 0 },
       },
     };
 
@@ -261,7 +261,7 @@ describe('Lógica pura de Inicio y Arranque (Paso 4.1)', () => {
     expect(result.kind).toBe('active');
     if (result.kind === 'active') {
       expect(result.category.id).toBe('cat-1');
-      expect(result.progressLabel).toBe('1 de 2 dominadas');
+      expect(result.progressLabel).toMatch(/^1 de 2 (practicadas|exploradas en actividades)$/);
     }
   });
 

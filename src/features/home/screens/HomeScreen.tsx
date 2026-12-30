@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   buildCameraHref,
   CameraCategorySheet,
+  hasTrainedCameraModel,
   StreakDetailModal,
 } from '@/features/practice';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
@@ -28,7 +29,7 @@ type ActiveDemoMode = 'daily' | 'starter' | null;
  * Integra las 3 zonas oficiales sin tarjetas anidadas ni métricas en cero:
  * 1) Cabecera curva con saludo, estado sin conexión, racha y bloque focal único.
  * 2) Vitrina «Seña del día» + hoja inferior interactiva de acceso rápido.
- * 3) Lista única agrupada de 4 accesos rápidos hacia Práctica y Comunidad.
+ * 3) Lista única agrupada de 6 accesos rápidos hacia Práctica y Comunidad.
  */
 export function HomeScreen() {
   const { colors } = useAppTheme();
@@ -116,14 +117,20 @@ export function HomeScreen() {
   const sheetTitle =
     demoMode === 'starter' ? 'Tu primera seña' : 'Seña del día';
 
+  const canPracticeActiveWithCamera = Boolean(
+    activeSheetItem?.soportaCamara &&
+      activeSheetItem.sena.id &&
+      activeSheetItem.categoryId &&
+      hasTrainedCameraModel(activeSheetItem.categoryName) &&
+      cameraCategories.some(
+        (entry) => entry.category.id === activeSheetItem.categoryId,
+      ),
+  );
+
   const handlePracticeNow = useCallback(() => {
     const item = activeSheetItem;
     setDemoMode(null);
-    const categoryCameraEnabled = Boolean(
-      item?.categoryId &&
-        cameraCategories.some((entry) => entry.category.id === item.categoryId),
-    );
-    if (item?.soportaCamara && item.sena.id && categoryCameraEnabled) {
+    if (canPracticeActiveWithCamera && item?.sena.id) {
       router.push(
         buildCameraHref({
           mode: 'sign',
@@ -135,7 +142,7 @@ export function HomeScreen() {
       return;
     }
     router.navigate('/(tabs)/practice?mode=games' as Href);
-  }, [activeSheetItem, cameraCategories]);
+  }, [activeSheetItem, canPracticeActiveWithCamera]);
 
   const handleOpenDictionary = useCallback(() => {
     const targetSignId = activeSheetItem?.sena?.id;
@@ -199,6 +206,7 @@ export function HomeScreen() {
         visible={demoMode !== null && activeSheetItem !== null}
         signItem={activeSheetItem}
         eyebrowLabel={sheetTitle}
+        canPracticeWithCamera={canPracticeActiveWithCamera}
         onClose={handleCloseSheet}
         onPracticeNow={handlePracticeNow}
         onOpenDictionary={handleOpenDictionary}

@@ -22,6 +22,16 @@ const BIMANUAL_NUMBER_GLOSAS = new Set(['1000', '1000000']);
 const STATIC_ONLY_NUMBER_GLOSAS = new Set(['0', '1', '2', '3', '4', '5']);
 
 /**
+ * Indica si existe un modelo `.tflite` real desplegado para la categoría dada.
+ * Hoy los modelos entrenados cubren únicamente `Alfabeto` y `Números`.
+ */
+export function hasTrainedCameraModel(categoryName: string): boolean {
+  const norm = normalizeSearchText(categoryName);
+  if (!norm) return false;
+  return norm.includes('alfabeto') || norm.includes('numero');
+}
+
+/**
  * Determina si una seña objetivo filtrada es estrictamente estática y unimanual
  * (permite omitir la carga del modelo dinámico en gama baja sin afectar clases
  * dinámicas ni ambiguas).

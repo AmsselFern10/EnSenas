@@ -43,8 +43,8 @@ function ShortcutIcon({
 }
 
 /**
- * Zona 3 de Inicio Contextual: lista única agrupada de los 4 accesos rápidos
- * oficiales (Cámara IA, Minijuegos, Historia del LSN y Mapa de escuelas LSN).
+ * Zona 3 de Inicio Contextual: lista única agrupada de los 6 accesos rápidos
+ * oficiales (Cámara IA, Minijuegos, Historia del LSN, Mapa de escuelas LSN, Asistente LSN y Ajustes).
  */
 export const HomeShortcutsCard = memo(function HomeShortcutsCard({
   shortcuts,
