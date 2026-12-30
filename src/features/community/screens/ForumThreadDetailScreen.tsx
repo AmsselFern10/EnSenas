@@ -76,9 +76,14 @@ export function ForumThreadDetailScreen({
     useAppTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // En Android con edgeToEdge y barra de navegación de 3 botones (ej. Samsung),
+  // restar `insets.bottom` deja la barra de respuesta debajo de la barra de
+  // sugerencias del teclado; usamos `bottomInset: 0` igual que en TutorChatView.
   const { keyboardBottomInset, onContainerLayout } = useAndroidKeyboardInset({
-    bottomInset: insets.bottom,
+    bottomInset: 0,
   });
+  // Unused import guard: insets kept only if referenced elsewhere
+  void insets;
   const maxContentWidth =
     windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
 

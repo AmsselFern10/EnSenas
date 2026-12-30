@@ -43,9 +43,15 @@ export function BottomSheetModal({
     enabled: visible,
     isModal: true,
   });
+  // En modales translúcidos de Android con barra de 3 botones, `endCoordinates.height`
+  // puede omitir el alto de `insets.bottom` o la franja de sugerencias del teclado.
+  const effectiveKeyboardPadding =
+    Platform.OS === 'android' && keyboardVisible
+      ? keyboardBottomInset + Math.max(insets.bottom, 0)
+      : keyboardBottomInset;
   const sheetMaxHeight =
     Platform.OS === 'android' && keyboardVisible
-      ? Math.max(240, windowHeight - keyboardBottomInset - Math.max(insets.top, 24))
+      ? Math.max(240, windowHeight - effectiveKeyboardPadding - Math.max(insets.top, 24))
       : undefined;
 
   return (
@@ -60,7 +66,7 @@ export function BottomSheetModal({
         style={[
           styles.overlay,
           { backgroundColor: colors.modalBackdrop },
-          keyboardBottomInset > 0 ? { paddingBottom: keyboardBottomInset } : null,
+          effectiveKeyboardPadding > 0 ? { paddingBottom: effectiveKeyboardPadding } : null,
         ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
