@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { Image as ImageIcon, PlayCircle, User } from 'phosphor-react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
@@ -39,7 +39,13 @@ export const SignMediaSelectorPills = memo(function SignMediaSelectorPills({
   }
 
   return (
-    <View style={styles.row} accessibilityRole="tablist">
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.row}
+      style={styles.scroll}
+      accessibilityRole="tablist"
+    >
       {tabs.map((tab) => {
         const isActive = tab.id === selectedId;
         return (
@@ -83,16 +89,20 @@ export const SignMediaSelectorPills = memo(function SignMediaSelectorPills({
           </Pressable>
         );
       })}
-    </View>
+    </ScrollView>
   );
 });
 
 const styles = StyleSheet.create({
+  scroll: {
+    flexGrow: 0,
+  },
   row: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexWrap: 'nowrap',
     gap: SPACING.sm,
     alignItems: 'center',
+    paddingRight: SPACING.xs,
   },
   pill: {
     minHeight: TOUCH_TARGET.minSize,

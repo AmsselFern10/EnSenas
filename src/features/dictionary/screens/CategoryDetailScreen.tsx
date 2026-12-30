@@ -1,19 +1,34 @@
-import React, { useCallback } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import React, { memo, useCallback } from 'react';
+import {
+  FlatList,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Sena } from '@/data/supabase/types';
+import { PrimaryButton } from '@/ui/components/PrimaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { SPACING } from '@/ui/tokens/spacing';
+import { buildCameraHref } from '@/features/practice';
 import { DictionaryHeader } from '../components/DictionaryHeader';
 import { EmptySearchState } from '../components/EmptySearchState';
 import { SignCatalogCard } from '../components/SignCatalogCard';
 import { useDictionaryCatalog } from '../hooks/useDictionaryCatalog';
+import {
+  buildCategoryMinigameHref,
+  buildSignDetailHref,
+} from '../utils/dictionaryLinks';
 
 export interface CategoryDetailScreenProps {
   categoryId: string;
 }
+
+const SignListSeparator = memo(function SignListSeparator() {
+  return <View style={styles.listGap} />;
+});
 
 /**
  * Pantalla 1.2 Interior de Categoría (Módulo 2).
@@ -21,13 +36,19 @@ export interface CategoryDetailScreenProps {
  * con acceso a Favorito en Ámbar y Cámara únicamente cuando soporta_camara = true.
  */
 export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) {
-  const { colors } = useAppTheme();
+  const { colors, borderWidth } = useAppTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const maxContentWidth = windowWidth >= 600 || windowWidth > windowHeight ? 720 : 460;
   const {
+    hydrated,
     activeCategory,
     filteredSigns,
     favoritesSet,
+    cameraModelCategoryIds,
     searchQuery,
     setSearchQuery,
+    isSearching,
+    effectiveQuery,
     clearFilters,
     toggleFavorite,
   } = useDictionaryCatalog({ categoryId });
@@ -40,15 +61,42 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
     }
   }, []);
 
-  const handleOpenSign = useCallback((signId: string) => {
-    router.push(`/dictionary/sign/${encodeURIComponent(signId)}` as Href);
-  }, []);
+  const handleOpenSign = useCallback(
+    (signId: string) => {
+      router.push(
+        buildSignDetailHref(signId, {
+          categoryId,
+          query: effectiveQuery,
+        }) as Href,
+      );
+    },
+    [categoryId, effectiveQuery],
+  );
 
-  const handlePressCamera = useCallback((sena: Sena) => {
-    if (!sena.soporta_camara) return;
-    const target = `/practice/camera?mode=sign&senaId=${encodeURIComponent(sena.id)}&categoryId=${encodeURIComponent(sena.categoria_id)}&glosa=${encodeURIComponent(sena.glosa.trim().toUpperCase())}`;
-    router.push(target as Href);
-  }, []);
+  const handlePressCamera = useCallback(
+    (sena: Sena) => {
+      if (
+        sena.soporta_camara !== true ||
+        !cameraModelCategoryIds.has(sena.categoria_id)
+      ) {
+        return;
+      }
+      router.push(
+        buildCameraHref({
+          mode: 'sign',
+          senaId: sena.id,
+          categoryId: sena.categoria_id,
+          glosa: sena.glosa.trim().toUpperCase(),
+        }) as Href,
+      );
+    },
+    [cameraModelCategoryIds],
+  );
+
+  const handlePracticeCategory = useCallback(() => {
+    if (!activeCategory) return;
+    router.push(buildCategoryMinigameHref(activeCategory.id) as Href);
+  }, [activeCategory]);
 
   const countLabel = `${filteredSigns.length} ${
     filteredSigns.length === 1 ? 'seña disponible' : 'señas disponibles'
@@ -59,13 +107,37 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
       <SignCatalogCard
         sena={item}
         isFavorite={favoritesSet.has(item.id)}
+        supportsCamera={
+          item.soporta_camara === true &&
+          cameraModelCategoryIds.has(item.categoria_id)
+        }
         onPress={handleOpenSign}
         onToggleFavorite={(id) => void toggleFavorite(id)}
         onPressCamera={handlePressCamera}
       />
     ),
-    [favoritesSet, handleOpenSign, handlePressCamera, toggleFavorite],
+    [
+      cameraModelCategoryIds,
+      favoritesSet,
+      handleOpenSign,
+      handlePressCamera,
+      toggleFavorite,
+    ],
   );
+
+  const emptyMode = !activeCategory && hydrated
+    ? 'not-found'
+    : isSearching
+      ? 'search'
+      : 'empty-category';
+
+  const handleEmptyAction = useCallback(() => {
+    if (emptyMode === 'search') {
+      clearFilters();
+      return;
+    }
+    handleBack();
+  }, [clearFilters, emptyMode, handleBack]);
 
   return (
     <SafeAreaView
@@ -91,16 +163,40 @@ export function CategoryDetailScreen({ categoryId }: CategoryDetailScreenProps) 
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.listContent}
-        ItemSeparatorComponent={() => <View style={styles.listGap} />}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={false}
+        contentContainerStyle={[styles.listContent, { maxWidth: maxContentWidth }]}
+        ItemSeparatorComponent={SignListSeparator}
         ListEmptyComponent={
           <EmptySearchState
-            mode="search"
+            mode={emptyMode}
             query={searchQuery}
-            onClearFilters={clearFilters}
+            onClearFilters={handleEmptyAction}
           />
         }
       />
+
+      {activeCategory ? (
+        <View
+          style={[
+            styles.footer,
+            {
+              backgroundColor: colors.surface,
+              borderTopColor: colors.border,
+              borderTopWidth: borderWidth,
+            },
+          ]}
+        >
+          <View style={[styles.footerInner, { maxWidth: maxContentWidth }]}>
+            <PrimaryButton
+              label="Practicar esta categoría en Minijuegos"
+              onPress={handlePracticeCategory}
+            />
+          </View>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -120,5 +216,13 @@ const styles = StyleSheet.create({
   },
   listGap: {
     height: SPACING.sm + 2,
+  },
+  footer: {
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+  },
+  footerInner: {
+    width: '100%',
+    alignSelf: 'center',
   },
 });

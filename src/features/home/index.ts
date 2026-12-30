@@ -14,9 +14,12 @@ export {
 } from './dailySign';
 export {
   HOME_SHORTCUTS,
+  type HomeShortcutActionKind,
   type HomeShortcutIconName,
   type HomeShortcutId,
   type HomeShortcutItem,
+  type ResolvedHomeShortcutAction,
+  resolveHomeShortcutAction,
 } from './shortcuts';
 export {
   resolveInitialRoute,
@@ -24,5 +27,5 @@ export {
   type StartupRouteInput,
   type StartupRouteTarget,
   useStartupRoute,
-} from './startupRoute';
+} from '@/core/navigation/startupRoute';
 export { type HomeDashboardData, useHomeDashboard } from './useHomeDashboard';

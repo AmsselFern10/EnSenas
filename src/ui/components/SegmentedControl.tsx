@@ -1,8 +1,13 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
+import { SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY } from '@/ui/tokens/typography';
+import {
+  TAB_BANNER_ACTIVE_RADIUS,
+  TAB_BANNER_CONTROL_RADIUS,
+  TAB_BANNER_CONTROL_MIN_HEIGHT,
+} from './CurvedTabBanner';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -17,6 +22,10 @@ interface SegmentedControlProps<T extends string> {
   disabled?: boolean;
 }
 
+/**
+ * Control segmentado con forma unificada de rectángulo redondeado suave:
+ * contenedor 14 dp / opción activa 10 dp, altura total 48 dp (opción 44 dp).
+ */
 export function SegmentedControl<T extends string>({
   options,
   selected,
@@ -41,7 +50,7 @@ export function SegmentedControl<T extends string>({
         {
           backgroundColor: containerBg,
           borderColor: variant === 'onHeader' ? colors.headerGlassBorder : colors.border,
-          borderWidth: variant === 'onHeader' ? 1 : borderWidth,
+          borderWidth,
         },
       ]}
     >
@@ -69,6 +78,8 @@ export function SegmentedControl<T extends string>({
           >
             <Text
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
               style={[
                 styles.label,
                 {
@@ -89,17 +100,18 @@ export function SegmentedControl<T extends string>({
 
 const styles = StyleSheet.create({
   container: {
-    minHeight: TOUCH_TARGET.minSize,
-    borderRadius: RADII.button,
-    padding: SPACING.xs,
+    minHeight: TAB_BANNER_CONTROL_MIN_HEIGHT,
+    borderRadius: TAB_BANNER_CONTROL_RADIUS,
+    padding: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs,
+    gap: 2,
+    overflow: 'hidden',
   },
   option: {
     flex: 1,
-    minHeight: TOUCH_TARGET.segmentedHeight - 4,
-    borderRadius: RADII.chip,
+    minHeight: TOUCH_TARGET.minSize,
+    borderRadius: TAB_BANNER_ACTIVE_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.sm,

@@ -100,4 +100,51 @@ describe('catalogSync — sincronización incremental y tombstones', () => {
     const updatedSena = dict?.senas.find((s) => s.id === deactivatedSena.id);
     expect(updatedSena?.activo).toBe(false);
   });
+
+  test('aplica tombstones ligeros de articulos_culturales y directorio sin exponer contenido', async () => {
+    const result = await syncCatalogWithTombstones({
+      async fetchUpdatedSince() {
+        return {
+          categorias: [],
+          senas: [],
+          multimedia_senas: [],
+          tipos_actividad: [],
+          articulos_culturales: [],
+          directorio_apoyo: [],
+          preguntas_frecuentes: [],
+          recursos: [],
+          tombstones: [
+            {
+              tabla: 'articulos_culturales',
+              id: '30000000-0000-4000-8000-000000000001',
+              updated_at: '2026-12-17T00:00:00Z',
+            },
+            {
+              tabla: 'directorio_apoyo',
+              id: '40000000-0000-4000-8000-000000000001',
+              updated_at: '2026-12-17T00:00:00Z',
+            },
+          ],
+        };
+      },
+    });
+    expect(result.updated).toBe(true);
+    expect(result.ultimaSync).toBe('2026-12-17T00:00:00Z');
+    const dict = await readJsonStorage<DictionaryCachePayload | null>(
+      STORAGE_KEYS.DICTIONARY_CACHE,
+      null,
+    );
+    expect(
+      dict?.articulos_culturales.find(
+        (a) => a.id === '30000000-0000-4000-8000-000000000001',
+      )?.activo,
+    ).toBe(false);
+    const dir = await readJsonStorage<Array<{ id: string; activo: boolean }>>(
+      STORAGE_KEYS.DIRECTORY_CACHE,
+      [],
+    );
+    expect(dir.find((d) => d.id === '40000000-0000-4000-8000-000000000001')?.activo).toBe(
+      false,
+    );
+  });
 });

@@ -21,17 +21,17 @@ ios/
 *.orig.*
 
 # Documentación y diseño local (no subir a GitHub)
-01_Base_de_Datos/
-02_Diseno_de_Pantallas/
-03_Arquitectura_y_Stack/
-04_IA_y_Vision/
-05_Diagramas_UML/
-06_Identidad_Visual/
+Diseños/
 
 # Bitácora local de cambios de la IA (no subir a GitHub)
 dev_log.txt
 
+# Configuración local de herramientas de desarrollo / CLI (no subir a GitHub)
+opencode.json
+supabase/.temp/
+
 # Logs y sistema
+logs_diagnostico/
 npm-debug.*
 yarn-debug.*
 yarn-error.*

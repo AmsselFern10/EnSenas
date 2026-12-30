@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import {
+  type CameraCategoryEntry,
+  getCameraEligibleCategories,
+} from '@/features/practice';
 import { useDictionaryStore } from '@/store/useDictionaryStore';
 import { usePracticeStore } from '@/store/usePracticeStore';
 import { useSessionStore } from '@/store/useSessionStore';
@@ -20,9 +24,14 @@ export interface HomeDashboardData {
   offlineStatusLabel: string;
   pendingQueueCount: number;
   streakDays: number;
+  streakActual: number;
+  streakMaxima: number;
+  streakUltimaFechaLocal: string | null;
+  streakPracticeDates: readonly string[];
   heroState: HomeHeroState;
   starterSign: DailySignItem | null;
   dailySign: DailySignItem | null;
+  cameraCategories: readonly CameraCategoryEntry[];
   shortcuts: readonly HomeShortcutItem[];
 }
 
@@ -76,9 +85,18 @@ export function useHomeDashboard(): HomeDashboardData {
       void hydrateCatalog().catch(() => {});
     }
     if (!practiceHydrated) {
-      void hydratePractice(session?.mode === 'auth').catch(() => {});
+      void hydratePractice(session?.mode === 'auth', session?.userId).catch(
+        () => {},
+      );
     }
-  }, [dictionaryHydrated, hydrateCatalog, hydratePractice, practiceHydrated, session?.mode]);
+  }, [
+    dictionaryHydrated,
+    hydrateCatalog,
+    hydratePractice,
+    practiceHydrated,
+    session?.mode,
+    session?.userId,
+  ]);
 
   const referenceManaguaMidday = `${managuaDateKey}T18:00:00Z`;
 
@@ -116,6 +134,24 @@ export function useHomeDashboard(): HomeDashboardData {
     };
   }, [categorias, heroState, managuaDateKey, senas]);
 
+  const cameraCategories = useMemo(
+    () => getCameraEligibleCategories(categorias, senas),
+    [categorias, senas],
+  );
+
+  const shortcuts = useMemo<readonly HomeShortcutItem[]>(() => {
+    if (cameraCategories.length === 0) {
+      return HOME_SHORTCUTS;
+    }
+    const categoryLabel =
+      cameraCategories.length === 1 ? '1 categoría' : `${cameraCategories.length} categorías`;
+    return HOME_SHORTCUTS.map((item) =>
+      item.id === 'camera_practice'
+        ? { ...item, subtitle: `${categoryLabel} · En tu teléfono` }
+        : item,
+    );
+  }, [cameraCategories.length]);
+
   const isGuest = !session || session.mode === 'guest';
   const cleanAlias = session?.alias?.trim() || 'Aprendiz';
   const greetingTitle = isGuest ? 'Hola, invitado' : `Hola, ${cleanAlias}`;
@@ -139,12 +175,18 @@ export function useHomeDashboard(): HomeDashboardData {
       offlineStatusLabel,
       pendingQueueCount,
       streakDays: summary.racha_actual,
+      streakActual: summary.racha_actual,
+      streakMaxima: Math.max(stats.rachaMaxima, summary.racha_actual),
+      streakUltimaFechaLocal: stats.ultimaFechaLocal,
+      streakPracticeDates: stats.practiceDates,
       heroState,
       starterSign,
       dailySign,
-      shortcuts: HOME_SHORTCUTS,
+      cameraCategories,
+      shortcuts,
     }),
     [
+      cameraCategories,
       cleanAlias,
       dailySign,
       dictionaryHydrated,
@@ -157,7 +199,12 @@ export function useHomeDashboard(): HomeDashboardData {
       practiceHydrated,
       session?.needsReauth,
       sessionHydrated,
+      shortcuts,
       starterSign,
+      stats.practiceDates,
+      stats.rachaActual,
+      stats.rachaMaxima,
+      stats.ultimaFechaLocal,
       summary.racha_actual,
     ],
   );

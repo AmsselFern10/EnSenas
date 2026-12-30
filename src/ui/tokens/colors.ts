@@ -18,6 +18,7 @@ export interface ThemeColors {
   warningText: string;
   warningSoft: string;
   error: string;
+  errorText: string;
   errorSoft: string;
   background: string;
   surface: string;
@@ -55,6 +56,7 @@ export const LIGHT_COLORS: ThemeColors = {
   warningText: '#B45309',
   warningSoft: '#FFFBEB',
   error: '#DC2626',
+  errorText: '#B91C1C',
   errorSoft: '#FEF2F2',
   background: '#F7F8F6',
   surface: '#FFFFFF',
@@ -92,6 +94,7 @@ export const DARK_COLORS: ThemeColors = {
   warningText: '#F59E0B',
   warningSoft: '#2D1D06',
   error: '#F87171',
+  errorText: '#F87171',
   errorSoft: '#3B1219',
   background: '#0B1120',
   surface: '#162032',

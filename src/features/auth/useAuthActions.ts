@@ -23,6 +23,8 @@ export function useAuthActions() {
         signInWithGoogle: () => useSessionStore.getState().signInWithGoogle(),
         sendPasswordReset: (email) =>
           useSessionStore.getState().sendPasswordReset(email),
+        resendSignupConfirmation: (email) =>
+          useSessionStore.getState().resendSignupConfirmation(email),
         migrateGuestProgress: () => useSessionStore.getState().migrateGuestProgress(),
         clearError: () => useSessionStore.getState().clearError(),
       }),

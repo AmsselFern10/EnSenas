@@ -6,6 +6,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
@@ -41,7 +42,7 @@ export function CurvedHeader({
   };
 
   return (
-    <View
+    <Animated.View
       onLayout={handleLayout}
       style={[
         styles.wrapper,
@@ -72,7 +73,7 @@ export function CurvedHeader({
         </Svg>
       ) : null}
       <View style={styles.content}>{children}</View>
-    </View>
+    </Animated.View>
   );
 }
 

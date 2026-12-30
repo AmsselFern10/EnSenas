@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useMemo } from 'react';
 import { useColorScheme } from 'react-native';
+import * as SystemUI from 'expo-system-ui';
 import { useReducedMotion } from 'react-native-reanimated';
 import {
   DARK_COLORS,
@@ -15,6 +16,7 @@ import {
   type UiTextScale,
 } from '@/ui/tokens/typography';
 import { triggerSelectionHaptic } from '@/utils/haptics';
+import { type AppSoundCue, playAppSound } from '@/utils/sounds';
 
 export interface AppThemeContextValue {
   colors: ThemeColors;
@@ -22,10 +24,12 @@ export interface AppThemeContextValue {
   highContrast: boolean;
   textScale: UiTextScale;
   hapticsEnabled: boolean;
+  soundEffectsEnabled: boolean;
   reducedMotion: boolean;
   borderWidth: number;
   scaleFont: (baseSize: number, role: TypographyRole) => number;
   triggerSelectionHaptic: () => void;
+  triggerSoundCue: (cue: AppSoundCue) => void;
 }
 
 const ThemeContext = createContext<AppThemeContextValue | null>(null);
@@ -36,6 +40,7 @@ interface ThemeProviderProps {
   textScale?: UiTextScale;
   highContrast?: boolean;
   hapticsEnabled?: boolean;
+  soundEffectsEnabled?: boolean;
 }
 
 export function ThemeProvider({
@@ -43,7 +48,8 @@ export function ThemeProvider({
   tema = 'SISTEMA',
   textScale = 'NORMAL',
   highContrast = false,
-  hapticsEnabled = true,
+  hapticsEnabled = false,
+  soundEffectsEnabled = false,
 }: ThemeProviderProps) {
   const systemScheme = useColorScheme();
   const reducedMotion = useReducedMotion();
@@ -61,6 +67,18 @@ export function ThemeProvider({
     return isDark ? DARK_COLORS : LIGHT_COLORS;
   }, [isDark, highContrast]);
 
+  useEffect(() => {
+    try {
+      if (typeof SystemUI.setBackgroundColorAsync === 'function') {
+        void SystemUI.setBackgroundColorAsync(colors.background).catch(
+          () => {},
+        );
+      }
+    } catch {
+      // Sin UI nativa disponible (Jest / web)
+    }
+  }, [colors.background]);
+
   const value = useMemo<AppThemeContextValue>(
     () => ({
       colors,
@@ -68,13 +86,32 @@ export function ThemeProvider({
       highContrast,
       textScale,
       hapticsEnabled,
+      soundEffectsEnabled,
       reducedMotion,
       borderWidth: highContrast ? 2 : 1,
       scaleFont: (baseSize: number, role: TypographyRole) =>
         getScaledFontSize(baseSize, textScale, role),
-      triggerSelectionHaptic: () => triggerSelectionHaptic(hapticsEnabled),
+      triggerSelectionHaptic: () => {
+        triggerSelectionHaptic(hapticsEnabled);
+        if (soundEffectsEnabled) {
+          void playAppSound('tap', true);
+        }
+      },
+      triggerSoundCue: (cue: AppSoundCue) => {
+        if (soundEffectsEnabled) {
+          void playAppSound(cue, true);
+        }
+      },
     }),
-    [colors, isDark, highContrast, textScale, hapticsEnabled, reducedMotion],
+    [
+      colors,
+      isDark,
+      highContrast,
+      textScale,
+      hapticsEnabled,
+      soundEffectsEnabled,
+      reducedMotion,
+    ],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

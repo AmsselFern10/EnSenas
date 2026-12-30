@@ -1,6 +1,7 @@
 import { PRACTICE_RULES } from '@/core/constants';
 import type { LocalPracticeStats } from '@/data/repositories/practiceRepository';
 import type { Categoria, Sena } from '@/data/supabase/types';
+import { hasTrainedCameraModel } from '@/features/practice/utils/cameraSessionConfig';
 import { normalizeSearchText } from '@/utils/text';
 
 /**
@@ -96,7 +97,8 @@ function pickMostEngagedCategory(
 /**
  * Resuelve el bloque focal de Inicio aplicando Zero Dead Screens:
  * - Primera vez (sin historial de práctica): «Estudia tu primera seña».
- * - Con historial: categoría activa + conteo «X de Y dominadas».
+ * - Categoría con cámara IA real: «X de Y practicadas» (aciertosCamara >= 1).
+ * - Categoría sin cámara real: «X de Y exploradas en actividades» (aciertos >= 1).
  */
 export function resolveActiveCategoryState({
   categorias,
@@ -127,10 +129,17 @@ export function resolveActiveCategoryState({
       ? categoriesWithSenas.find((entry) => entry.category.id === stats.lastActiveCategoryId)
       : undefined) ?? pickMostEngagedCategory(categoriesWithSenas, stats);
 
-  const totalCount = target.senas.length;
-  const masteredCount = target.senas.filter(
-    (sena) => (stats.signStats[sena.id]?.aciertos ?? 0) >= MASTERED_SIGN_THRESHOLD,
-  ).length;
+  const cameraSenas = target.senas.filter((sena) => sena.soporta_camara);
+  const usesCameraMetric =
+    hasTrainedCameraModel(target.category.nombre) && cameraSenas.length > 0;
+  const totalCount = usesCameraMetric ? cameraSenas.length : target.senas.length;
+  const masteredCount = usesCameraMetric
+    ? cameraSenas.filter(
+        (sena) => (stats.signStats[sena.id]?.aciertosCamara ?? 0) >= 1,
+      ).length
+    : target.senas.filter(
+        (sena) => (stats.signStats[sena.id]?.aciertos ?? 0) >= 1,
+      ).length;
   const progressRatio =
     totalCount > 0 ? Math.min(1, Math.max(0, masteredCount / totalCount)) : 0;
 
@@ -138,7 +147,9 @@ export function resolveActiveCategoryState({
     kind: 'active',
     eyebrow: `Categoría activa · ${target.category.nombre}`,
     title: target.category.nombre,
-    progressLabel: `${masteredCount} de ${totalCount} dominadas`,
+    progressLabel: usesCameraMetric
+      ? `${masteredCount} de ${totalCount} practicadas`
+      : `${masteredCount} de ${totalCount} exploradas en actividades`,
     masteredCount,
     totalCount,
     progressRatio,

@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Camera, CaretRight, Star } from 'phosphor-react-native';
@@ -19,6 +19,8 @@ interface SignCatalogCardProps {
   categoryName?: string;
   showCategoryBadge?: boolean;
   isFavorite: boolean;
+  /** Permite sobrescribir la elegibilidad de cámara (categoría no habilitada). */
+  supportsCamera?: boolean;
   onPress: (senaId: string) => void;
   onToggleFavorite: (senaId: string) => void;
   onPressCamera?: (sena: Sena) => void;
@@ -34,12 +36,14 @@ export const SignCatalogCard = memo(function SignCatalogCard({
   categoryName,
   showCategoryBadge = false,
   isFavorite,
+  supportsCamera,
   onPress,
   onToggleFavorite,
   onPressCamera,
 }: SignCatalogCardProps) {
   const { colors, borderWidth, scaleFont, triggerSelectionHaptic } = useAppTheme();
   const { animatedStyle, onPressIn, onPressOut } = usePressScale(false);
+  const [focused, setFocused] = useState(false);
 
   const glosaText = sena.glosa.trim().toUpperCase();
   const commonName = sena.nombre_comun.trim();
@@ -49,6 +53,8 @@ export const SignCatalogCard = memo(function SignCatalogCard({
     <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={`Seña ${glosaText}${categoryName ? `, categoría ${categoryName}` : ''}. Toca para ver ficha detallada.`}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onPress={() => onPress(sena.id)}
       onPressIn={() => {
         onPressIn();
@@ -59,19 +65,19 @@ export const SignCatalogCard = memo(function SignCatalogCard({
         styles.card,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth,
+          borderColor: focused ? colors.primary : colors.border,
+          borderWidth: focused ? Math.max(borderWidth, 2) : borderWidth,
         },
         animatedStyle,
       ]}
     >
-      <HandSignIcon size={48} tone="secondary" />
+      <HandSignIcon size={42} tone="secondary" />
 
       <View style={styles.textColumn}>
         {showDistinctCommonName ? (
           <>
             <Text
-              numberOfLines={1}
+              numberOfLines={2}
               style={[
                 styles.commonNameTitle,
                 {
@@ -92,12 +98,12 @@ export const SignCatalogCard = memo(function SignCatalogCard({
                 },
               ]}
             >
-              {`GLOSA: ${glosaText}`}
+              {glosaText}
             </Text>
           </>
         ) : (
           <Text
-            numberOfLines={1}
+            numberOfLines={2}
             style={[
               styles.glosaTitle,
               {
@@ -106,7 +112,7 @@ export const SignCatalogCard = memo(function SignCatalogCard({
               },
             ]}
           >
-            {`GLOSA: ${glosaText}`}
+            {glosaText}
           </Text>
         )}
 
@@ -118,7 +124,7 @@ export const SignCatalogCard = memo(function SignCatalogCard({
       </View>
 
       <View style={styles.actionsRow}>
-        {sena.soporta_camara && onPressCamera ? (
+        {(supportsCamera ?? sena.soporta_camara === true) && onPressCamera ? (
           <IconButton
             accessibilityLabel={`Practicar ${glosaText} con cámara`}
             onPress={() => onPressCamera(sena)}
@@ -133,6 +139,7 @@ export const SignCatalogCard = memo(function SignCatalogCard({
               ? `Quitar ${glosaText} de favoritas`
               : `Guardar ${glosaText} en favoritas`
           }
+          accessibilityState={{ selected: isFavorite }}
           onPress={() => {
             triggerSelectionHaptic();
             onToggleFavorite(sena.id);
@@ -159,10 +166,11 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm + 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   textColumn: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   commonNameTitle: {
@@ -186,7 +194,7 @@ const styles = StyleSheet.create({
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 0,
     marginRight: -SPACING.xs,
   },
 });

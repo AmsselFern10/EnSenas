@@ -14,6 +14,24 @@ export const isSupabaseConfigured =
   Boolean(supabaseAnonKey) &&
   !supabaseUrl.includes('tu-proyecto');
 
+function resolveSupabaseProjectRef(): string {
+  try {
+    return new URL(supabaseUrl).hostname.split('.')[0] ?? '';
+  } catch {
+    return '';
+  }
+}
+
+const SUPABASE_PROJECT_REF = resolveSupabaseProjectRef();
+
+/**
+ * Clave que usa Supabase Auth por defecto en el adaptador SecureStore.
+ * Se usa para garantizar que signOut limpie también la sesión interna del SDK.
+ */
+export const SUPABASE_AUTH_STORAGE_KEY = SUPABASE_PROJECT_REF
+  ? `sb-${SUPABASE_PROJECT_REF}-auth-token`
+  : null;
+
 const SecureStoreStorageAdapter = {
   getItem: (key: string) => getSecureItem(key),
   setItem: (key: string, value: string) => saveSecureItem(key, value),
@@ -24,6 +42,7 @@ export const supabase: SupabaseClient<Database> | null = isSupabaseConfigured
   ? createClient<Database>(supabaseUrl, supabaseAnonKey, {
       auth: {
         storage: SecureStoreStorageAdapter,
+        storageKey: SUPABASE_AUTH_STORAGE_KEY ?? undefined,
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,

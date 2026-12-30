@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
   ScrollView,
@@ -7,7 +7,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { type Href, router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, EnvelopeSimple, GoogleLogo, User } from 'phosphor-react-native';
@@ -18,10 +18,22 @@ import {
 } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
 import { SecondaryButton } from '@/ui/components/SecondaryButton';
+import { useSessionStore } from '@/store/useSessionStore';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import {
+  BASE_FONT_SIZES,
+  FONT_FAMILY,
+  LINE_HEIGHTS,
+  getLineHeightForFontSize,
+} from '@/ui/tokens/typography';
+import { authRepository } from '@/data/repositories/authRepository';
 import { OfflineNoticePill } from '../components/OfflineNoticePill';
+import {
+  buildEmailAuthHref,
+  resolvePostAuthRoute,
+  sanitizeReturnTo,
+} from '../authNavigation';
 import { useAuthActions } from '../useAuthActions';
 
 const BIENVENIDO_IMAGE = require('../../../../assets/media/Bienvenido.webp');
@@ -32,12 +44,22 @@ interface InlineBanner {
 }
 
 export function AccessScreen() {
+  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
+  const cleanReturnTo = sanitizeReturnTo(returnTo);
+  const postAuthRoute = resolvePostAuthRoute(cleanReturnTo);
   const { width, height } = useWindowDimensions();
   const { colors, isDark, scaleFont } = useAppTheme();
   const { loading, isOnline, enterAsGuest, continueWithGoogle } = useAuthActions();
+  const session = useSessionStore((s) => s.session);
   const [banner, setBanner] = useState<InlineBanner | null>(null);
   const [pendingAction, setPendingAction] = useState<'guest' | 'google' | null>(null);
   const actionLockRef = useRef(false);
+
+  useEffect(() => {
+    if (cleanReturnTo) {
+      void authRepository.rememberPendingReturnTo(cleanReturnTo);
+    }
+  }, [cleanReturnTo]);
 
   const heroHeight = Math.round(
     Math.min(
@@ -47,7 +69,7 @@ export function AccessScreen() {
   );
 
   const handleBack = () => {
-    if (router.canGoBack()) {
+    if (session && cleanReturnTo && router.canGoBack()) {
       router.back();
     } else {
       router.replace('/(auth)/onboarding');
@@ -62,7 +84,7 @@ export function AccessScreen() {
     try {
       const result = await enterAsGuest();
       if (result.status === 'guest') {
-        router.replace('/(tabs)');
+        router.replace(postAuthRoute as Href);
       } else if (result.status === 'error') {
         setBanner({ tone: 'error', message: result.message });
       }
@@ -78,9 +100,10 @@ export function AccessScreen() {
     setBanner(null);
     setPendingAction('google');
     try {
+      await authRepository.rememberPendingReturnTo(cleanReturnTo);
       const result = await continueWithGoogle();
       if (result.status === 'authenticated') {
-        router.replace('/(tabs)');
+        router.replace(postAuthRoute as Href);
       } else if (result.status === 'cancelled') {
         // El usuario canceló voluntariamente: regresa limpio sin mostrar error falso.
       } else if (result.status === 'offline') {
@@ -95,6 +118,7 @@ export function AccessScreen() {
   };
 
   const isBusy = loading || pendingAction !== null;
+  const maxContentWidth = width >= 600 || width > height ? 720 : 460;
 
   return (
     <SafeAreaView
@@ -103,7 +127,12 @@ export function AccessScreen() {
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
-      <View style={styles.topBar}>
+      <View
+        style={[
+          styles.topBar,
+          { width: '100%', maxWidth: maxContentWidth, alignSelf: 'center' },
+        ]}
+      >
         <IconButton accessibilityLabel="Volver" onPress={handleBack}>
           <ArrowLeft size={22} color={colors.textPrimary} weight="bold" />
         </IconButton>
@@ -147,6 +176,10 @@ export function AccessScreen() {
                 {
                   color: colors.textPrimary,
                   fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding + 5, 'h1'),
+                  lineHeight: getLineHeightForFontSize(
+                    scaleFont(BASE_FONT_SIZES.h1Onboarding + 5, 'h1'),
+                    1.28,
+                  ),
                 },
               ]}
             >
@@ -158,6 +191,10 @@ export function AccessScreen() {
                 {
                   color: colors.textSecondary,
                   fontSize: scaleFont(BASE_FONT_SIZES.body, 'body'),
+                  lineHeight: getLineHeightForFontSize(
+                    scaleFont(BASE_FONT_SIZES.body, 'body'),
+                    1.45,
+                  ),
                 },
               ]}
             >
@@ -196,7 +233,7 @@ export function AccessScreen() {
           <SecondaryButton
             label="Continuar con correo"
             disabled={isBusy}
-            onPress={() => router.push('/(auth)/login')}
+            onPress={() => router.push(buildEmailAuthHref(cleanReturnTo) as Href)}
             icon={
               <EnvelopeSimple size={20} color={colors.textPrimary} weight="bold" />
             }
@@ -218,6 +255,18 @@ export function AccessScreen() {
           {!isOnline ? (
             <OfflineNoticePill message="Sin conexión ahora: puedes entrar como invitado." />
           ) : null}
+
+          <Text
+            style={[
+              styles.scopeNote,
+              {
+                color: colors.textSecondary,
+                fontSize: scaleFont(BASE_FONT_SIZES.label, 'label'),
+              },
+            ]}
+          >
+            EnSeñas es una herramienta de estudio inicial del LSN; no traduce conversaciones ni sustituye a docentes o intérpretes de la comunidad Sorda.
+          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -271,7 +320,12 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: FONT_FAMILY.bold,
     textAlign: 'left',
-    lineHeight: LINE_HEIGHTS.display,
+  },
+  scopeNote: {
+    fontFamily: FONT_FAMILY.regular,
+    textAlign: 'center',
+    lineHeight: LINE_HEIGHTS.compact,
+    marginTop: SPACING.xs,
   },
   subtitle: {
     fontFamily: FONT_FAMILY.regular,

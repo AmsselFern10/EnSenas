@@ -147,6 +147,82 @@ describe('Paso 4.3 — Migración idempotente Invitado -> Cuenta, Correo y Googl
     expect(await getOfflineSyncQueue()).toHaveLength(0);
   });
 
+  test('migra quiz cultural de invitado a la clave de usuario y re-owna la cola pendiente', async () => {
+    await AsyncStorage.clear();
+    await useSessionStore.getState().enterAsGuest();
+    const guestUserId = useSessionStore.getState().session?.userId;
+    expect(guestUserId).toBeTruthy();
+
+    await usePracticeStore.getState().saveCulturalQuiz('leyes', 2, 3);
+    expect(
+      await AsyncStorage.getItem('@cultural_quiz_progress'),
+    ).toContain('leyes');
+
+    const nowIso = new Date().toISOString();
+    await usePracticeStore.getState().recordSession(
+      {
+        id: 'evt-guest-quiz-migrate',
+        tipo_actividad: 'ADIVINA_SENA',
+        categoria_id: '10000000-0000-4000-8000-000000000001',
+        ocurrio_en: nowIso,
+        duracion_segundos: 20,
+        con_temporizador: false,
+        dispositivo_modelo: null,
+        intentos: [],
+      },
+      false,
+    );
+    const queuedBefore = await getOfflineSyncQueue();
+    expect(queuedBefore[0]?.owner_id).toBe(`guest:${guestUserId}`);
+
+    jest.spyOn(authRepository, 'signInWithEmail').mockResolvedValue({
+      mode: 'auth',
+      userId: 'auth-user-quiz',
+      alias: 'Cuenta Quiz',
+      email: 'quiz@ejemplo.com',
+    });
+    jest.spyOn(syncRepository, 'drainPracticeQueue').mockResolvedValue({
+      syncedCount: 0,
+      quarantinedCount: 0,
+      remainingCount: 1,
+      stoppedByNetworkOrAuth: true,
+    });
+    jest
+      .spyOn(dictionaryRepository, 'syncFavoritesFromCloud')
+      .mockResolvedValue([]);
+    jest.spyOn(profileRepository, 'syncPreferencesFromCloud').mockResolvedValue({
+      tema: 'SISTEMA',
+      camera_mirror_mode: true,
+      camera_ghost_overlay: true,
+      camera_show_landmarks: true,
+      camera_hold_time_ms: 1500,
+      text_scale: 'NORMAL',
+      high_contrast: false,
+      haptics_enabled: true,
+      sound_effects_enabled: true,
+      recordatorio_racha: false,
+    });
+    jest.spyOn(practiceRepository, 'fetchProfileSummary').mockResolvedValue({
+      senas_practicadas: 0,
+      senas_dominadas: 0,
+      racha_actual: 1,
+      tiempo_total_segundos: 20,
+    });
+
+    await useSessionStore
+      .getState()
+      .signInWithEmail('quiz@ejemplo.com', 'clave123');
+
+    expect(await AsyncStorage.getItem('@cultural_quiz_progress')).toBeNull();
+    const scopedRaw = await AsyncStorage.getItem(
+      '@cultural_quiz_progress:auth-user-quiz',
+    );
+    expect(scopedRaw).toContain('leyes');
+    expect(usePracticeStore.getState().culturalQuizProgress.leyes?.score).toBe(2);
+    const queuedAfter = await getOfflineSyncQueue();
+    expect(queuedAfter[0]?.owner_id).toBe('auth:auth-user-quiz');
+  });
+
   test('conservar cola local intacta si falla la red durante migración tras Google OAuth', async () => {
     const nowIso = new Date().toISOString();
     await enqueuePracticeEvent({

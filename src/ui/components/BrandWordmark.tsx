@@ -11,7 +11,7 @@ interface BrandWordmarkProps {
 
 /**
  * Logotipo tipográfico grueso de EnSeñas con fondo 100 % transparente.
- * Trazos vectoriales fieles al maestro 06_Identidad_Visual/enseñas_identidad_visual/diseños/logotipo_grueso.svg.
+ * Trazos vectoriales fieles al maestro Diseños/06_Identidad_Visual/enseñas_identidad_visual/diseños/logotipo_grueso.svg.
  */
 export function BrandWordmark({
   width = 188,

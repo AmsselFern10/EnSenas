@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isCameraEnabledCategoryName } from '@/ai/contract';
 import {
   dictionaryRepository,
   type LruCacheStats,
@@ -10,11 +11,11 @@ import type {
   Sena,
   TipoActividad,
 } from '@/data/supabase/types';
+import { getSessionEpoch } from '@/data/local/sessionContext';
 import {
-  filterCategories,
   filterSigns,
   type DictionaryFilterGroup,
-} from '@/features/dictionary/utils/searchSigns';
+} from '@/utils/dictionary';
 
 export type { DictionaryFilterGroup };
 
@@ -29,13 +30,12 @@ interface DictionaryState {
   cacheStats: LruCacheStats;
   hydrated: boolean;
   hydrateCatalog: () => Promise<void>;
-  setSearchQuery: (query: string) => void;
   setSelectedGroup: (group: DictionaryFilterGroup) => void;
-  getFilteredCategories: () => Categoria[];
   getFilteredSenas: (categoryId?: string) => Sena[];
   toggleFavorite: (senaId: string, userId: string | null, isAuth: boolean) => Promise<void>;
   refreshCacheStats: () => Promise<void>;
   clearVideoCache: () => Promise<void>;
+  resetPrivateState: () => void;
 }
 
 export const useDictionaryStore = create<DictionaryState>((set, get) => ({
@@ -50,11 +50,13 @@ export const useDictionaryStore = create<DictionaryState>((set, get) => ({
   hydrated: false,
 
   hydrateCatalog: async () => {
+    const epoch = getSessionEpoch();
     const [catalog, favorites, cacheStats] = await Promise.all([
       dictionaryRepository.loadLocalCatalog(),
       dictionaryRepository.getFavorites(),
       dictionaryRepository.getCacheStats(),
     ]);
+    if (epoch !== getSessionEpoch()) return;
     set({
       categorias: catalog.categorias,
       senas: catalog.senas,
@@ -66,20 +68,7 @@ export const useDictionaryStore = create<DictionaryState>((set, get) => ({
     });
   },
 
-  setSearchQuery: (searchQuery) => set({ searchQuery }),
-
   setSelectedGroup: (selectedGroup) => set({ selectedGroup }),
-
-  getFilteredCategories: () => {
-    const { categorias, senas, favorites, selectedGroup, searchQuery } = get();
-    return filterCategories({
-      categorias,
-      senas,
-      favorites,
-      group: selectedGroup,
-      query: searchQuery,
-    });
-  },
 
   getFilteredSenas: (categoryId) => {
     const { senas, categorias, favorites, selectedGroup, searchQuery } = get();
@@ -90,11 +79,14 @@ export const useDictionaryStore = create<DictionaryState>((set, get) => ({
       categoryId,
       group: categoryId ? 'TODAS' : selectedGroup,
       query: searchQuery,
+      isCameraCategory: isCameraEnabledCategoryName,
     });
   },
 
   toggleFavorite: async (senaId, userId, isAuth) => {
+    const epoch = getSessionEpoch();
     const next = await dictionaryRepository.toggleFavorite(senaId, userId, isAuth);
+    if (epoch !== getSessionEpoch()) return;
     set({ favorites: next });
   },
 
@@ -107,5 +99,9 @@ export const useDictionaryStore = create<DictionaryState>((set, get) => ({
     await dictionaryRepository.clearVideoCache();
     const cacheStats = await dictionaryRepository.getCacheStats();
     set({ cacheStats });
+  },
+
+  resetPrivateState: () => {
+    set({ favorites: [] });
   },
 }));

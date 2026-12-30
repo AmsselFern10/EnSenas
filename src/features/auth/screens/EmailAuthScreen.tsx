@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -7,10 +7,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { type Href, router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -30,14 +31,21 @@ import {
   MultichannelFeedback,
 } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
+import { SecondaryButton } from '@/ui/components/SecondaryButton';
 import {
   SegmentedControl,
   type SegmentedOption,
 } from '@/ui/components/SegmentedControl';
+import { useAndroidKeyboardInset } from '@/ui/hooks/useAndroidKeyboardInset';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
 import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import { authRepository } from '@/data/repositories/authRepository';
 import { GUEST_MIGRATION_HINT } from '../authUseCases';
+import {
+  resolvePostAuthRoute,
+  sanitizeReturnTo,
+} from '../authNavigation';
 import { AuthTextField } from '../components/AuthTextField';
 import { OfflineNoticePill } from '../components/OfflineNoticePill';
 import { useAuthActions } from '../useAuthActions';
@@ -59,8 +67,17 @@ interface FormBanner {
 }
 
 export function EmailAuthScreen() {
+  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
+  const cleanReturnTo = sanitizeReturnTo(returnTo);
+  const postAuthRoute = resolvePostAuthRoute(cleanReturnTo);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { keyboardBottomInset, onContainerLayout } = useAndroidKeyboardInset({
+    bottomInset: insets.bottom,
+  });
+  const emailInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const confirmPasswordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const { colors, borderWidth, highContrast, scaleFont } = useAppTheme();
   const {
     loading,
@@ -69,6 +86,7 @@ export function EmailAuthScreen() {
     loginWithEmail,
     registerWithEmail,
     requestPasswordReset,
+    resendVerificationEmail,
   } = useAuthActions();
 
   const avatarWidth = Math.round(
@@ -84,6 +102,10 @@ export function EmailAuthScreen() {
   const [alias, setAlias] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [confirmPasswordError, setConfirmPasswordError] = useState<string | null>(
+    null,
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<AuthValidationErrors>({});
   const [banner, setBanner] = useState<FormBanner | null>(null);
@@ -97,9 +119,39 @@ export function EmailAuthScreen() {
   const [resetBanner, setResetBanner] = useState<FormBanner | null>(null);
   const [resetSending, setResetSending] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [resetCooldownSeconds, setResetCooldownSeconds] = useState(0);
   const resetLockRef = useRef(false);
 
+  const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(
+    null,
+  );
+  const [resendSending, setResendSending] = useState(false);
+  const [resendCooldownSeconds, setResendCooldownSeconds] = useState(0);
+  const resendLockRef = useRef(false);
+
   const isBusy = loading || migrating || submitting;
+
+  useEffect(() => {
+    if (resetCooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setResetCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resetCooldownSeconds]);
+
+  useEffect(() => {
+    if (resendCooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldownSeconds]);
+
+  useEffect(() => {
+    if (cleanReturnTo) {
+      void authRepository.rememberPendingReturnTo(cleanReturnTo);
+    }
+  }, [cleanReturnTo]);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -113,7 +165,9 @@ export function EmailAuthScreen() {
     if (isBusy || submitLockRef.current) return;
     setMode(nextMode);
     setFieldErrors({});
+    setConfirmPasswordError(null);
     setBanner(null);
+    setPendingConfirmationEmail(null);
   };
 
   const clearFieldError = (field: keyof AuthValidationErrors) => {
@@ -129,7 +183,10 @@ export function EmailAuthScreen() {
     if (isBusy || submitLockRef.current) return;
     submitLockRef.current = true;
     setFieldErrors({});
+    setConfirmPasswordError(null);
     setBanner(null);
+    const confirmMismatch =
+      mode === 'register' && password !== confirmPassword;
     setSubmitting(true);
 
     try {
@@ -139,17 +196,33 @@ export function EmailAuthScreen() {
           : await registerWithEmail({ alias, email, password });
 
       if (result.status === 'authenticated') {
-        router.replace('/(tabs)');
+        setPendingConfirmationEmail(null);
+        await authRepository.clearPendingReturnTo();
+        router.replace(postAuthRoute as Href);
         return;
       }
 
       if (result.status === 'validation_error') {
         setFieldErrors(result.fieldErrors);
+        if (confirmMismatch) {
+          setConfirmPasswordError('Las contraseñas no coinciden.');
+        }
         setBanner({ tone: 'error', message: result.message });
         return;
       }
 
+      if (confirmMismatch) {
+        setConfirmPasswordError('Las contraseñas no coinciden.');
+        setBanner({
+          tone: 'error',
+          message: 'Las contraseñas no coinciden.',
+        });
+        return;
+      }
+
       if (result.status === 'confirmation_required') {
+        setPendingConfirmationEmail(email.trim().toLowerCase());
+        setResendCooldownSeconds(60);
         setBanner({ tone: 'info', message: result.message });
         return;
       }
@@ -168,6 +241,32 @@ export function EmailAuthScreen() {
     }
   };
 
+  const handleResendConfirmation = async () => {
+    const targetEmail = (pendingConfirmationEmail ?? email).trim().toLowerCase();
+    if (!targetEmail || resendSending || resendLockRef.current) return;
+    if (resendCooldownSeconds > 0) return;
+    resendLockRef.current = true;
+    setResendSending(true);
+    try {
+      const result = await resendVerificationEmail(targetEmail);
+      if (result.status === 'sent') {
+        setResendCooldownSeconds(60);
+        setBanner({ tone: 'success', message: result.message });
+        return;
+      }
+      if (result.status === 'offline') {
+        setBanner({ tone: 'warning', message: result.message });
+        return;
+      }
+      if (result.status === 'error' || result.status === 'validation_error') {
+        setBanner({ tone: 'error', message: result.message });
+      }
+    } finally {
+      resendLockRef.current = false;
+      setResendSending(false);
+    }
+  };
+
   const openPasswordResetModal = () => {
     if (isBusy || submitLockRef.current) return;
     setResetEmail(email.trim());
@@ -179,6 +278,7 @@ export function EmailAuthScreen() {
 
   const handleSendPasswordReset = async () => {
     if (resetSending || resetLockRef.current) return;
+    if (resetCooldownSeconds > 0) return;
     resetLockRef.current = true;
     setResetEmailError(undefined);
     setResetBanner(null);
@@ -189,6 +289,7 @@ export function EmailAuthScreen() {
 
       if (result.status === 'sent') {
         setResetSent(true);
+        setResetCooldownSeconds(60);
         setResetBanner({ tone: 'success', message: result.message });
         return;
       }
@@ -215,6 +316,7 @@ export function EmailAuthScreen() {
 
   return (
     <SafeAreaView
+      onLayout={onContainerLayout}
       style={[styles.container, { backgroundColor: colors.background }]}
       edges={['bottom', 'left', 'right']}
     >
@@ -258,8 +360,11 @@ export function EmailAuthScreen() {
       </CurvedHeader>
 
       <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[
+          styles.flex,
+          keyboardBottomInset > 0 ? { paddingBottom: keyboardBottomInset } : null,
+        ]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -283,6 +388,20 @@ export function EmailAuthScreen() {
               <MultichannelFeedback tone={banner.tone} message={banner.message} />
             ) : null}
 
+            {pendingConfirmationEmail && mode === 'register' ? (
+              <SecondaryButton
+                label={
+                  resendSending
+                    ? 'Reenviando correo...'
+                    : resendCooldownSeconds > 0
+                      ? `Reenviar correo (${resendCooldownSeconds} s)`
+                      : 'Reenviar correo de confirmación'
+                }
+                disabled={resendSending || resendCooldownSeconds > 0 || !isOnline}
+                onPress={() => void handleResendConfirmation()}
+              />
+            ) : null}
+
             <View style={styles.fieldsStack}>
               {mode === 'register' ? (
                 <AuthTextField
@@ -298,6 +417,7 @@ export function EmailAuthScreen() {
                   autoComplete="name"
                   textContentType="name"
                   returnKeyType="next"
+                  onSubmitEditing={() => emailInputRef.current?.focus()}
                   editable={!isBusy}
                   error={fieldErrors.alias}
                   leftIcon={
@@ -307,6 +427,7 @@ export function EmailAuthScreen() {
               ) : null}
 
               <AuthTextField
+                inputRef={emailInputRef}
                 label="Correo electrónico"
                 value={email}
                 onChangeText={(text) => {
@@ -320,6 +441,7 @@ export function EmailAuthScreen() {
                 autoComplete="email"
                 textContentType="emailAddress"
                 returnKeyType="next"
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
                 editable={!isBusy}
                 error={fieldErrors.email}
                 leftIcon={
@@ -332,11 +454,13 @@ export function EmailAuthScreen() {
               />
 
               <AuthTextField
+                inputRef={passwordInputRef}
                 label="Contraseña"
                 value={password}
                 onChangeText={(text) => {
                   setPassword(text);
                   clearFieldError('password');
+                  if (confirmPasswordError) setConfirmPasswordError(null);
                 }}
                 placeholder="Mínimo 6 caracteres"
                 secureTextEntry={!showPassword}
@@ -344,8 +468,14 @@ export function EmailAuthScreen() {
                 autoCorrect={false}
                 autoComplete={mode === 'login' ? 'password' : 'new-password'}
                 textContentType={mode === 'login' ? 'password' : 'newPassword'}
-                returnKeyType="done"
-                onSubmitEditing={() => void handleSubmit()}
+                returnKeyType={mode === 'register' ? 'next' : 'done'}
+                onSubmitEditing={() => {
+                  if (mode === 'register') {
+                    confirmPasswordInputRef.current?.focus();
+                  } else {
+                    void handleSubmit();
+                  }
+                }}
                 editable={!isBusy}
                 error={fieldErrors.password}
                 leftIcon={
@@ -374,6 +504,35 @@ export function EmailAuthScreen() {
                   </IconButton>
                 }
               />
+
+              {mode === 'register' ? (
+                <AuthTextField
+                  inputRef={confirmPasswordInputRef}
+                  label="Confirmar contraseña"
+                  value={confirmPassword}
+                  onChangeText={(text) => {
+                    setConfirmPassword(text);
+                    if (confirmPasswordError) setConfirmPasswordError(null);
+                  }}
+                  placeholder="Escribe la misma contraseña"
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="new-password"
+                  textContentType="newPassword"
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleSubmit()}
+                  editable={!isBusy}
+                  error={confirmPasswordError ?? undefined}
+                  leftIcon={
+                    <LockSimple
+                      size={20}
+                      color={colors.textSecondary}
+                      weight="regular"
+                    />
+                  }
+                />
+              ) : null}
             </View>
 
             {mode === 'login' ? (
@@ -466,6 +625,7 @@ export function EmailAuthScreen() {
             value={resetEmail}
             onChangeText={(text) => {
               setResetEmail(text);
+              setResetSent(false);
               if (resetEmailError) setResetEmailError(undefined);
               if (resetBanner) setResetBanner(null);
             }}
@@ -489,13 +649,21 @@ export function EmailAuthScreen() {
           />
 
           <PrimaryButton
-            label={resetSent ? 'Listo, volver a Entrar' : 'Enviar enlace'}
+            label={
+              resetSent
+                ? 'Listo, volver a Entrar'
+                : resetCooldownSeconds > 0
+                  ? `Podrás reenviar en ${resetCooldownSeconds} s`
+                  : 'Enviar enlace'
+            }
             loading={resetSending}
-            disabled={resetSending}
+            disabled={
+              resetSending || (!resetSent && resetCooldownSeconds > 0)
+            }
             onPress={() => {
               if (resetSent) {
                 setResetVisible(false);
-              } else {
+              } else if (resetCooldownSeconds <= 0) {
                 void handleSendPasswordReset();
               }
             }}

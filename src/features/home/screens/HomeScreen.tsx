@@ -3,6 +3,12 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { type Href, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  buildCameraHref,
+  CameraCategorySheet,
+  hasTrainedCameraModel,
+  StreakDetailModal,
+} from '@/features/practice';
 import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
 import { SPACING } from '@/ui/tokens/spacing';
@@ -10,7 +16,10 @@ import { DailySignShowcase } from '../components/DailySignShowcase';
 import { HomeHeroHeader } from '../components/HomeHeroHeader';
 import { HomeShortcutsCard } from '../components/HomeShortcutsCard';
 import { SignQuickDemoSheet } from '../components/SignQuickDemoSheet';
-import type { HomeShortcutItem } from '../shortcuts';
+import {
+  type HomeShortcutItem,
+  resolveHomeShortcutAction,
+} from '../shortcuts';
 import { useHomeDashboard } from '../useHomeDashboard';
 
 type ActiveDemoMode = 'daily' | 'starter' | null;
@@ -20,7 +29,7 @@ type ActiveDemoMode = 'daily' | 'starter' | null;
  * Integra las 3 zonas oficiales sin tarjetas anidadas ni métricas en cero:
  * 1) Cabecera curva con saludo, estado sin conexión, racha y bloque focal único.
  * 2) Vitrina «Seña del día» + hoja inferior interactiva de acceso rápido.
- * 3) Lista única agrupada de 4 accesos rápidos hacia Práctica y Comunidad.
+ * 3) Lista única agrupada de 6 accesos rápidos hacia Práctica y Comunidad.
  */
 export function HomeScreen() {
   const { colors } = useAppTheme();
@@ -31,13 +40,20 @@ export function HomeScreen() {
     needsReauth,
     offlineStatusLabel,
     streakDays,
+    streakActual,
+    streakMaxima,
+    streakUltimaFechaLocal,
+    streakPracticeDates,
     heroState,
     starterSign,
     dailySign,
+    cameraCategories,
     shortcuts,
   } = useHomeDashboard();
 
   const [demoMode, setDemoMode] = useState<ActiveDemoMode>(null);
+  const [cameraSheetVisible, setCameraSheetVisible] = useState(false);
+  const [streakModalVisible, setStreakModalVisible] = useState(false);
 
   const handlePrimaryHeroPress = useCallback(() => {
     if (heroState.kind === 'first_time') {
@@ -53,7 +69,16 @@ export function HomeScreen() {
   }, [heroState.kind, starterSign]);
 
   const handleStreakPress = useCallback(() => {
-    router.navigate('/(tabs)/profile');
+    setStreakModalVisible(true);
+  }, []);
+
+  const handleCloseStreakModal = useCallback(() => {
+    setStreakModalVisible(false);
+  }, []);
+
+  const handleGoToPracticeFromStreak = useCallback(() => {
+    setStreakModalVisible(false);
+    router.navigate('/(tabs)/practice?mode=games' as Href);
   }, []);
 
   const handleOpenDailyDemo = useCallback(() => {
@@ -65,7 +90,21 @@ export function HomeScreen() {
   }, []);
 
   const handleSelectShortcut = useCallback((item: HomeShortcutItem) => {
-    router.navigate(item.route as Href);
+    const action = resolveHomeShortcutAction(item);
+    if (action.kind === 'open_camera_categories') {
+      setCameraSheetVisible(true);
+      return;
+    }
+    router.navigate(action.route as Href);
+  }, []);
+
+  const handleCloseCameraSheet = useCallback(() => {
+    setCameraSheetVisible(false);
+  }, []);
+
+  const handleSelectCameraCategory = useCallback((categoryId: string) => {
+    setCameraSheetVisible(false);
+    router.push(buildCameraHref({ mode: 'category', categoryId }) as Href);
   }, []);
 
   const activeSheetItem =
@@ -78,16 +117,32 @@ export function HomeScreen() {
   const sheetTitle =
     demoMode === 'starter' ? 'Tu primera seña' : 'Seña del día';
 
+  const canPracticeActiveWithCamera = Boolean(
+    activeSheetItem?.soportaCamara &&
+      activeSheetItem.sena.id &&
+      activeSheetItem.categoryId &&
+      hasTrainedCameraModel(activeSheetItem.categoryName) &&
+      cameraCategories.some(
+        (entry) => entry.category.id === activeSheetItem.categoryId,
+      ),
+  );
+
   const handlePracticeNow = useCallback(() => {
     const item = activeSheetItem;
     setDemoMode(null);
-    if (item?.soportaCamara && item.sena.id) {
-      const target = `/practice/camera?mode=sign&senaId=${encodeURIComponent(item.sena.id)}&categoryId=${encodeURIComponent(item.categoryId)}&glosa=${encodeURIComponent(item.glosa)}`;
-      router.push(target as Href);
+    if (canPracticeActiveWithCamera && item?.sena.id) {
+      router.push(
+        buildCameraHref({
+          mode: 'sign',
+          senaId: item.sena.id,
+          categoryId: item.categoryId,
+          glosa: item.glosa,
+        }) as Href,
+      );
       return;
     }
     router.navigate('/(tabs)/practice?mode=games' as Href);
-  }, [activeSheetItem]);
+  }, [activeSheetItem, canPracticeActiveWithCamera]);
 
   const handleOpenDictionary = useCallback(() => {
     const targetSignId = activeSheetItem?.sena?.id;
@@ -136,7 +191,7 @@ export function HomeScreen() {
           ) : hydrated ? (
             <MultichannelFeedback
               tone="info"
-              message="El catálogo local está sincronizándose. Explora las secciones rápidas mientras se cargan las señas."
+              message="Preparando tu diccionario de señas. Mientras tanto, explora los accesos rápidos."
             />
           ) : null}
 
@@ -151,9 +206,27 @@ export function HomeScreen() {
         visible={demoMode !== null && activeSheetItem !== null}
         signItem={activeSheetItem}
         eyebrowLabel={sheetTitle}
+        canPracticeWithCamera={canPracticeActiveWithCamera}
         onClose={handleCloseSheet}
         onPracticeNow={handlePracticeNow}
         onOpenDictionary={handleOpenDictionary}
+      />
+
+      <CameraCategorySheet
+        visible={cameraSheetVisible}
+        categories={cameraCategories}
+        onClose={handleCloseCameraSheet}
+        onSelectCategory={handleSelectCameraCategory}
+      />
+
+      <StreakDetailModal
+        visible={streakModalVisible}
+        rachaActual={streakActual}
+        rachaMaxima={streakMaxima}
+        ultimaFechaLocal={streakUltimaFechaLocal}
+        practiceDates={streakPracticeDates}
+        onClose={handleCloseStreakModal}
+        onGoToPractice={handleGoToPracticeFromStreak}
       />
     </SafeAreaView>
   );

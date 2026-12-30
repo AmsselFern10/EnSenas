@@ -16,23 +16,35 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowRight } from 'phosphor-react-native';
 import { useSessionStore } from '@/store/useSessionStore';
+import { MultichannelFeedback } from '@/ui/components/MultichannelFeedback';
 import { PrimaryButton } from '@/ui/components/PrimaryButton';
 import { useAppTheme } from '@/ui/theme/ThemeProvider';
-import { LIGHT_COLORS } from '@/ui/tokens/colors';
 import { RADII, SPACING, TOUCH_TARGET } from '@/ui/tokens/spacing';
-import { BASE_FONT_SIZES, FONT_FAMILY, LINE_HEIGHTS } from '@/ui/tokens/typography';
+import {
+  BASE_FONT_SIZES,
+  FONT_FAMILY,
+  getLineHeightForFontSize,
+} from '@/ui/tokens/typography';
 import { OnboardingDots } from '../components/OnboardingDots';
 import { ONBOARDING_SLIDES, type OnboardingSlideItem } from '../onboardingSlides';
 
 export function OnboardingScreen() {
   const { width, height } = useWindowDimensions();
-  const { colors, isDark, borderWidth, scaleFont, triggerSelectionHaptic } =
-    useAppTheme();
+  const {
+    colors,
+    isDark,
+    borderWidth,
+    reducedMotion,
+    scaleFont,
+    triggerSelectionHaptic,
+  } = useAppTheme();
   const completeOnboarding = useSessionStore((s) => s.completeOnboarding);
 
   const listRef = useRef<FlatList<OnboardingSlideItem>>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const maxContentWidth = width >= 600 || width > height ? 720 : 460;
 
   const isLastSlide = activeIndex === ONBOARDING_SLIDES.length - 1;
   const rawCardSize = Math.min(width * 0.82, height * 0.4);
@@ -41,9 +53,12 @@ export function OnboardingScreen() {
   const finishOnboarding = useCallback(async () => {
     if (submitting) return;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       await completeOnboarding();
       router.replace('/(auth)/access');
+    } catch {
+      setSubmitError('No pudimos guardar tus preferencias. Inténtalo de nuevo.');
     } finally {
       setSubmitting(false);
     }
@@ -53,10 +68,13 @@ export function OnboardingScreen() {
     (index: number) => {
       const clamped = Math.max(0, Math.min(ONBOARDING_SLIDES.length - 1, index));
       triggerSelectionHaptic();
-      listRef.current?.scrollToIndex({ index: clamped, animated: true });
+      listRef.current?.scrollToIndex({
+        index: clamped,
+        animated: !reducedMotion,
+      });
       setActiveIndex(clamped);
     },
-    [triggerSelectionHaptic],
+    [reducedMotion, triggerSelectionHaptic],
   );
 
   const handlePrimaryPress = useCallback(() => {
@@ -96,7 +114,7 @@ export function OnboardingScreen() {
               {
                 width: cardSize,
                 height: cardSize,
-                backgroundColor: LIGHT_COLORS.surface,
+                backgroundColor: colors.surface,
                 borderColor: colors.border,
                 borderWidth: Math.max(borderWidth, 1),
               },
@@ -118,6 +136,10 @@ export function OnboardingScreen() {
                 {
                   color: colors.textPrimary,
                   fontSize: scaleFont(BASE_FONT_SIZES.h1Onboarding + 3, 'h1'),
+                  lineHeight: getLineHeightForFontSize(
+                    scaleFont(BASE_FONT_SIZES.h1Onboarding + 3, 'h1'),
+                    1.28,
+                  ),
                 },
               ]}
             >
@@ -129,6 +151,10 @@ export function OnboardingScreen() {
                 {
                   color: colors.textSecondary,
                   fontSize: scaleFont(BASE_FONT_SIZES.body + 1, 'body'),
+                  lineHeight: getLineHeightForFontSize(
+                    scaleFont(BASE_FONT_SIZES.body + 1, 'body'),
+                    1.45,
+                  ),
                 },
               ]}
             >
@@ -142,6 +168,7 @@ export function OnboardingScreen() {
       borderWidth,
       cardSize,
       colors.border,
+      colors.surface,
       colors.textPrimary,
       colors.textSecondary,
       scaleFont,
@@ -156,7 +183,12 @@ export function OnboardingScreen() {
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
-      <View style={styles.topBar}>
+      <View
+        style={[
+          styles.topBar,
+          { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' },
+        ]}
+      >
         <Text
           accessibilityLabel={`Lámina ${activeIndex + 1} de ${ONBOARDING_SLIDES.length}`}
           style={[
@@ -207,6 +239,12 @@ export function OnboardingScreen() {
         bounces={false}
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={handleMomentumEnd}
+        onScrollToIndexFailed={(info) => {
+          listRef.current?.scrollToOffset({
+            offset: width * info.index,
+            animated: !reducedMotion,
+          });
+        }}
         getItemLayout={(_, index) => ({
           length: width,
           offset: width * index,
@@ -215,7 +253,15 @@ export function OnboardingScreen() {
         style={styles.carousel}
       />
 
-      <View style={styles.footer}>
+      <View
+        style={[
+          styles.footer,
+          { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' },
+        ]}
+      >
+        {submitError ? (
+          <MultichannelFeedback tone="error" message={submitError} />
+        ) : null}
         <OnboardingDots
           count={ONBOARDING_SLIDES.length}
           activeIndex={activeIndex}
@@ -257,6 +303,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: RADII.button,
   },
+  // El área táctil de los dots se garantiza en OnboardingDots (>= 44×48 dp).
   skipLabel: {
     fontFamily: FONT_FAMILY.semiBold,
   },
@@ -294,12 +341,10 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: FONT_FAMILY.bold,
     textAlign: 'center',
-    lineHeight: LINE_HEIGHTS.title,
   },
   subtitle: {
     fontFamily: FONT_FAMILY.regular,
     textAlign: 'center',
-    lineHeight: LINE_HEIGHTS.relaxed,
   },
   footer: {
     paddingHorizontal: SPACING.xl,

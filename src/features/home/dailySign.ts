@@ -27,8 +27,11 @@ export function selectDailySign({
   categorias,
   referenceNow = new Date(),
 }: SelectDailySignInput): DailySignItem | null {
+  const activeCategoryIds = new Set(
+    categorias.filter((cat) => cat.activo).map((cat) => cat.id),
+  );
   const activeSenas = senas
-    .filter((item) => item.activo)
+    .filter((item) => item.activo && activeCategoryIds.has(item.categoria_id))
     .slice()
     .sort((a, b) => {
       const catCmp = a.categoria_id.localeCompare(b.categoria_id);

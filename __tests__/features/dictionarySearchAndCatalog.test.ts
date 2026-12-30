@@ -96,9 +96,16 @@ describe('Paso 5.1 — Lógica pura de búsqueda, filtros y catálogo del Diccio
       'Alfabeto',
       'Números',
       'Saludos y normas de cortesía',
+      'Familia y personas',
       'Estados de ánimo',
-      'Colores',
     ]);
+    expect(cameraSupported.map((c) => c.nombre)).not.toContain('Colores');
+    expect(
+      catalog.senas.find((s) => s.glosa === 'AZUL')?.soporta_camara,
+    ).toBe(false);
+    expect(
+      catalog.senas.find((s) => s.glosa === 'FAMILIA')?.soporta_camara,
+    ).toBe(true);
   });
 
   test('filterSigns filtra en < 100 ms sin tildes por glosa, nombre común, definición y categoría', async () => {
@@ -256,7 +263,11 @@ describe('Paso 5.1 — Lógica pura de búsqueda, filtros y catálogo del Diccio
       'Alfabeto · 1/3',
     );
     expect(buildStokoeParameters(letraA)).toHaveLength(4);
-    expect(VIDEO_PLAYBACK_SPEEDS).toEqual({ normal: 1.0, slow: 0.5 });
+    expect(VIDEO_PLAYBACK_SPEEDS).toEqual({
+      normal: 1.0,
+      medium: 0.75,
+      slow: 0.5,
+    });
 
     // Sin medios remotos -> arreglo vacío (visor usa guía limpia sin píldoras)
     expect(buildSignMediaTabs(letraA.id, [])).toEqual([]);
@@ -345,7 +356,7 @@ describe('Paso 5.1 — Lógica pura de búsqueda, filtros y catálogo del Diccio
     });
   });
 
-  test('ensureSeedHydrated actualiza categorías (11) y multimedia_senas de LETRA A al subir versión desde 1.0.0', async () => {
+  test('ensureSeedHydrated actualiza categorías (11) y no inyecta multimedia demo obsoleta al subir versión desde 1.0.0', async () => {
     const baseCatalog = await dictionaryRepository.loadLocalCatalog();
     await AsyncStorage.setItem(
       STORAGE_KEYS.DICTIONARY_CACHE,
@@ -357,19 +368,21 @@ describe('Paso 5.1 — Lógica pura de búsqueda, filtros y catálogo del Diccio
     );
 
     const upgraded = await ensureSeedHydrated();
-    expect(upgraded.version).toBe('1.0.2');
+    expect(upgraded.version).toBe('1.0.4');
     expect(upgraded.categorias).toHaveLength(11);
     expect(upgraded.senas.some((s) => s.glosa === 'HOY')).toBe(true);
+    expect(
+      upgraded.senas.find((s) => s.glosa === 'AZUL')?.soporta_camara,
+    ).toBe(false);
+    expect(
+      upgraded.senas.find((s) => s.glosa === 'FAMILIA')?.soporta_camara,
+    ).toBe(true);
 
     const tabs = buildSignMediaTabs(
       '20000000-0000-4000-8000-000000000001',
       upgraded.multimedia_senas,
     );
-    expect(tabs.map((tab) => tab.label)).toEqual([
-      'Video 1',
-      'Avatar 1',
-      'Imagen 1',
-    ]);
+    expect(tabs).toEqual([]);
   });
 
   test('resolveMediaUri no realiza llamadas de red cuando allowNetwork es false (modo avión)', async () => {

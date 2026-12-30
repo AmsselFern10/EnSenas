@@ -63,7 +63,7 @@ export const DailySignShowcase = memo(function DailySignShowcase({
           Seña del día
         </Text>
         <Text
-          numberOfLines={1}
+          numberOfLines={2}
           style={[
             styles.glosa,
             {

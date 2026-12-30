@@ -1,12 +1,18 @@
 import React from 'react';
-import { Text, View } from 'react-native';
-import { useAppTheme } from '@/ui/theme/ThemeProvider';
+import { useLocalSearchParams } from 'expo-router';
+import { useParamIntent } from '@/core/navigation/useParamIntent';
+import { PracticeHubScreen } from '@/features/practice';
 
-export default function PracticePlaceholderScreen() {
-  const { colors } = useAppTheme();
+export default function PracticeTabRoute() {
+  const params = useLocalSearchParams<{ mode?: string }>();
+  const rawMode = typeof params.mode === 'string' ? params.mode : undefined;
+  const intent = useParamIntent({
+    signature: rawMode ?? '',
+    clearParams: { mode: undefined },
+    resolveValue: () => ({ initialMode: rawMode }),
+  });
+
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center' }}>
-      <Text style={{ color: colors.textPrimary }}>Practicar — Fase 6</Text>
-    </View>
+    <PracticeHubScreen key={intent.key} initialMode={intent.value.initialMode} />
   );
 }

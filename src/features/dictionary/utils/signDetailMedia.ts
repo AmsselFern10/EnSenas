@@ -67,17 +67,43 @@ export function buildSignMediaTabs(
     AVATAR: 0,
     IMAGEN: 0,
   };
+  const usedLabels = new Set<string>();
 
   return activeForSign.map((item) => {
     countByType[item.tipo_recurso] += 1;
     const rawLabel = item.etiqueta.trim();
+    const baseLabel =
+      rawLabel || getDefaultMediaLabel(item.tipo_recurso, countByType[item.tipo_recurso]);
+    const label = dedupeMediaLabel(baseLabel, usedLabels);
     return {
       id: item.id,
       kind: mapMediaKind(item.tipo_recurso),
-      label: rawLabel || getDefaultMediaLabel(item.tipo_recurso, countByType[item.tipo_recurso]),
+      label,
       media: item,
     };
   });
+}
+
+/**
+ * Garantiza etiquetas únicas entre píldoras multimedia: si dos recursos
+ * comparten exactamente el mismo texto, añade un sufijo incremental numérico
+ * (`Video 1`, `Video 2`, …).
+ */
+function dedupeMediaLabel(base: string, used: Set<string>): string {
+  if (!used.has(base)) {
+    used.add(base);
+    return base;
+  }
+  const match = base.match(/^(.*?)(\d+)$/);
+  const stem = match ? match[1] : `${base} `;
+  let n = match ? Number(match[2]) + 1 : 2;
+  let candidate = `${stem}${n}`.trim();
+  while (used.has(candidate)) {
+    n += 1;
+    candidate = `${stem}${n}`.trim();
+  }
+  used.add(candidate);
+  return candidate;
 }
 
 export interface SignSiblingsInfo {
@@ -102,11 +128,35 @@ function getSortedCategorySiblings(
     });
 }
 
+function getVisiblePoolSiblings(
+  sena: Sena,
+  visiblePool: readonly Sena[],
+): Sena[] {
+  const seen = new Set<string>();
+  const siblings: Sena[] = [];
+  for (const item of visiblePool) {
+    if (!item || item.activo !== true || seen.has(item.id)) continue;
+    seen.add(item.id);
+    siblings.push(item);
+  }
+  if (!siblings.some((item) => item.id === sena.id)) {
+    return [];
+  }
+  return siblings;
+}
+
 export function resolveSignSiblings(
   sena: Sena,
   allSenas: readonly Sena[],
+  visiblePool?: readonly Sena[],
 ): SignSiblingsInfo {
-  const siblings = getSortedCategorySiblings(sena, allSenas);
+  const poolSiblings = visiblePool
+    ? getVisiblePoolSiblings(sena, visiblePool)
+    : [];
+  const siblings =
+    poolSiblings.length > 0
+      ? poolSiblings
+      : getSortedCategorySiblings(sena, allSenas);
   const index = siblings.findIndex((item) => item.id === sena.id);
 
   if (index < 0 || siblings.length === 0) {
@@ -130,9 +180,14 @@ export function resolveSignPositionLabel(
   sena: Sena,
   allSenas: readonly Sena[],
   category: Categoria | null,
+  visiblePool?: readonly Sena[],
 ): string {
   const categoryName = category?.nombre ?? 'Diccionario LSN';
-  const { currentIndex, totalCount } = resolveSignSiblings(sena, allSenas);
+  const { currentIndex, totalCount } = resolveSignSiblings(
+    sena,
+    allSenas,
+    visiblePool,
+  );
   if (currentIndex <= 0 || totalCount <= 0) {
     return categoryName;
   }

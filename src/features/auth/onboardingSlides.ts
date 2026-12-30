@@ -25,7 +25,7 @@ export const ONBOARDING_SLIDES: readonly OnboardingSlideItem[] = [
       'Ilustración de validación en cámara mostrando la mano con malla de 21 puntos y verificación local',
     title: 'Practica con tu cámara',
     subtitle:
-      'Comprueba tus señas en tiempo real. Todo ocurre en tu teléfono y nunca se graba video.',
+      'Descubre la práctica guiada con cámara en tu teléfono. Todo ocurrirá en memoria y nunca se graba video.',
   },
   {
     id: 'slide-3',
@@ -43,6 +43,6 @@ export const ONBOARDING_SLIDES: readonly OnboardingSlideItem[] = [
       'Ilustración cultural con guía de historia del LSN y convivencia respetuosa con la comunidad Sorda',
     title: 'Comunícate con respeto',
     subtitle:
-      'Conoce la historia del LSN, desmonta mitos, repasa normas de convivencia y ubica instituciones de apoyo.',
+      'Conoce la historia del LSN, desmonta mitos, repasa normas de convivencia y ubica instituciones de apoyo. Es una guía de estudio inicial; no sustituye a docentes ni intérpretes.',
   },
 ];

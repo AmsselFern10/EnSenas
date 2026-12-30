@@ -1,0 +1,28 @@
+project_id = "hybxbsvboterhjsjxzdx"
+
+[db.seed]
+enabled = false
+
+[functions.tutor-lsn]
+verify_jwt = true
+
+[functions.admin-dashboard]
+verify_jwt = true
+
+[functions.admin-catalog]
+verify_jwt = true
+
+[functions.admin-media]
+verify_jwt = true
+
+[functions.admin-ai-models]
+verify_jwt = true
+
+[functions.admin-contents]
+verify_jwt = true
+
+[functions.admin-moderation]
+verify_jwt = true
+
+[functions.admin-users]
+verify_jwt = true
